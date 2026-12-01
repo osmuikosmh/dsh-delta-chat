@@ -23,7 +23,7 @@
   "retryMax": 8,
   "memoryChars": 3000,
   "transcriptLimit": 16,
-  "sessionTurns": -20,
+  "sessionTurns": -120,
   "seenPingSeconds": 60,
   "reasoningEffort": "",
   "continueText": "继续",
