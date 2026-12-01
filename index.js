@@ -347,11 +347,11 @@ export function apply(ctx, rawConfig = {}) {
   disposers.push(ctx.tools.register({
     name: 'delta_chat_recall',
     description:
-      'Deeper memory for this very chat: archived Delta Chat agent sessions of the conversation you are in (never anyone else\'s, the owner included). action=search greps those transcripts for a keyword and returns snippets; action=list shows this chat\'s archived sessions; action=open takes one out of the archive, action=close puts it back. Check the Delta Chat transcript first; when it is not detailed enough, search here, then open the session the snippet came from.',
+      'Deeper memory for this very chat: archived Delta Chat agent sessions of the conversation you are in (never anyone else\'s, the owner included). action=search greps those transcripts for a keyword and returns snippets; action=memory greps the memory pages kept in this chat\'s workspace (short one-line facts, by person); action=list shows this chat\'s archived sessions; action=open takes one out of the archive, action=close puts it back. Check the Delta Chat transcript first; when it is not detailed enough, search here, then open the session the snippet came from.',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['search', 'list', 'open', 'close'], description: 'search = grep transcripts, list = recent archived sessions, open = un-archive, close = archive again' },
+        action: { type: 'string', enum: ['search', 'memory', 'list', 'open', 'close'], description: 'search = grep archived transcripts, memory = grep the memory pages in the workspace, list = recent archived sessions, open = un-archive, close = archive again' },
         query: { type: 'string', description: 'Keyword for action=search, e.g. a name or a topic' },
         sessionId: { type: 'string', description: 'Session id for open/close (take it from search or list)' },
         limit: { type: 'number', description: 'Max hits (search) or rows (list); defaults to 6' },
