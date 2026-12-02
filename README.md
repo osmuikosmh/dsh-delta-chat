@@ -2,6 +2,26 @@
 
 让 DSH 变成一只住在服务器鱼缸里的胖鲸鱼，用自己的 Delta Chat 账号和好友像真人网友一样聊天。
 
+### 每个人自己的提示词（`/prompts`）
+
+在 Delta Chat 里直接发：
+
+```
+/prompts <type> <operator> <text...>
+```
+
+- `type`：`persona`（说话风格/人格）或 `limits`（硬性限制）
+- `operator`：`get`（看当前生效的）/ `set`（写入）/ `reset`（改回全局）
+- 不带参数或参数不全时会回一段帮助。
+
+生效顺序（**上层覆盖下层**）：
+
+1. `users/<工作区键>/persona.md`、`users/<工作区键>/limits.md` —— 该用户自己的
+2. `prompts/persona.md`、`prompts/limits.md` —— 全局（数据目录，没有就用包内的）
+3. 插件内置的默认文案
+
+`set` 之后该用户的下一条消息起用新提示词（对应子智能体自动换新会话）；内容含中文时会在后台翻成英文再压缩，存成同目录的 `persona.en.md` / `limits.en.md`，模型读到的仍是英文。`reset` 只删自己目录里的覆盖文件，不影响全局文件。
+
 ## 它做什么
 
 - 首次 `delta_chat_start` 时自动向 chatmail 中转站申请一个新账号（随机地址 + 随机密码，密码只留在 Delta Chat 自己的数据库里）。
