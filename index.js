@@ -380,6 +380,27 @@ export function apply(ctx, rawConfig = {}) {
   }))
 
   disposers.push(ctx.tools.register({
+    name: 'delta_chat_end_turn',
+    description:
+      'End your own turn immediately. Call it as the very last action once you have said everything you want to say (after delta_chat_note). Everything you already wrote has been delivered; nothing is lost, and anything you would have written afterwards is skipped. Only the chat subagent of this plugin can call it.',
+    parameters: {
+      type: 'object',
+      properties: {
+        reason: { type: 'string', description: 'Optional short reason, for the log only' },
+      },
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    execute: async (args = {}, exec) => {
+      const sessionId = exec?.agent?.session?.id || exec?.agent?.id || ''
+      const ok = service.endTurn(sessionId, String(args.reason || 'done').slice(0, 60))
+      return ok
+        ? { ok: true, text: 'Turn ended. Stop now; do not write anything else.' }
+        : { ok: false, text: 'This session is not a chat turn; nothing to end.' }
+    },
+  }))
+
+  disposers.push(ctx.tools.register({
     name: 'delta_chat_say',
     description:
       'Send one line through the Big Fatty Fish account before the current turn ends (progress, or answering something that arrived mid-turn). The chat subagent calls it when it wants to speak while working; the message goes out immediately and the final reply is still sent separately.',
