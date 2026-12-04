@@ -481,6 +481,40 @@ export function apply(ctx, rawConfig = {}) {
   }))
 
   disposers.push(ctx.tools.register({
+    name: 'delta_chat_self',
+    description:
+      'Change the bot\'s own things: its nickname, its avatar picture, or its own persona file (the character it grows from). Owner only. persona replaces the whole file, so send the full text, not a diff.',
+    parameters: {
+      type: 'object',
+      properties: {
+        nickname: { type: 'string', description: 'New nickname, short' },
+        avatar: { type: 'string', description: 'Absolute path of a picture to use as the account avatar (max 5MB)' },
+        persona: { type: 'string', description: 'Full replacement text for the persona file (markdown, at least 200 characters)' },
+      },
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    execute: async (args = {}, exec) => {
+      try {
+        const sessionId = exec?.agent?.session?.id || exec?.agent?.id || ''
+        const chatId = service.sayTargetFor(sessionId)
+        if (chatId !== null && !service.chatIsOwner(chatId)) {
+          return { ok: false, text: '只有主人能改它的昵称、头像和人格。', error: 'not-owner' }
+        }
+        const text = await service.setSelf({
+          nickname: args.nickname,
+          avatar: args.avatar,
+          persona: typeof args.persona === 'string' ? args.persona : null,
+        })
+        return { ok: true, text }
+      } catch (error) {
+        return { ok: false, text: `改自己失败：${error?.message || error}`, error: String(error?.message || error) }
+      }
+    },
+    timeoutMs: 120_000,
+  }))
+
+  disposers.push(ctx.tools.register({
     name: 'delta_chat_send_file',
     description:
       'Send an image or file from this machine through the Big Fatty Fish account. Defaults to the owner chat that last gave an instruction; chatId overrides it.',
