@@ -8,7 +8,6 @@
   "maxAttachmentMb": 50,
   "fallbackOnError": true,
   "proactive": true,
-  "proactiveMinIdleMinutes": 20,
   "proactiveCooldownHours": 24,
   "careEveryMinutes": 20,
   "quietStart": 23,
