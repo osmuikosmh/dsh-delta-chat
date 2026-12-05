@@ -174,6 +174,13 @@ Delta Chat 的账号可以挂多个 transport：同一个“大肥鱼”在不�
 - 仍是文本标记的只有两个：`[不回]`（表示这条不回）和 `[附件] 路径 | 说明`（真的要发文件）。
 - 旧标记仍能被解析（向后兼容），但提示词已经不再要求这样写。
 
+## 从 dsh-memory 借来的四件事
+
+1. **原文回查**：`delta_chat_session_search` 直接搜 DSH 落盘的会话日志（`~/.dsh/sessions/**/session.v4.jsonl.zstd`，用 `zstd -dc` 流式读，按时间倒序、15 秒预算、90 天窗口），路径、GUID、报错串这类逐字信息不用再靠记忆有没有存。主人专用；默认只搜这个插件自己的会话目录。
+2. **触发词**：`delta_chat_note(kind="memory", triggers=["招标","OA日志"])` 给记忆挂关键词；对方提到时，回复前会多一段「记忆触发」提示（最多 4 条），不用它自己去翻。
+3. **退化护栏**（`lib/agent-bridge.js`）：同一条回复原文重复 3 次、或单条里同一句重复 ≥8 次 → 立即 `cancel` 本轮（audit `reply.breaker`）；同一个工具连续失败 3 次同样停机。阈值可在 config 调（`breakerRepeats`、`breakerToolFailures`）。
+4. **缓存分层**：系统提示词拆成两段注册——`delta-chat:persona`（order 0，规则/人格/限制/经验簿，跨轮不变）与 `delta-chat:live`（order 20，按需放当轮内容），前缀缓存不会因为一句时间戳整段失效。
+
 ## 自我进化（经验簿）
 
 大肥鱼有一本写给自己的经验簿：`prompts/evolve.md`，一行一条「以后该怎么做」，每轮注入系统提示词（不占聊天记录）。

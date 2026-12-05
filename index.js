@@ -358,6 +358,7 @@ export function apply(ctx, rawConfig = {}) {
       properties: {
         kind: { type: 'string', enum: ['mood', 'memory'], description: 'mood = how it feels right now; memory = something worth remembering long-term' },
         text: { type: 'string', description: 'Content: for mood, 10-25 words including the reason; for memory, one sentence' },
+        triggers: { type: 'array', items: { type: 'string' }, description: 'Optional for kind=memory: words that, when the person mentions them later, should surface this memory (e.g. ["招标", "OA日志"]). Max 8' },
         chatId: { type: 'number', description: 'Optional: which chat; defaults to the current one' },
       },
       required: ['kind', 'text'],
@@ -368,7 +369,7 @@ export function apply(ctx, rawConfig = {}) {
       try {
         const sessionId = exec?.agent?.session?.id || exec?.agent?.id || ''
         const target = args.chatId !== undefined ? Number(args.chatId) : service.sayTargetFor(sessionId)
-        const result = await service.note(args.kind, args.text, { chatId: target, sessionId })
+        const result = await service.note(args.kind, args.text, { chatId: target, sessionId, triggers: Array.isArray(args.triggers) ? args.triggers : [] })
         return { ok: true, text: result.kind === 'mood' ? 'Mood recorded.' : 'Added to long-term memory.' }
       } catch (error) {
         return { ok: false, text: `Could not record it: ${error?.message || error}`, error: String(error?.message || error) }
@@ -427,6 +428,40 @@ export function apply(ctx, rawConfig = {}) {
       }
     },
     timeoutMs: 120_000,
+  }))
+
+  disposers.push(ctx.tools.register({
+    name: 'delta_chat_session_search',
+    description:
+      'Search the raw transcripts of past chats for an exact string (a path, a GUID, an error message, a number). Use when someone asks about something old and memory does not have it verbatim. Owner only.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Exact word or phrase to find (case-insensitive)' },
+        limit: { type: 'number', description: 'Max hits, default 8' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    execute: async (args = {}, exec) => {
+      const chatId = Number(exec?.chatId || 0)
+      try {
+        if (!service.isOwnerChat(chatId)) {
+          return { ok: false, text: '只有主人能翻旧聊天记录。' }
+        }
+        const query = String(args.query || '').trim()
+        if (query.length < 2) return { ok: false, text: '至少要两个字符。' }
+        const limit = Math.max(1, Math.min(20, Number(args.limit) || 8))
+        const hits = await service.searchTranscripts(query, { limit, chatKey: service.ownerWorkspaceKey() })
+        if (!hits.length) return { ok: true, text: `没在旧记录里找到「${query}」。`, hits: [] }
+        const lines = hits.map((hit) => `- ${new Date(hit.at).toISOString().slice(0, 16).replace('T', ' ')} [${hit.role}] ${hit.snippet}`)
+        service.store.audit('session.search', { query, count: hits.length })
+        return { ok: true, text: `找到 ${hits.length} 条：\n${lines.join('\n')}`, hits }
+      } catch (error) {
+        return { ok: false, text: `搜索失败：${error?.message || error}` }
+      }
+    },
   }))
 
   disposers.push(ctx.tools.register({
