@@ -445,7 +445,8 @@ export function apply(ctx, rawConfig = {}) {
     },
     output: { schema: OUTPUT_SCHEMA, render },
     execute: async (args = {}, exec) => {
-      const chatId = Number(exec?.chatId || 0)
+      const sessionId = exec?.agent?.session?.id || exec?.agent?.id || ''
+      const chatId = Number(exec?.chatId || service.sayTargetFor(sessionId) || 0)
       try {
         if (!service.isOwnerChat(chatId)) {
           return { ok: false, text: '只有主人能翻旧聊天记录。' }
