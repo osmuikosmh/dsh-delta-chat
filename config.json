@@ -26,5 +26,8 @@
   "reasoningEffort": "",
   "continueText": "继续",
   "continueRetries": 5,
-  "timeoutExtensions": 5
+  "timeoutExtensions": 5,
+  "evolveChars": 1200,
+  "evolveEvery": 20,
+  "evolveCooldownHours": 6
 }

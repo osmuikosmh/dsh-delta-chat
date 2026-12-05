@@ -174,6 +174,15 @@ Delta Chat 的账号可以挂多个 transport：同一个“大肥鱼”在不�
 - 仍是文本标记的只有两个：`[不回]`（表示这条不回）和 `[附件] 路径 | 说明`（真的要发文件）。
 - 旧标记仍能被解析（向后兼容），但提示词已经不再要求这样写。
 
+## 自我进化（经验簿）
+
+大肥鱼有一本写给自己的经验簿：`prompts/evolve.md`，一行一条「以后该怎么做」，每轮注入系统提示词（不占聊天记录）。
+
+- 它自己在对话里学到规律时可以调 `delta_chat_evolve {action:"note", text:"..."}` 记一条；觉得过时了用 `forget` 删。
+- 每 `evolveEvery` 条回复（默认 20，最短 6 小时一次）后台做一次 `reflect`：用工具模型回看最近 30 条对话，重写经验簿——加真正有用的、删没应验的、合并重复的，最多 12 条、`evolveChars` 字符（默认 1200）。
+- 每次改动都写 audit（`evolve.note` / `evolve.forget` / `evolve.reflect`），旧版本留在 `prompts/history/`（最多 5 份），改坏了可以直接拷回来。
+- 它写不了 `limits.md`，也不会碰记忆：经验簿只管「怎么做一个更好的自己」，人和事实归记忆系统。
+
 ## 配置
 
 在 profile 的 `cordis.patch.yml` 里改 `dsh-delta-chat` 那一行的 `config`：

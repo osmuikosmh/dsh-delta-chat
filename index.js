@@ -269,6 +269,50 @@ export function apply(ctx, rawConfig = {}) {
   }))
 
   disposers.push(ctx.tools.register({
+    name: 'delta_chat_evolve',
+    description:
+      'Your own notebook of lessons about how to be (what lands, what reads as clingy, what you keep getting wrong). show = read it, note = add one short rule, forget = drop a rule, reflect = rewrite it from recent conversations.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['show', 'note', 'forget', 'reflect'], description: 'What to do with the notebook' },
+        text: { type: 'string', description: 'For note: one short imperative rule; for forget: the rule to drop' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    execute: async (args = {}, exec) => {
+      try {
+        const sessionId = exec?.agent?.session?.id || exec?.agent?.id || ''
+        const target = service.sayTargetFor(sessionId)
+        const chatId = target === 'owner' ? service.ownerChatId : target
+        if (!chatId || !service.chatIsOwner(Number(chatId))) {
+          return { ok: false, text: '这本事只在自己人面前才翻。', error: 'not-owner' }
+        }
+        if (args.action === 'note') {
+          const result = await service.evolveNote(args.text, { via: 'tool' })
+          return { ok: true, text: `记住了（现在 ${result.count} 条）。`, rules: result.rules }
+        }
+        if (args.action === 'forget') {
+          const result = await service.evolveForget(args.text, { via: 'tool' })
+          return { ok: true, text: `删掉了（现在 ${result.count} 条）。`, rules: result.rules }
+        }
+        if (args.action === 'reflect') {
+          const result = await service.evolveReflect({ force: true, reason: 'tool' })
+          if (result.error) return { ok: false, text: `整理失败：${result.error}`, error: result.error }
+          return { ok: true, text: `整理完了（现存 ${result.count ?? '?'} 条）。`, rules: service.evolveRules() }
+        }
+        const rules = service.evolveRules()
+        return { ok: true, text: rules.length ? rules.map((r) => `- ${r.text}`).join('\n') : '（还空着）', rules }
+      } catch (error) {
+        return { ok: false, text: `弄不了：${error?.message || error}`, error: String(error?.message || error) }
+      }
+    },
+    timeoutMs: 140_000,
+  }))
+
+  disposers.push(ctx.tools.register({
     name: 'delta_chat_status',
     description: 'Show the Delta Chat plugin status: account address, invite link, owner binding code, chat statistics and the last error.',
     parameters: {
@@ -787,6 +831,7 @@ export function apply(ctx, rawConfig = {}) {
               model: selectionOf(),
               utility: service.utilitySelection(),
               personaEnglish: service.personaStatus(),
+              evolve: { rules: service.evolveRules(), path: 'prompts/evolve.md' },
               catalog: await service.modelCatalog(),
               snapshot: snap,
               configFile: userConfigPath(config),
