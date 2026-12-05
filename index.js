@@ -78,9 +78,9 @@ export function apply(ctx, rawConfig = {}) {
       const status = await service.start({ session })
       const value = pickStatus(status)
       const lines = [
-        '大肥鱼上线了，Delta Chat 服务已经跑起来。',
+        'Delta Chat 插件已启动，服务跑起来了。',
         `账号：${status.addr || '（刚创建，地址还没读到）'}`,
-        `昵称：${status.displayName || '大肥鱼'}`,
+        `昵称：${status.displayName || '（未设置）'}`,
       ]
       const workspace = status.workspace || status.session?.cwd
       if (workspace) lines.push(`工作区：${workspace}（主人会话固定在这里）`)
@@ -117,7 +117,7 @@ export function apply(ctx, rawConfig = {}) {
       const value = pickStatus(status)
       value.running = false
       value.text = [
-        '大肥鱼下线了，Delta Chat 服务已停止。',
+        'Delta Chat 插件已下线，服务停止。',
         `这次一共回了 ${status.stats?.replies || 0} 次，子智能体联网 ${status.stats?.searches || 0} 次，聊天子智能体已销毁。`,
         status.lastError ? `最近一次错误：${status.lastError}` : '',
       ].filter(Boolean).join('\n')
@@ -205,7 +205,7 @@ export function apply(ctx, rawConfig = {}) {
   disposers.push(ctx.tools.register({
     name: 'delta_chat_start',
     description:
-      'Start the "Big Fatty Fish" Delta Chat service. The first run requests a chatmail account, builds an invite link, and then chats with friends on Delta Chat like a person. Each chat gets its own background subagent (created on demand after start, destroyed on stop); it looks things up with web_search / web_fetch by itself instead of guessing from the prompt. Once an owner is bound, private commands from the owner run unconditionally with the full DSH toolset; everyone else gets a workspace folder (`~/.dsh/delta-chat/users/<address>/`) where they may read, write and pack files, with commands filtered by a denylist (interpreters, network, download, device info, process tools) and out-of-workspace paths refused. Starting can take 1-4 minutes and returns the account and invite link.',
+      'Start the Delta Chat plugin service. The first run requests a chatmail account, builds an invite link, and then chats with friends on Delta Chat like a person. Each chat gets its own background subagent (created on demand after start, destroyed on stop); it looks things up with web_search / web_fetch by itself instead of guessing from the prompt. Once an owner is bound, private commands from the owner run unconditionally with the full DSH toolset; everyone else gets a workspace folder (`~/.dsh/delta-chat/users/<address>/`) where they may read, write and pack files, with commands filtered by a denylist (interpreters, network, download, device info, process tools) and out-of-workspace paths refused. Starting can take 1-4 minutes and returns the account and invite link.',
     parameters: {
       type: 'object',
       properties: {},
@@ -218,7 +218,7 @@ export function apply(ctx, rawConfig = {}) {
 
   disposers.push(ctx.tools.register({
     name: 'delta_chat_stop',
-    description: 'Stop the "Big Fatty Fish" Delta Chat service: disconnect the Delta Chat core and stop sending or receiving messages.',
+    description: 'Stop the Delta Chat plugin: disconnect the Delta Chat core and stop sending or receiving messages.',
     parameters: {
       type: 'object',
       properties: {},
@@ -245,7 +245,7 @@ export function apply(ctx, rawConfig = {}) {
 
   disposers.push(ctx.tools.register({
     name: 'delta_chat_archive_sessions',
-    description: 'Archive the throwaway DSH sessions left by Big Fatty Fish thinking, so they leave the "Ungrouped" list (the ones still in use are skipped).',
+    description: 'Archive the throwaway DSH sessions left by the plugin thinking, so they leave the "Ungrouped" list (the ones still in use are skipped).',
     parameters: {
       type: 'object',
       properties: {},
@@ -270,7 +270,7 @@ export function apply(ctx, rawConfig = {}) {
 
   disposers.push(ctx.tools.register({
     name: 'delta_chat_status',
-    description: 'Show the Big Fatty Fish service status: account address, invite link, owner binding code, chat statistics and the last error.',
+    description: 'Show the Delta Chat plugin status: account address, invite link, owner binding code, chat statistics and the last error.',
     parameters: {
       type: 'object',
       properties: {},
@@ -302,7 +302,7 @@ export function apply(ctx, rawConfig = {}) {
   disposers.push(ctx.tools.register({
     name: 'delta_chat_note',
     description:
-      'Record Big Fatty Fish\'s own mood or a memory about the other person. This replaces the old [mood]/[memory] text markers, so the message body contains only what should be said.',
+      'Record the assistant\'s own mood or a memory about the other person. This replaces the old [mood]/[memory] text markers, so the message body contains only what should be said.',
     parameters: {
       type: 'object',
       properties: {
@@ -403,7 +403,7 @@ export function apply(ctx, rawConfig = {}) {
   disposers.push(ctx.tools.register({
     name: 'delta_chat_say',
     description:
-      'Send one line through the Big Fatty Fish account before the current turn ends (progress, or answering something that arrived mid-turn). The chat subagent calls it when it wants to speak while working; the message goes out immediately and the final reply is still sent separately.',
+      'Send one line through the Delta Chat account before the current turn ends (progress, or answering something that arrived mid-turn). The chat subagent calls it when it wants to speak while working; the message goes out immediately and the final reply is still sent separately.',
     parameters: {
       type: 'object',
       properties: {
@@ -430,7 +430,7 @@ export function apply(ctx, rawConfig = {}) {
   disposers.push(ctx.tools.register({
     name: 'delta_chat_relay',
     description:
-      'Manage the relays of the Big Fatty Fish Delta Chat account: one account can have several addresses on different chatmail relays, and it receives on any of them. Use it when the owner wants another relay, a different server, or a backup address. action=list shows them, add requests one (target is a domain such as nine.testrun.org), login attaches an existing mailbox, set chooses the address new friends enter through, remove deletes one. Owner only.',
+      'Manage the relays of the Delta Chat account: one account can have several addresses on different chatmail relays, and it receives on any of them. Use it when the owner wants another relay, a different server, or a backup address. action=list shows them, add requests one (target is a domain such as nine.testrun.org), login attaches an existing mailbox, set chooses the address new friends enter through, remove deletes one. Owner only.',
     parameters: {
       type: 'object',
       properties: {
@@ -517,7 +517,7 @@ export function apply(ctx, rawConfig = {}) {
   disposers.push(ctx.tools.register({
     name: 'delta_chat_send_file',
     description:
-      'Send an image or file from this machine through the Big Fatty Fish account. Defaults to the owner chat that last gave an instruction; chatId overrides it.',
+      'Send an image or file from this machine through the Delta Chat account. Defaults to the owner chat that last gave an instruction; chatId overrides it.',
     parameters: {
       type: 'object',
       properties: {
@@ -547,7 +547,7 @@ export function apply(ctx, rawConfig = {}) {
   disposers.push(ctx.tools.register({
     name: 'delta_chat_schedule',
     description:
-      'Give Big Fatty Fish a moment to wake up and think later: when due, it reads the situation then and decides what to say - possibly nothing. Use this for "remind me in X minutes", "tell me in half an hour", "wake me at nine every day" instead of writing plugins or background processes.',
+      'Give the assistant a moment to wake up and think later: when due, it reads the situation then and decides what to say - possibly nothing. Use this for "remind me in X minutes", "tell me in half an hour", "wake me at nine every day" instead of writing plugins or background processes.',
     parameters: {
       type: 'object',
       properties: {
@@ -587,7 +587,7 @@ export function apply(ctx, rawConfig = {}) {
 
   disposers.push(ctx.tools.register({
     name: 'delta_chat_schedules',
-    description: 'List the timed messages Big Fatty Fish has queued (owner only).',
+    description: 'List the timed messages queued by the Delta Chat plugin (owner only).',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: { schema: OUTPUT_SCHEMA, render },
     execute: async () => {
@@ -607,7 +607,7 @@ export function apply(ctx, rawConfig = {}) {
 
   disposers.push(ctx.tools.register({
     name: 'delta_chat_schedule_cancel',
-    description: 'Cancel a queued timed message of Big Fatty Fish (owner only); the id may be a prefix.',
+    description: 'Cancel a queued timed message of the plugin (owner only); the id may be a prefix.',
     parameters: {
       type: 'object',
       properties: { id: { type: 'string', description: 'Timed message id, or a prefix of it' } },
@@ -628,7 +628,7 @@ export function apply(ctx, rawConfig = {}) {
   disposers.push(ctx.tools.register({
     name: 'delta_chat_owner',
     description:
-      'Show or set the owner of Big Fatty Fish (address or public-key fingerprint). Only private messages from the owner account unlock the full DSH assistant mode with unconditional commands (bash, file access, search); everyone else gets ordinary chat, where the subagent vets every step and system access is blocked. Pass address to bind, or clear/empty to unbind.',
+      'Show or set the owner of the Delta Chat plugin (address or public-key fingerprint). Only private messages from the owner account unlock the full DSH assistant mode with unconditional commands (bash, file access, search); everyone else gets ordinary chat, where the subagent vets every step and system access is blocked. Pass address to bind, or clear/empty to unbind.',
     parameters: {
       type: 'object',
       properties: {
@@ -644,9 +644,9 @@ export function apply(ctx, rawConfig = {}) {
   }))
 
   const commands = [
-    { name: 'delta_chat_start', description: 'Start the Big Fatty Fish Delta Chat service', run: start },
-    { name: 'delta_chat_stop', description: 'Stop the Big Fatty Fish Delta Chat service', run: stop },
-    { name: 'delta_chat_status', description: 'Show the Big Fatty Fish service status', run: statusTool },
+    { name: 'delta_chat_start', description: 'Start the Delta Chat plugin service', run: start },
+    { name: 'delta_chat_stop', description: 'Stop the Delta Chat plugin service', run: stop },
+    { name: 'delta_chat_status', description: 'Show the Delta Chat plugin status', run: statusTool },
   ]
   for (const command of commands) {
     disposers.push(ctx.commands.register({
