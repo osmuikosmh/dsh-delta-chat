@@ -468,7 +468,7 @@ export function apply(ctx, rawConfig = {}) {
   disposers.push(ctx.tools.register({
     name: 'delta_chat_end_turn',
     description:
-      'End your own turn immediately. Call it as the very last action once you have said everything you want to say (after delta_chat_note). Everything you already wrote has been delivered; nothing is lost, and anything you would have written afterwards is skipped. Only the chat subagent of this plugin can call it.',
+      'End your own turn immediately. Call it only after the message you came to send has actually gone out (your text is delivered as you write it) and after delta_chat_note when you have a mood to record. Everything already written has been delivered; anything you would write afterwards is skipped. Calling it before writing anything is refused, because the other side would just see silence. Only the chat subagent of this plugin can call it.',
     parameters: {
       type: 'object',
       properties: {
@@ -479,8 +479,11 @@ export function apply(ctx, rawConfig = {}) {
     output: { schema: OUTPUT_SCHEMA, render },
     execute: async (args = {}, exec) => {
       const sessionId = exec?.agent?.session?.id || exec?.agent?.id || ''
-      const ok = service.endTurn(sessionId, String(args.reason || 'done').slice(0, 60))
-      return ok
+      const outcome = service.endTurn(sessionId, String(args.reason || 'done').slice(0, 60))
+      if (outcome === 'empty') {
+        return { ok: false, text: 'Nothing has been sent yet, so there is nothing to end. Say what you came to say first (plain text or delta_chat_say), then call this again.' }
+      }
+      return outcome
         ? { ok: true, text: 'Turn ended. Stop now; do not write anything else.' }
         : { ok: false, text: 'This session is not a chat turn; nothing to end.' }
     },
@@ -504,7 +507,7 @@ export function apply(ctx, rawConfig = {}) {
       try {
         const sessionId = exec?.agent?.session?.id || exec?.agent?.id || ''
         const target = args.chatId !== undefined ? Number(args.chatId) : service.sayTargetFor(sessionId)
-        const result = await service.say(args.text, { chatId: target })
+        const result = await service.say(args.text, { chatId: target, sessionId })
         return { ok: true, text: `Sent to chat ${result.chatId}.` }
       } catch (error) {
         return { ok: false, text: `Could not send mid-turn: ${error?.message || error}`, error: String(error?.message || error) }
