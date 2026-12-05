@@ -275,7 +275,7 @@ export function apply(ctx, rawConfig = {}) {
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['show', 'note', 'forget', 'reflect'], description: 'What to do with the notebook' },
+        action: { type: 'string', enum: ['show', 'note', 'forget', 'reflect', 'persona', 'persona-forget'], description: 'show/note/forget/reflect work on the notebook; persona/persona-forget tune the persona override for THIS person' },
         text: { type: 'string', description: 'For note: one short imperative rule; for forget: the rule to drop' },
       },
       required: ['action'],
@@ -297,6 +297,12 @@ export function apply(ctx, rawConfig = {}) {
         if (args.action === 'forget') {
           const result = await service.evolveForget(args.text, { via: 'tool' })
           return { ok: true, text: `删掉了（现在 ${result.count} 条）。`, rules: result.rules }
+        }
+        if (args.action === 'persona' || args.action === 'persona-forget') {
+          const add = args.action === 'persona' && args.text ? [String(args.text)] : []
+          const remove = args.action === 'persona-forget' && args.text ? [String(args.text)] : []
+          const result = await service.evolvePersona(Number(chatId), { add, remove }, { via: 'tool' })
+          return { ok: true, text: `自己的性格改了一笔（${result.rules.length} 条自定规则）。`, rules: result.rules }
         }
         if (args.action === 'reflect') {
           const result = await service.evolveReflect({ force: true, reason: 'tool' })

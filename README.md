@@ -181,6 +181,7 @@ Delta Chat 的账号可以挂多个 transport：同一个“大肥鱼”在不�
 - 它自己在对话里学到规律时可以调 `delta_chat_evolve {action:"note", text:"..."}` 记一条；觉得过时了用 `forget` 删。
 - 每 `evolveEvery` 条回复（默认 20，最短 6 小时一次）后台做一次 `reflect`：用工具模型回看最近 30 条对话，重写经验簿——加真正有用的、删没应验的、合并重复的，最多 12 条、`evolveChars` 字符（默认 1200）。
 - 每次改动都写 audit（`evolve.note` / `evolve.forget` / `evolve.reflect`），旧版本留在 `prompts/history/`（最多 5 份），改坏了可以直接拷回来。
+- 它还能改**这个人看到的自己**：`delta_chat_evolve action="persona"` 往 `users/<指纹>/persona.md` 的托管块里加一条（文件里你自己写的内容一字不动，托管块用 `<!-- self-evolve:start/end -->` 包着，只重写块内），`persona-forget` 删一条；该文件本来就优先于全局 persona，所以下一句就生效。旧版本留在 `users/<指纹>/history/`（最多 5 份）。
 - 它写不了 `limits.md`，也不会碰记忆：经验簿只管「怎么做一个更好的自己」，人和事实归记忆系统。
 
 ## 配置
