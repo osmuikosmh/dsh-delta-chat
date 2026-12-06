@@ -492,11 +492,11 @@ export function apply(ctx, rawConfig = {}) {
   disposers.push(ctx.tools.register({
     name: 'delta_chat_wakeup',
     description:
-      'Nudge when this chat should be woken up for its next free moment: "sooner" wakes you after half the usual wait, "later" after one and a half times. You choose only the direction - the settings page owns the rhythm and the fastest allowed gap. It does not send a message and does not read anything.',
+      'Decide when this chat gets its next free moment. Call it once at the end of every free moment: "sooner" wakes you after half the usual wait, "later" after one and a half times, "same" keeps the configured rhythm. You choose only the direction - the settings page owns the rhythm and the fastest allowed gap. It does not send a message and does not read anything.',
     parameters: {
       type: 'object',
       properties: {
-        direction: { type: 'string', enum: ['sooner', 'later'], description: 'sooner = look again in half the usual time; later = one and a half times' },
+        direction: { type: 'string', enum: ['sooner', 'later', 'same'], description: 'sooner = look again in half the usual time; later = one and a half times; same = keep the usual wait' },
         chatId: { type: 'number', description: 'Optional: target chat; a chat subagent defaults to its own chat' },
       },
       required: ['direction'],
