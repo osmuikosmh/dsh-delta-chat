@@ -490,6 +490,33 @@ export function apply(ctx, rawConfig = {}) {
   }))
 
   disposers.push(ctx.tools.register({
+    name: 'delta_chat_wakeup',
+    description:
+      'Set when this chat should be woken up for its next free moment. Each chat keeps its own clock; the default is every 20 minutes. Call it when you want to look again sooner (something was left open) or later (they are clearly away or asleep). It sets the next wake-up only - it does not send a message and does not read anything.',
+    parameters: {
+      type: 'object',
+      properties: {
+        minutes: { type: 'number', description: 'Minutes until the next wake-up for this chat (1-1440; the config may set a higher minimum)' },
+        chatId: { type: 'number', description: 'Optional: target chat; a chat subagent defaults to its own chat' },
+      },
+      required: ['minutes'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    execute: async (args = {}, exec) => {
+      try {
+        const sessionId = exec?.agent?.session?.id || exec?.agent?.id || ''
+        const target = args.chatId !== undefined ? Number(args.chatId) : service.sayTargetFor(sessionId)
+        const step = service.wakeUp({ chatId: target, minutes: args.minutes, sessionId })
+        return { ok: true, text: `Next wake-up for this chat in ${step} minute${step === 1 ? '' : 's'}.` }
+      } catch (error) {
+        return { ok: false, text: `Could not set the wake-up: ${error?.message || error}`, error: String(error?.message || error) }
+      }
+    },
+    timeoutMs: 15_000,
+  }))
+
+  disposers.push(ctx.tools.register({
     name: 'delta_chat_say',
     description:
       'Send one line through the Delta Chat account before the current turn ends (progress, or answering something that arrived mid-turn). The chat subagent calls it when it wants to speak while working; the message goes out immediately and the final reply is still sent separately.',
