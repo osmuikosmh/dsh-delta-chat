@@ -920,6 +920,24 @@ export function apply(ctx, rawConfig = {}) {
                 .catch((error) => service.store.audit('settings.translate_failed', { error: String(error?.message || error) }))
               return reply(res, 200, { ok: true, started: true, personaEnglish: service.personaStatus() })
             }
+            if (action === 'archiveSessions') {
+              // Tidy the throwaway sessions the plugin creates (and anything
+              // left behind from older runs) out of the "Ungrouped" list.
+              try {
+                const { candidates, archived } = await service.archiveSessions()
+                service.store.audit('settings.archive_sessions', { candidates, archived })
+                return reply(res, 200, {
+                  ok: true,
+                  candidates,
+                  archived,
+                  text: candidates
+                    ? `已检查 ${candidates} 个插件会话，归档了 ${archived} 个。`
+                    : '没有需要归档的插件会话。',
+                })
+              } catch (error) {
+                return reply(res, 200, { ok: false, error: String(error?.message || error) })
+              }
+            }
             if (action === 'start' || action === 'stop') {
               try {
                 const s = action === 'start'
