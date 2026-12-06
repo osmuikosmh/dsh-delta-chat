@@ -492,14 +492,14 @@ export function apply(ctx, rawConfig = {}) {
   disposers.push(ctx.tools.register({
     name: 'delta_chat_wakeup',
     description:
-      'Set when this chat should be woken up for its next free moment. Each chat keeps its own clock; the default is every 20 minutes. Call it when you want to look again sooner (something was left open) or later (they are clearly away or asleep). It sets the next wake-up only - it does not send a message and does not read anything.',
+      'Nudge when this chat should be woken up for its next free moment: "sooner" wakes you after half the usual wait, "later" after one and a half times. You choose only the direction - the settings page owns the rhythm and the fastest allowed gap. It does not send a message and does not read anything.',
     parameters: {
       type: 'object',
       properties: {
-        minutes: { type: 'number', description: 'Minutes until the next wake-up for this chat (1-1440; the config may set a higher minimum)' },
+        direction: { type: 'string', enum: ['sooner', 'later'], description: 'sooner = look again in half the usual time; later = one and a half times' },
         chatId: { type: 'number', description: 'Optional: target chat; a chat subagent defaults to its own chat' },
       },
-      required: ['minutes'],
+      required: ['direction'],
       additionalProperties: false,
     },
     output: { schema: OUTPUT_SCHEMA, render },
@@ -507,10 +507,10 @@ export function apply(ctx, rawConfig = {}) {
       try {
         const sessionId = exec?.agent?.session?.id || exec?.agent?.id || ''
         const target = args.chatId !== undefined ? Number(args.chatId) : service.sayTargetFor(sessionId)
-        const step = service.wakeUp({ chatId: target, minutes: args.minutes, sessionId })
-        return { ok: true, text: `Next wake-up for this chat in ${step} minute${step === 1 ? '' : 's'}.` }
+        const { step, base } = service.wakeUp({ chatId: target, direction: args.direction, sessionId })
+        return { ok: true, text: `Next wake-up for this chat in ${step} minute${step === 1 ? '' : 's'} (rhythm ${base}).` }
       } catch (error) {
-        return { ok: false, text: `Could not set the wake-up: ${error?.message || error}`, error: String(error?.message || error) }
+        return { ok: false, text: `Could not move the wake-up: ${error?.message || error}`, error: String(error?.message || error) }
       }
     },
     timeoutMs: 15_000,
