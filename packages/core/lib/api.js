@@ -112,6 +112,10 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
             core.audit('settings.style', { chars: String(body.text ?? '').length })
             return reply(res, 200, { ok: true, state: await state() })
           }
+          if (body.action === 'setOwner') {
+            const person = await core.setOwner(body.personId)
+            return reply(res, 200, { ok: true, person: { id: person.id, name: person.name }, state: await state() })
+          }
           if (body.action === 'linkIdentity') {
             const person = core.linkIdentity({ personId: body.personId, adapterId: body.adapterId, address: body.address })
             await core.save()

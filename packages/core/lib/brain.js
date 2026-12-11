@@ -62,6 +62,7 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       sessionPrefix: 'ouk',
       permissions: person?.isOwner ? 'danger-full-access' : 'read-only',
       maxTokens: maxTokens(),
+      sessionTurns: Number(core.setting('sessionTurns')) || 20,
       timeoutMs: timeoutMs(),
       // A stable fingerprint: the clock inside the prompt must not look like an
       // edit, or every turn would mint a new session.
@@ -73,6 +74,30 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
     return bridge
   }
 
+  /** Heuristic: the model stopped mid-sentence (a cut-off at the token cap). */
+  function looksTruncated(text) {
+    const body = String(text || '').trim()
+    if (!body) return false
+    if (/[，,、：:（(—]$/.test(body)) return true
+    return body.length > 120 && !/[。！？!?…~」』"”.)]$/.test(body)
+  }
+
+  async function finish(text, askMore) {
+    let out = String(text || '')
+    const retries = Math.max(0, Number(core.setting('continueRetries')) || 0)
+    for (let round = 0; round < retries && looksTruncated(out); round += 1) {
+      let more = ''
+      try {
+        more = String((await askMore()) || '').trim()
+      } catch {
+        break
+      }
+      if (!more) break
+      out = `${out.replace(/\s+$/, '')}${more}`
+    }
+    return out
+  }
+
   return async function brain(message, { conversation, person }) {
     const view = conversationView(conversation, person)
     const prompt = friendPrompt({
@@ -82,14 +107,18 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
     })
     const system = await systemFor(person)
     let text = ''
+    let askMore = null
     if (ask) {
       text = await ask({ prompt, system, conversation, person })
+      askMore = () => ask({ prompt: core.setting('continueText'), system, conversation, person })
     } else {
       const bridge = bridgeFor(conversation, person)
       if (!bridge) return []
       bridge.__system = system
       text = await bridge.ask(prompt, { timeoutMs: timeoutMs() })
+      askMore = () => bridge.followup(core.setting('continueText'))
     }
+    text = await finish(text, askMore)
     return splitReply(text)
   }
 }

@@ -11,7 +11,12 @@ window.__ModuleLoader__.load({
     const TEXTS = {
       title: "Ouk core",
       intro: "Ouk 内核的设置：人、会话、记忆与提示词都在这里；各聊天适配器有自己的卡片。",
-      tabs: { core: "核心", prompts: "提示词", memory: "记忆", time: "时间", adapters: "适配器" },
+      tabs: { core: "核心", people: "人", prompts: "提示词", memory: "记忆", time: "时间", adapters: "适配器" },
+      peopleHint: "一个人可以有多个地址；合并后记忆和主人身份在所有适配器上通用。",
+      setOwner: "设为主人",
+      merge: "合并身份",
+      adapterId: "适配器 id",
+      address: "地址",
       status: "状态",
       running: "运行中",
       stopped: "已停止",
@@ -88,6 +93,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState("")
       const [note, setNote] = useState("")
       const [draft, setDraft] = useState({})
+      const [merge, setMerge] = useState({})
 
       const load = useCallback(async () => {
         try {
@@ -125,6 +131,21 @@ window.__ModuleLoader__.load({
         try {
           const data = await call("saveConfig", { values: draft })
           if (!data.ok) throw new Error(data.error || "保存失败")
+          setState(data.state)
+          setNote(TEXTS.saved)
+          setTimeout(() => setNote(""), 2000)
+        } catch (err) {
+          setError(String(err?.message || err))
+        } finally {
+          setBusy("")
+        }
+      }
+
+      const runAction = async (action, payload) => {
+        setBusy(action)
+        try {
+          const data = await call(action, payload)
+          if (!data.ok) throw new Error(data.error || "操作失败")
           setState(data.state)
           setNote(TEXTS.saved)
           setTimeout(() => setNote(""), 2000)
@@ -192,6 +213,25 @@ window.__ModuleLoader__.load({
 
       const time = h("div", { style: css.wrap }, h("div", { style: css.muted }, TEXTS.timeHint))
 
+      const peopleTab = h("div", { style: css.wrap },
+        h("div", { style: css.muted }, TEXTS.peopleHint),
+        people.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : people.map((person) => {
+          const form = merge[person.id] || { adapterId: "", address: "" }
+          return h("div", { key: person.id, style: css.card },
+            h("div", { style: { ...css.row, borderBottom: "none" } },
+              h("span", { style: css.value }, `${person.name || person.id}${person.isOwner ? " · 主人" : ""}`),
+              person.isOwner ? null : h("button", {
+                type: "button", style: css.btn, disabled: busy === "setOwner",
+                onClick: () => runAction("setOwner", { personId: person.id }),
+              }, TEXTS.setOwner)),
+            (person.identities || []).map((identity) => h("div", { key: `${identity.adapterId}:${identity.address}`, style: css.muted }, `${identity.adapterId} · ${identity.address}`)),
+            h("div", { style: css.muted }, TEXTS.merge),
+            h("div", { style: { display: "flex", gap: 6, alignItems: "center" } },
+              h("input", { style: css.input, placeholder: TEXTS.adapterId, value: form.adapterId, onChange: (event) => setMerge({ ...merge, [person.id]: { ...form, adapterId: event.target.value } }) }),
+              h("input", { style: css.input, placeholder: TEXTS.address, value: form.address, onChange: (event) => setMerge({ ...merge, [person.id]: { ...form, address: event.target.value } }) }),
+              h("button", { type: "button", style: css.btn, disabled: busy === "linkIdentity", onClick: () => runAction("linkIdentity", { personId: person.id, adapterId: form.adapterId, address: form.address }) }, TEXTS.merge)))
+        }))
+
       const adapterList = adapters.length === 0
         ? h("div", { style: css.muted }, TEXTS.adapterMissing)
         : adapters.map((adapter) => h("div", { key: adapter.id, style: css.card },
@@ -208,9 +248,9 @@ window.__ModuleLoader__.load({
 
       return h("div", { style: css.wrap },
         h("div", null, h("div", { style: { fontSize: 16, fontWeight: 500 } }, TEXTS.title), h("div", { style: css.intro }, TEXTS.intro)),
-        h("div", { style: css.tabs }, ["core", "prompts", "memory", "time", "adapters"].map(tabButton)),
+        h("div", { style: css.tabs }, ["core", "people", "prompts", "memory", "time", "adapters"].map(tabButton)),
         note ? h("div", { style: css.muted }, note) : null,
-        tab === "core" ? core : tab === "prompts" ? prompts : tab === "memory" ? memory : tab === "time" ? time : adaptersTab)
+        tab === "core" ? core : tab === "people" ? peopleTab : tab === "prompts" ? prompts : tab === "memory" ? memory : tab === "time" ? time : adaptersTab)
     }
 
     function apply(ctx) {

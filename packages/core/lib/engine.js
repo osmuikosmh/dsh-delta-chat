@@ -51,6 +51,10 @@ export class Engine {
   async wake({ conversationKey, text = '', note = '' } = {}) {
     const conversation = this.core.state.conversations[conversationKey]
     if (!conversation || !this.brain) return null
+    if (this.core.inQuietHours?.()) {
+      this.core.audit('wake.quiet-hours', { chatId: conversation.chatId })
+      return null
+    }
     const person = this.core.person(conversation.personId)
     const started = Date.now()
     const reply = await this.brain(

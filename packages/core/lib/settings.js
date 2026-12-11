@@ -16,6 +16,13 @@ export const CORE_SETTINGS = [
   { key: 'memoryChars', label: '长期记忆上限（字）', kind: 'number', fallback: 3000, min: 200, max: 20_000 },
   { key: 'agentMaxTokens', label: '子智能体输出上限（token）', kind: 'number', fallback: 8000, min: 0, max: 200_000 },
   { key: 'agentTimeoutSeconds', label: '子智能体超时（秒）', kind: 'number', fallback: 600, min: 30, max: 7200 },
+  { key: 'sessionTurns', label: '同一会话最多多少轮后换新', kind: 'number', fallback: 20, min: 2, max: 200 },
+  { key: 'continueRetries', label: '被截断时续答几次', kind: 'number', fallback: 2, min: 0, max: 5 },
+  { key: 'continueText', label: '续答指令', kind: 'text', fallback: '接着上面没说完的继续说完，不要重复已经说过的。' },
+  { key: 'quietStart', label: '免打扰开始（HH:MM，空=关）', kind: 'text', fallback: '' },
+  { key: 'quietEnd', label: '免打扰结束（HH:MM，空=关）', kind: 'text', fallback: '' },
+  { key: 'retryEveryMinutes', label: '适配器重试间隔（分钟）', kind: 'number', fallback: 30, min: 1, max: 1440 },
+  { key: 'retryMax', label: '适配器最多重试几次', kind: 'number', fallback: 8, min: 0, max: 100 },
 ]
 
 const BY_KEY = new Map(CORE_SETTINGS.map((item) => [item.key, item]))

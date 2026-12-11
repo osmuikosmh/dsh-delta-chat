@@ -219,19 +219,52 @@ export class OukCore {
       await this.save()
     }
     this.audit('adapter.attach', { adapterId: id })
+    record.retries = 0
+    const ok = await this.#tryStart(record)
+    if (!ok) this.#scheduleRetry(record)
+    return record.status
+  }
+
+  async #tryStart(record) {
     try {
-      await adapter.start?.({ core: this })
+      await record.adapter.start?.({ core: this })
       record.state = 'up'
+      record.error = null
       record.status.state = 'up'
+      delete record.status.error
+      return true
     } catch (error) {
       record.state = 'down'
       record.error = String(error?.message || error)
       record.status.state = 'down'
       record.status.error = record.error
-      this.audit('adapter.error', { adapterId: id, error: record.error })
-      this.logger?.warn?.(`[ouk:${id}] start failed: ${record.error}`)
+      this.audit('adapter.error', { adapterId: record.id, error: record.error })
+      this.logger?.warn?.(`[ouk:${record.id}] start failed: ${record.error}`)
+      return false
     }
+  }
+
+  /** Retry a down adapter now (the timer calls this too). */
+  async retryAdapter(id) {
+    const record = this.adapters.get(checkAdapterId(id))
+    if (!record || record.state === 'up') return record?.status ?? null
+    record.retries = (record.retries || 0) + 1
+    const ok = await this.#tryStart(record)
+    if (!ok) this.#scheduleRetry(record)
     return record.status
+  }
+
+  #scheduleRetry(record) {
+    if (!this.running || record.retryTimer) return
+    const max = Number(this.settings.get('retryMax')) || 0
+    if ((record.retries || 0) >= max) return
+    const every = Math.max(1, Number(this.settings.get('retryEveryMinutes')) || 30) * 60_000
+    record.retryTimer = setTimeout(() => {
+      record.retryTimer = null
+      if (!this.adapters.has(record.id) || record.state === 'up') return
+      this.retryAdapter(record.id).catch(() => {})
+    }, every)
+    record.retryTimer.unref?.()
   }
 
   async detachAdapter(id) {
@@ -239,6 +272,8 @@ export class OukCore {
     const record = this.adapters.get(key)
     if (!record) return false
     this.adapters.delete(key)
+    if (record.retryTimer) clearTimeout(record.retryTimer)
+    record.retryTimer = null
     try {
       await record.adapter.stop?.()
     } catch (error) {
@@ -510,6 +545,32 @@ export class OukCore {
       if ((person.identities || []).some((item) => item.adapterId === adapterId && item.address === address)) return person
     }
     return null
+  }
+
+  /** Make an existing person the owner; every adapter sees the same flag. */
+  async setOwner(personId) {
+    const person = this.state.people[personId]
+    if (!person) throw new Error(`找不到用户 ${personId}`)
+    for (const other of Object.values(this.state.people)) other.isOwner = other === person
+    this.audit('owner.set', { personId })
+    await this.save()
+    return person
+  }
+
+  /** Quiet hours from settings ("HH:MM" strings; empty or invalid = off). */
+  inQuietHours(at = new Date()) {
+    const start = String(this.setting('quietStart') || '').trim()
+    const end = String(this.setting('quietEnd') || '').trim()
+    if (!/^\d{1,2}:\d{2}$/.test(start) || !/^\d{1,2}:\d{2}$/.test(end)) return false
+    const toMinutes = (text) => {
+      const [hours, minutes] = text.split(':').map(Number)
+      return (hours % 24) * 60 + (minutes % 60)
+    }
+    const now = at.getHours() * 60 + at.getMinutes()
+    const from = toMinutes(start)
+    const to = toMinutes(end)
+    if (from === to) return false
+    return from < to ? now >= from && now < to : now >= from || now < to
   }
 
   ownerPerson() {
