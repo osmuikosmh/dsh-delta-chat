@@ -48,6 +48,7 @@ window.__ModuleLoader__.load({
       btn: { alignSelf: "flex-start", border: "1px solid var(--dsw-alias-border-l2)", background: "transparent", color: "inherit", padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13 },
       row: { display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", borderBottom: "1px dashed var(--dsw-alias-border-l1)" },
       muted: { color: "var(--dsw-alias-label-tertiary)", fontSize: 12 },
+      entryScroll: { maxHeight: 420, overflowY: "auto", paddingRight: 4 },
     }
 
     async function call(action, payload) {
@@ -69,7 +70,10 @@ window.__ModuleLoader__.load({
       }, [])
       let entries = []
       try { entries = CLIENT_CTX?.slots?.entries?.("ouk.settings.tab") || [] } catch { entries = [] }
-      return entries.map((entry, index) => h(entry.Component, { key: entry.options?.id || index, options: entry.options }))
+      if (!entries.length) return h("div", { style: css.muted }, "还没有适配器")
+      return entries.map((entry, index) =>
+        h("div", { key: entry.options?.id || index, style: css.entryScroll },
+          h(entry.Component, { options: entry.options })))
     }
 
     function Section() {
