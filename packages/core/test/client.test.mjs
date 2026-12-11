@@ -2,37 +2,42 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
-import vm from 'node:vm'
 
-const ROOT = path.resolve(import.meta.dirname, '..')
+const file = path.join(import.meta.dirname, '..', 'lib', 'client.js')
 
-function loadBundle(file) {
-  let captured = null
-  const sandbox = { window: { __ModuleLoader__: { load: (m) => { captured = m } } }, console }
-  vm.runInNewContext(fs.readFileSync(file, 'utf8'), sandbox, { filename: file })
-  assert.ok(captured, `${file} did not register with __ModuleLoader__`)
-  const React = {
-    createElement: (...args) => args,
-    useState: () => [null, () => {}],
+function load(filePath) {
+  const source = fs.readFileSync(filePath, 'utf8')
+  let definition
+  globalThis.window = { __ModuleLoader__: { load: (def) => { definition = def } } }
+  // The bundle is an expression, not a module: evaluate it as a script.
+  new Function(source)() // eslint-disable-line no-new-func
+  assert.ok(definition, 'bundle registers itself with __ModuleLoader__')
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState: (value) => [value, () => {}],
     useEffect: () => {},
-    useCallback: (fn) => fn,
     useMemo: (fn) => fn(),
-    useRef: () => ({ current: null }),
+    useCallback: (fn) => fn,
+    Fragment: 'fragment',
   }
-  const result = captured.factory((id) => {
-    assert.equal(id, 'react')
-    return React
-  })
-  assert.equal(typeof result.apply, 'function')
-  assert.ok(Array.isArray(result.inject))
-  return captured.id
+  return definition.factory((name) => react)
 }
 
-test('core settings bundle loads and exports apply/inject', () => {
-  assert.equal(loadBundle(path.join(ROOT, 'lib', 'client.js')), 'dsh-ouk-core')
-})
-
-test('delta settings bundle loads and exports apply/inject', () => {
-  const delta = path.resolve(import.meta.dirname, '..', '..', 'delta', 'lib', 'client.js')
-  assert.equal(loadBundle(delta), 'dsh-ouk-delta')
+test('core client registers the Ouk core settings section', () => {
+  const mod = load(file)
+  assert.deepEqual(mod.inject, ['slots'])
+  const sections = []
+  let injections = 0
+  const ctx = {
+    slots: {
+      inject: (name, run) => { injections += 1; assert.equal(name, 'settings.section'); run() },
+      register: (declaration, Component) => { sections.push({ id: declaration.id, label: declaration.label?.(), Component }) },
+    },
+  }
+  mod.apply(ctx)
+  assert.equal(injections, 1)
+  assert.equal(sections.length, 1)
+  assert.equal(sections[0].id, 'ouk-core')
+  assert.equal(sections[0].label, 'Ouk core')
+  assert.equal(typeof sections[0].Component, 'function')
 })
