@@ -20,11 +20,12 @@ function load(filePath) {
     useCallback: (fn) => fn,
     Fragment: 'fragment',
   }
-  return definition.factory((name) => react)
+  return { ...definition.factory((name) => react), bundleId: definition.id }
 }
 
 test('core client registers the Ouk core settings section', () => {
   const mod = load(file)
+  assert.equal(mod.bundleId, 'dsh-ouk-core', 'bundle id must match the package name')
   assert.deepEqual(mod.inject, ['slots'])
   const sections = []
   let injections = 0

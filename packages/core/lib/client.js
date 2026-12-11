@@ -36,7 +36,7 @@ window.__ModuleLoader__.load({
     }
 
     const css = {
-      wrap: { display: "flex", flexDirection: "column", gap: 14 },
+      wrap: { display: "flex", flexDirection: "column", gap: 14, height: "100%", minHeight: 0, overflowY: "auto", paddingRight: 6 },
       intro: { color: "var(--dsw-alias-label-tertiary)", fontSize: 13, lineHeight: 1.6 },
       tabs: { display: "flex", gap: 4, borderBottom: "1px solid var(--dsw-alias-border-l1)", paddingBottom: 2 },
       tab: { border: "none", background: "transparent", color: "var(--dsw-alias-label-secondary)", padding: "8px 12px", borderRadius: 8, cursor: "pointer", fontSize: 13 },

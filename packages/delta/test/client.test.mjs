@@ -19,11 +19,12 @@ function load(filePath) {
     useCallback: (fn) => fn,
     Fragment: 'fragment',
   }
-  return definition.factory((name) => react)
+  return { ...definition.factory((name) => react), bundleId: definition.id }
 }
 
 test('delta client registers its settings section and the core adapter tab', () => {
   const mod = load(file)
+  assert.equal(mod.bundleId, 'dsh-ouk-delta-chat', 'bundle id must match the package name')
   assert.deepEqual(mod.inject, ['slots'])
   const sections = []
   const tabs = []

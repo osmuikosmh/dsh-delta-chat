@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: "dsh-ouk-delta",
+  id: "dsh-ouk-delta-chat",
   factory: (require) => {
     const React = require("react")
     const { useCallback, useEffect, useState } = React
@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
     }
 
     const css = {
-      wrap: { display: "flex", flexDirection: "column", gap: 14 },
+      wrap: { display: "flex", flexDirection: "column", gap: 14, height: "100%", minHeight: 0, overflowY: "auto", paddingRight: 6 },
       intro: { color: "var(--dsw-alias-label-tertiary)", fontSize: 13, lineHeight: 1.6 },
       card: { border: "1px solid var(--dsw-alias-border-l1)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 8 },
       row: { display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", borderBottom: "1px dashed var(--dsw-alias-border-l1)" },
