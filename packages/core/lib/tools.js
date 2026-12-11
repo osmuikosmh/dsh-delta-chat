@@ -18,7 +18,7 @@ const sessionOf = (exec) => String(exec?.agent?.session?.id || exec?.agent?.id |
  * bound to (core maps session → conversation), never on a chat the model names
  * on its own, unless it passes a chatId it is known to belong to.
  */
-export function registerCoreTools(ctx, core) {
+export function registerCoreTools(ctx, core, { book = null, config = {} } = {}) {
   const disposers = []
   const register = (definition) => {
     const handle = ctx.tools.register(definition)
@@ -128,6 +128,125 @@ export function registerCoreTools(ctx, core) {
     output: { schema: OUTPUT_SCHEMA, render },
     async execute() {
       return { ok: true, text: 'Turn ended.' }
+    },
+  })
+
+  register({
+    name: 'ouk_schedule',
+    description: 'Set a timed message for yourself: it wakes later, reads the situation then, and decides what to say (possibly nothing). Use for reminders and routines.',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'Why, what to recall when it is due (not sent verbatim)' },
+        afterSeconds: { type: 'number', description: 'Seconds from now' },
+        everySeconds: { type: 'number', description: 'Optional repeat interval, at least 30' },
+        note: { type: 'string' },
+        chatId: { type: 'number' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      const conversation = target(args, exec)
+      if (!conversation) return { ok: false, text: 'I am not in a chat right now, so I cannot schedule anything.' }
+      if (!book) return { ok: false, text: 'Scheduling is not available in this install.' }
+      try {
+        const entry = book.add({
+          conversationKey: conversation.key,
+          adapterId: conversation.adapterId,
+          chatId: conversation.chatId,
+          text: args.text,
+          note: args.note,
+          afterSeconds: Number(args.afterSeconds) || 60,
+          everySeconds: args.everySeconds,
+        })
+        return { ok: true, text: `Scheduled at ${new Date(entry.at).toISOString()}.` }
+      } catch (error) {
+        return { ok: false, text: `Could not schedule it: ${error?.message || error}` }
+      }
+    },
+  })
+
+  register({
+    name: 'ouk_schedules',
+    description: 'List the timed messages queued in this chat.',
+    parameters: { type: 'object', properties: { chatId: { type: 'number' } }, additionalProperties: false },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      const conversation = target(args, exec)
+      const list = book ? book.list(conversation?.key) : []
+      if (!list.length) return { ok: true, text: 'Nothing queued.' }
+      return {
+        ok: true,
+        text: list
+          .map((entry) => `${entry.id.slice(0, 8)} · ${new Date(entry.at).toISOString()}${entry.everySeconds ? ` · every ${entry.everySeconds}s` : ''} · ${entry.text}`)
+          .join('\n'),
+      }
+    },
+  })
+
+  register({
+    name: 'ouk_schedule_cancel',
+    description: 'Cancel a timed message (id prefix is enough).',
+    parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}) {
+      const hit = book?.cancel(args.id)
+      return hit ? { ok: true, text: `Cancelled ${hit.id.slice(0, 8)}.` } : { ok: false, text: 'No such timed message.' }
+    },
+  })
+
+  register({
+    name: 'ouk_wakeup',
+    description: 'Decide when this chat gets its next free moment: "sooner" (half the usual wait), "later" (1.5x), "same".',
+    parameters: {
+      type: 'object',
+      properties: { direction: { type: 'string', enum: ['sooner', 'later', 'same'] } },
+      required: ['direction'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      const conversation = target(args, exec)
+      if (!conversation) return { ok: false, text: 'No conversation to wake.' }
+      const base = Math.max(1, Number(config.wakeEveryMinutes) || 20) * 60_000
+      const floor = Math.max(1, Number(config.wakeMinMinutes) || 1) * 60_000
+      const factor = args.direction === 'sooner' ? 0.5 : args.direction === 'later' ? 1.5 : 1
+      const wait = Math.max(floor, Math.round(base * factor))
+      conversation.wakeAt = Date.now() + wait
+      await core.save()
+      return { ok: true, text: `Next free moment in ${Math.round(wait / 60_000)} minutes.` }
+    },
+  })
+
+  register({
+    name: 'ouk_session_search',
+    description: 'Search the raw transcripts of every past chat for an exact string (a path, an id, an error). Owner only.',
+    parameters: {
+      type: 'object',
+      properties: { query: { type: 'string' }, limit: { type: 'number' } },
+      required: ['query'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      const sessionId = sessionOf(exec)
+      const own = core.conversationForSession(sessionId)
+      if (!own || !core.person(own.personId)?.isOwner) return { ok: false, text: 'Only the owner can search old transcripts.' }
+      const query = String(args.query || '').trim().toLowerCase()
+      if (!query) return { ok: false, text: 'Need a word to look for.' }
+      const limit = Math.min(20, Math.max(1, Number(args.limit) || 8))
+      const hits = []
+      for (const conversation of Object.values(core.state.conversations)) {
+        for (const entry of conversation.history || []) {
+          if (!String(entry.text || '').toLowerCase().includes(query)) continue
+          hits.push(`${conversation.name || conversation.chatId} · ${new Date((entry.ts || 0) * 1000).toLocaleString('zh-CN')} · ${entry.role === 'me' ? '我' : entry.name || '对方'}: ${entry.text}`)
+          if (hits.length >= limit) break
+        }
+        if (hits.length >= limit) break
+      }
+      return { ok: true, text: hits.length ? hits.join('\n') : `Nothing about "${args.query}".` }
     },
   })
 

@@ -8,6 +8,7 @@ import { MemoryKeeper } from './lib/memory.js'
 import { fadeMood } from './lib/mood.js'
 import { MEMORY_RULES } from './lib/persona.js'
 import { registerCoreTools } from './lib/tools.js'
+import { ScheduleBook } from './lib/schedule.js'
 
 export const name = 'dsh-ouk-core'
 export const inject = ['tools']
@@ -70,7 +71,12 @@ export function apply(ctx, rawConfig = {}) {
     mountApi(typeof ctx.get === 'function' ? ctx.get('webServer') : null)
   }
 
-  ctx.effect(() => registerCoreTools(ctx, core))
+  const book = new ScheduleBook(core)
+  ctx.effect(() => registerCoreTools(ctx, core, { book, config: rawConfig }))
+  ctx.effect(() => {
+    book.start({ handler: (entry) => engine.wake(entry) })
+    return () => book.stop()
+  })
 
   ctx.tools.register({
     name: 'ouk_status',

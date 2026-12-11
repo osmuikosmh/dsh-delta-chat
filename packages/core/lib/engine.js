@@ -43,6 +43,30 @@ export class Engine {
     this.brain = brain
   }
 
+  /**
+   * A timed message came due: the model reads the situation again and decides
+   * whether to speak. The schedule text is context, not a message from anyone,
+   * so it never enters the transcript as an incoming line.
+   */
+  async wake({ conversationKey, text = '', note = '' } = {}) {
+    const conversation = this.core.state.conversations[conversationKey]
+    if (!conversation || !this.brain) return null
+    const person = this.core.person(conversation.personId)
+    const started = Date.now()
+    const reply = await this.brain(
+      { message: { text: `[自定日程] ${String(text || '')}${note ? `\n（备忘：${note}）` : ''}` }, personId: conversation.personId },
+      { conversation, person, core: this.core, outbound: this.core.outbound, wake: true },
+    )
+    const texts = normalizeReply(reply)
+    if (!texts.length) {
+      this.core.audit('wake.quiet', { chatId: conversation.chatId, ms: Date.now() - started })
+      return null
+    }
+    await this.core.outbound.say(conversation, texts)
+    this.core.audit('wake.done', { chatId: conversation.chatId, lines: texts.length, ms: Date.now() - started })
+    return texts
+  }
+
   #enqueue(message) {
     const key = message.conversationKey
     const previous = this.queues.get(key) || Promise.resolve()

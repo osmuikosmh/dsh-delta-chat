@@ -47,6 +47,7 @@ function emptyState() {
     people: {},
     conversations: {},
     seen: [],
+    schedules: [],
   }
 }
 
@@ -132,6 +133,7 @@ export class OukCore {
       state.people ||= {}
       state.conversations ||= {}
       state.seen = Array.isArray(state.seen) ? state.seen : []
+      state.schedules = Array.isArray(state.schedules) ? state.schedules : []
       // Transcripts written before `seq` existed get numbered once, so the
       // memory keeper knows where to resume without re-reading everything.
       for (const conversation of Object.values(state.conversations)) {
