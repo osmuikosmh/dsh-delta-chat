@@ -423,6 +423,37 @@ export class OukCore {
     return null
   }
 
+  ownerPerson() {
+    return Object.values(this.state.people).find((person) => person.isOwner) || null
+  }
+
+  /**
+   * Bind a human as the owner: the transport gave us an address (and maybe a
+   * fingerprint); whoever matches is promoted, everyone else stays a friend.
+   */
+  bindOwner({ adapterId = 'delta-chat', address = '', fingerprint = null, name = '' } = {}) {
+    const id = checkAdapterId(adapterId)
+    const addr = String(address || '').trim().toLowerCase()
+    const fp = canonicalFingerprint(fingerprint)
+    let person = null
+    if (addr || fp) {
+      const resolved = this.resolvePerson({ adapterId: id, address: addr, name, fingerprint: fp })
+      person = this.state.people[resolved.personId]
+    }
+    if (!person) throw new Error('要给主人一个地址或指纹')
+    for (const other of Object.values(this.state.people)) {
+      if (other !== person) other.isOwner = false
+    }
+    person.isOwner = true
+    if (fp) {
+      person.fingerprints ||= []
+      if (!person.fingerprints.includes(fp)) person.fingerprints.push(fp)
+    }
+    this.audit('owner.bind', { personId: person.id, address: addr, fingerprint: fp })
+    this.save().catch(() => {})
+    return person
+  }
+
   person(personId) {
     return this.state.people[personId] || null
   }

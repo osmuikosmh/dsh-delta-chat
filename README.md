@@ -1,5 +1,35 @@
 # 大肥鱼 Delta Chat
 
+## 2.0：内核 / 适配器（api 分支）
+
+2.0 把原来的单体插件拆成两层：
+
+| 包 | 角色 | 装法 |
+|---|---|---|
+| `@dsh-ouk/core`（`packages/core`） | 内核：人、会话、记忆、心情、提示词、设置页。**不碰任何传输** | 必装 |
+| `@dsh-ouk/delta-chat`（`packages/delta`） | Delta Chat 适配器：账号、收发、中转站、联系人 | 要聊 Delta Chat 才装 |
+
+```bash
+# 只装内核（设置页有 Ouk core，但没有能聊天的适配器）
+pnpm dsh plugin add /data/data/com.termux/files/home/dsh_ext/packages/core
+# 加上 Delta Chat
+pnpm dsh plugin add /data/data/com.termux/files/home/dsh_ext/packages/delta
+```
+
+- 数据在 `~/.dsh/ouk/`：`state.json`、`people/<personId>/{workspace,memory}`、`prompts/`、`audit.jsonl`、`adapters/delta-chat/`（账号数据库）。
+- 第一次运行如果检测到旧的 `~/.dsh/delta-chat/`，会**复制**过去（源目录不动）：`chats` 按 `delta-chat:<chatId>` 变成 `conversations`，好友按地址变成 `people`，主人的多个地址合并成一个人。可以先看计划：`ouk_migrate`（默认 dryRun）。
+- 工具前缀从 `delta_chat_*` 改成 `ouk_*`；旧名仍注册为别名，配置 `legacyToolNames: false` 可关。
+- Delta Chat 自己的东西只有适配器知道：`ouk_relay`（中转站）、`ouk_contacts`、`ouk_owner`（主人/指纹）、`ouk_delete`、`ouk_move`、`ouk_delta_status`。内核只认 `adapter.relays()/contacts()` 这些方法。
+
+### 从 1.x 切过来
+
+1. 停掉旧的：`/delta_chat_stop`（1.x 命令）
+2. 把 profile 的依赖从 `link:.../dsh_ext` 换成 `link:.../dsh_ext/packages/core` + `link:.../dsh_ext/packages/delta`
+3. 重启 DSH；首次启动自动迁移，`~/.dsh/delta-chat` 原样保留
+4. 设置页会看到 `Ouk core`（五个 Tab）和 `Delta Chat 适配器` 两张卡
+
+1.x 的说明留作参考（工具名均为旧名）：
+
 让 DSH 变成一只住在服务器鱼缸里的胖鲸鱼，用自己的 Delta Chat 账号和好友像真人网友一样聊天。
 
 ## 它做什么

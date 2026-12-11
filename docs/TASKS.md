@@ -62,6 +62,11 @@
 
 **验收**：设置页能看到 `Ouk core` 和 Tab 切换；去掉适配器时「适配器」Tab 显示空态。
 
+## 阶段 2.6：子智能体（大脑）
+
+- [ ] **T2.6** `brain` 接线：persona/person workdir/memory/mood/evolve/session 全搬进 core，engine 的 brain 默认实现
+- [ ] **T2.7** 提示词拼装（prompts.js + persona 硬编码）在 core 里跑通，smoke 断言
+
 ## 阶段 6：质量与发布（估 2 天）
 
 - [ ] **T6.1** 单测：person 解析、迁移、回声去重、命令路由、唤醒时钟

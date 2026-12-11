@@ -17,6 +17,12 @@ function cleanError(error) {
   return String(error?.message || error || '').replace(/\s+/g, ' ').slice(0, 300)
 }
 
+function transportList(value) {
+  if (Array.isArray(value)) return value
+  if (value && Array.isArray(value.transports)) return value.transports
+  return []
+}
+
 function accountList(value) {
   if (Array.isArray(value)) return value
   if (value && typeof value === 'object') return Object.values(value)
@@ -80,6 +86,90 @@ export class DeltaChatAdapter {
     this.abort = null
     try { await this.rpc?.stop?.() } catch {}
     this.core.audit('adapter.delta.stopped', { addr: this.addr })
+  }
+
+  // ── delta-chat specific surface (relay, contacts, message ops) ──────────
+  // Only this adapter knows how to do these; the core calls them through the
+  // adapter object, never through RPC itself.
+
+  /** Relays this account has an address on: [{addr, host, current}]. */
+  async relays() {
+    const id = Number(this.accountId || 0)
+    if (!id) return []
+    let list = []
+    try { list = transportList(await this.rpc.call('list_transports', [id], { timeoutMs: 20_000 })) } catch { return [] }
+    const current = String(this.addr || '').toLowerCase()
+    return list
+      .map((item) => {
+        const addr = String(item?.addr || '').trim()
+        return { addr, host: addr.includes('@') ? addr.split('@').pop() : '', current: addr.toLowerCase() === current }
+      })
+      .filter((item) => item.addr)
+  }
+
+  #relayQr(target) {
+    const raw = String(target || '').trim().replace(/^dcaccount:/i, '')
+    if (!raw) throw new Error('要给出中转站地址，比如 nine.testrun.org')
+    let url
+    try { url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`) } catch { throw new Error(`看不懂这个中转站地址：${target}`) }
+    const base = `${url.origin}${url.pathname.replace(/\/+$/, '')}`
+    return { host: url.hostname, qr: `DCACCOUNT:${base}` }
+  }
+
+  /** Ask another relay for a second address; the account keeps its first. */
+  async relayAdd(target) {
+    const { host, qr } = this.#relayQr(target)
+    if (!this.accountId) throw new Error('适配器还没启动')
+    const before = await this.relays()
+    if (before.some((item) => item.host.toLowerCase() === host.toLowerCase())) {
+      const existing = before.find((item) => item.host.toLowerCase() === host.toLowerCase())
+      throw new Error(`已经在 ${host} 上有地址了：${existing.addr}`)
+    }
+    await this.rpc.call('add_transport_from_qr', [this.accountId, qr], { timeoutMs: 240_000 })
+    const after = await this.relays()
+    const added = after.find((item) => item.host.toLowerCase() === host.toLowerCase())
+    if (!added) throw new Error(`在 ${host} 上没拿到地址（可能不接受新账号）`)
+    this.core.audit('adapter.delta.relay_add', { host, addr: added.addr })
+    return added
+  }
+
+  /** Which address new friends should write to. */
+  async relaySet(address) {
+    const addr = String(address || '').trim().toLowerCase()
+    if (!addr) throw new Error('要给一个地址')
+    const list = await this.relays()
+    if (!list.some((item) => item.addr.toLowerCase() === addr)) throw new Error(`这个账号没有 ${addr} 这个地址`)
+    await this.rpc.call('batch_set_config', [this.accountId, { configured_addr: addr }], { timeoutMs: 20_000 })
+    this.addr = addr
+    this.core.audit('adapter.delta.relay_set', { addr })
+    return addr
+  }
+
+  async contacts() {
+    if (!this.accountId) return []
+    let list = []
+    try { list = await this.rpc.call('get_contacts', [this.accountId], { timeoutMs: 20_000 }) } catch { return [] }
+    const items = Array.isArray(list) ? list : Array.isArray(list?.contacts) ? list.contacts : []
+    return items.map((item) => ({
+      id: item?.id ?? null,
+      address: String(item?.address || ''),
+      name: String(item?.name || item?.displayName || ''),
+      fingerprint: item?.fingerprint ? String(item.fingerprint) : null,
+    })).filter((item) => item.address)
+  }
+
+  async deleteMessages(_ref, messageIds = []) {
+    if (!this.accountId || !messageIds.length) return { deleted: 0 }
+    await this.rpc.call('delete_messages', [this.accountId, messageIds.map(Number)], { timeoutMs: 30_000 })
+    this.core.audit('adapter.delta.delete', { count: messageIds.length })
+    return { deleted: messageIds.length }
+  }
+
+  async moveMessages(_ref, messageIds = [], toChatId) {
+    if (!this.accountId || !messageIds.length) return { moved: 0 }
+    await this.rpc.call('move_messages', [this.accountId, messageIds.map(Number), Number(toChatId)], { timeoutMs: 30_000 })
+    this.core.audit('adapter.delta.move', { count: messageIds.length, toChatId })
+    return { moved: messageIds.length }
   }
 
   #onRpcExit(code, signal) {

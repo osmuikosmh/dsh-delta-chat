@@ -24,14 +24,14 @@ function readBody(req, limit = 64 * 1024) {
 /** The Delta Chat adapter's own settings page backing. */
 export async function registerDeltaApi({ ctx, core, adapter, webServer, logger }) {
   if (!webServer || typeof webServer.register !== 'function') return null
-  const state = () => ({
+  const state = async () => ({
     ok: true,
     running: Boolean(adapter.running),
     addr: adapter.addr || null,
     accountId: adapter.accountId ?? null,
     invite: adapter.invite || null,
     dataDir: adapter.dataDir,
-    transports: adapter.connectedTransports || [],
+    transports: typeof adapter.relays === 'function' ? await adapter.relays() : [],
   })
 
   return webServer.register({

@@ -22,6 +22,7 @@ window.__ModuleLoader__.load({
       copy: "复制",
       copied: "已复制",
       dataDir: "数据目录",
+      relay: "中转站地址",
     }
 
     const css = {
@@ -98,6 +99,10 @@ window.__ModuleLoader__.load({
           h("div", { style: css.row }, h("span", { style: css.label }, T.account), h("span", { style: css.value }, String(state?.accountId ?? "—"))),
           h("div", { style: { ...css.row, borderBottom: "none" } }, h("span", { style: css.label }, T.dataDir), h("span", { style: css.value }, state?.dataDir || "—"))),
         h("div", { style: css.card },
+          h("div", { style: css.label }, T.relay),
+          (state?.transports || []).length
+            ? h("div", { style: css.value }, state.transports.map((item) => `${item.current ? "▶ " : ""}${item.addr}`).join("\n"))
+            : h("div", { style: css.muted }, "—"),
           h("div", { style: css.label }, T.invite),
           h("div", { style: css.value }, state?.invite || T.none),
           state?.invite ? h("button", { type: "button", style: css.btn, onClick: copy }, copied ? T.copied : T.copy) : null),
