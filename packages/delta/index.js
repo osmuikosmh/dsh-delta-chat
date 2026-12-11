@@ -1,6 +1,6 @@
 import { DeltaChatAdapter } from './lib/adapter.js'
 import { registerDeltaApi } from './lib/api.js'
-import { registerTool as registerAliased } from 'dsh-ouk-core/lib/aliases.js'
+import { registerTool as registerAliased } from './lib/aliases.js'
 
 export const name = 'dsh-ouk-delta-chat'
 export const inject = ['oukCore', 'tools']

@@ -6,11 +6,12 @@
   "main": "index.js",
   "exports": {
     ".": "./index.js",
+    "./core": "./lib/core.js",
     "./lib/*": "./lib/*",
+    "./package.json": "./package.json",
     "./client": {
       "default": "./lib/client.js"
-    },
-    "./core": "./lib/core.js"
+    }
   },
   "files": [
     "index.js",

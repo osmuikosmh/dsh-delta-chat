@@ -32,5 +32,8 @@
     "dsh-ouk-core": "^2.0.0-alpha.1"
   },
   "license": "MIT",
-  "private": false
+  "private": false,
+  "dependencies": {
+    "dsh-ouk-core": "workspace:*"
+  }
 }
