@@ -46,9 +46,9 @@
 
 ## 阶段 4：工具与提示词改名（估 1 天）
 
-- [ ] **T4.1** 工具名 `delta_chat_*` → `ouk_*`，旧名保留别名（一个 release）
-- [ ] **T4.2** 工具实现改调 `ctx.get('oukCore')`，不再直接 import service
-- [ ] **T4.3** 提示词里的工具名、状态文案、README 同步
+- [x] **T4.1** 工具名 `delta_chat_*` → `ouk_*`（24 个），旧名保留别名（`legacyToolNames:false` 可关）
+- [ ] **T4.2** 工具实现改调 `ctx.get('oukCore')`：2.0 侧 `ouk_status`/`ouk_migrate`/`ouk_delta_status` 已走 core；根插件 1.x 载体仍是 service，随 T6 下线
+- [x] **T4.3** 提示词（persona.js 全部）、状态文案、smoke 断言同步；README 随 T6
 
 **验收**：`grep -r delta_chat lib/ packages/core` 只剩别名表。
 
