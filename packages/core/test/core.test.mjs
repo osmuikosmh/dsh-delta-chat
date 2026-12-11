@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+
+const { OukCore } = await import('../lib/core.js')
+
+const quiet = { logger: { warn() {} } }
+
+/** Every test gets its own DSH_HOME, so state files never overlap. */
+function freshHome() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-core-'))
+  process.env.DSH_HOME = dir
+  return dir
+}
+
+test('attachAdapter starts the adapter and reports it up', async () => {
+  freshHome()
+  const c = new OukCore(quiet)
+  await c.start()
+  let started = 0
+  const status = await c.attachAdapter({
+    id: 'echo',
+    displayName: 'Echo',
+    capabilities: { files: true },
+    async start() { started += 1 },
+  })
+  assert.equal(started, 1)
+  assert.equal(status.state, 'up')
+  assert.equal(c.capabilities('echo').files, true)
+  assert.equal(c.capabilities('echo').typing, false)
+  await c.stop()
+})
+
+test('a failing adapter does not take the core down', async () => {
+  freshHome()
+  const c = new OukCore(quiet)
+  await c.start()
+  const status = await c.attachAdapter({ id: 'broken', async start() { throw new Error('no login') } })
+  assert.equal(status.state, 'down')
+  assert.match(status.error, /no login/)
+  assert.equal(c.running, true)
+  await c.stop()
+})
+
+test('receiveMessage normalizes, dedupes and notifies handlers once', async () => {
+  freshHome()
+  const c = new OukCore(quiet)
+  await c.start()
+  const seen = []
+  c.onMessage((msg) => seen.push(msg))
+  const event = {
+    adapterId: 'echo',
+    chat: { id: 'c1', name: 'Demo' },
+    sender: { id: 'u1', address: 'a@b', name: 'A' },
+    message: { id: 'm1', text: 'hello', at: 123 },
+  }
+  const first = c.receiveMessage(event)
+  assert.equal(first.message.text, 'hello')
+  assert.equal(first.chat.isGroup, false)
+  assert.equal(first.message.at, 123)
+  const second = c.receiveMessage(event)
+  assert.equal(second, null)
+  assert.equal(seen.length, 1)
+  await c.stop()
+})
+
+test('resolvePerson is stable, owner-aware and linkable', async () => {
+  freshHome()
+  const c = new OukCore(quiet)
+  await c.start()
+  const a = c.resolvePerson({ adapterId: 'echo', address: 'x@y', name: 'X' })
+  assert.equal(a.isOwner, false)
+  assert.equal(a.known, false)
+  const b = c.resolvePerson({ adapterId: 'echo', address: 'X@Y' })
+  assert.equal(b.personId, a.personId)
+  assert.equal(b.known, true)
+
+  const owner = c.resolvePerson({ adapterId: 'echo', address: 'boss@y', fingerprint: 'AB CD' })
+  c.state.people[owner.personId].isOwner = true
+  const again = c.resolvePerson({ adapterId: 'echo', address: 'other@y', fingerprint: 'abcd' })
+  assert.equal(again.personId, owner.personId)
+  assert.equal(again.isOwner, true)
+
+  c.linkIdentity({ personId: a.personId, adapterId: 'other-app', address: 'x@w' })
+  const merged = c.resolvePerson({ adapterId: 'other-app', address: 'x@w' })
+  assert.equal(merged.personId, a.personId)
+  const fresh = c.resolvePerson({ adapterId: 'third-app', address: 'x@z' })
+  assert.notEqual(fresh.personId, a.personId)
+  await c.stop()
+})
+
+test('state survives a restart and the audit log is written', async () => {
+  const home = freshHome()
+  const c = new OukCore(quiet)
+  await c.start()
+  c.resolvePerson({ adapterId: 'echo', address: 'keep@me' })
+  await c.save()
+  await c.stop()
+
+  const again = new OukCore(quiet)
+  await again.start()
+  const hit = again.resolvePerson({ adapterId: 'echo', address: 'keep@me' })
+  assert.equal(hit.known, true)
+  await again.stop()
+
+  const audit = fs.readFileSync(path.join(home, 'ouk', 'audit.jsonl'), 'utf8')
+  assert.match(audit, /core\.start/)
+  assert.match(audit, /person\.create/)
+})
+
+test('receiveMessage without a chat id is refused', async () => {
+  freshHome()
+  const c = new OukCore(quiet)
+  await c.start()
+  assert.throws(() => c.receiveMessage({ adapterId: 'echo', message: { id: 1, text: 'x' } }), /chat\.id/)
+  await c.stop()
+})

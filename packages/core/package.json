@@ -1,0 +1,24 @@
+{
+  "name": "dsh-ouk-core",
+  "version": "2.0.0-alpha.1",
+  "description": "Ouk core: people, memory, prompts and conversations, with chat transports plugged in as adapters.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./lib/*": "./lib/*"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "lib",
+    "docs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "license": "MIT",
+  "private": false
+}

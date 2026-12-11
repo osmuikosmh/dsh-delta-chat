@@ -8,14 +8,14 @@
 - [x] **T0.1** 建分支 `api`
 - [x] **T0.2** 写 `docs/ARCHITECTURE.md`（职责边界、数据归属、流程）
 - [x] **T0.3** 写 `docs/PLUGIN_API.md`（适配器接口、capabilities、收发约定、最小示例）
-- [ ] **T0.4** 回答 ARCHITECTURE §8 的 5 个未决问题，定稿接口（改文档，不写码）
-- [ ] **T0.5** 定包布局：`packages/core` + `packages/delta-chat`，根 `package.json` 用 workspaces
+- [x] **T0.4** 回答 ARCHITECTURE §8 的 5 个未决问题，定稿接口（改文档，不写码）
+- [x] **T0.5** 定包布局：`packages/core` + `packages/delta-chat`，根 `package.json` 用 workspaces
 
 **验收**：`docs/` 三份文档存在且相互一致；`npm ls` 能看到两个包。
 
 ## 阶段 1：内核骨架（估 2 天）
 
-- [ ] **T1.1** `packages/core`：插件入口，`ctx.provide('oukCore', service)`，空实现 `attachAdapter/detachAdapter/receiveMessage/resolvePerson`
+- [x] **T1.1** `packages/core`：插件入口 + `OukCore`（attachAdapter/detachAdapter/receiveMessage/resolvePerson/capabilities/registerCommands）+ 6 条单测
 - [ ] **T1.2** 状态文件迁移到 `~/.dsh/ouk/state.json`，键名从 `chatId` 扩成 `{ adapterId, chatId }`（旧 `chatId` 读时补 `delta-chat`）
 - [ ] **T1.3** 数据迁移：`~/.dsh/delta-chat` → `~/.dsh/ouk`（复制 + 路径改写，幂等；`migrate()` 单元测试）
 - [ ] **T1.4** person 模型：`users/<personId>/` 工作区、`resolvePerson` 规则（指纹 → 绑定 → 新建）、`linkIdentity`

@@ -155,10 +155,10 @@ core.registerCommands('delta-chat', { relay: fn, 'delete-friend': fn })
 - 旧工具名 `delta_chat_*` 在过渡期保留为别名，新名字 `ouk_*`；适配器专有工具（rpc/relay/owner/delete-friend/move）由适配器注册，名字带前缀 `ouk_delta_*`。
 - 旧配置 `config.json` 的键继续读，写回时迁移到 `ouk` 命名。
 
-## 8. 未决问题
+## 8. 决策记录（已定）
 
-1. 包布局：单仓库多包（workspaces）还是一个包两个入口？
-2. 工具改名范围：只加 `ouk_*` 别名，还是直接切？
-3. 数据迁移是否必须自动（含审计文件路径）？
-4. 多适配器并存时，同一个人在两套软件里要不要自动合并成一个人（靠指纹/地址）？
-5. 群聊：内核按「一个人」处理还是要支持多人会话？
+1. **包布局**：单仓库 workspaces，`packages/core` + `packages/delta-chat`；根 `package.json` 仍保留 1.x 入口直到 T6。
+2. **工具改名**：切到 `ouk_*`，`delta_chat_*` 保留别名一个版本。
+3. **数据迁移**：首次启动自动从 `~/.dsh/delta-chat` 复制到 `~/.dsh/ouk`，原件保留，幂等，失败不动原件。
+4. **命名**：`dsh-ouk-core` / `dsh-ouk-delta-chat`，服务名 `oukCore`，数据目录 `~/.dsh/ouk`，设置卡片标题 `Ouk core`。
+5. **人与群**：同一个人跨适配器按指纹/地址自动合并；群聊先按「一个会话 + 单人事实」处理，多人发言留到 2.1。

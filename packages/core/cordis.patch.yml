@@ -1,0 +1,5 @@
+- insert:
+    - id: dsh-ouk-core
+      name: dsh-ouk-core
+      config:
+        ownerName: 主人

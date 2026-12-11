@@ -1,0 +1,357 @@
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+/** @typedef {{ files?: boolean, typing?: boolean, readReceipts?: boolean, groups?: boolean, contacts?: boolean, relay?: boolean, reactions?: boolean }} Capabilities */
+
+const STATE_VERSION = 2
+const SEEN_LIMIT = 2000
+
+const DEFAULT_CAPABILITIES = Object.freeze({
+  files: false,
+  typing: false,
+  readReceipts: false,
+  groups: false,
+  contacts: false,
+  relay: false,
+  reactions: false,
+})
+
+function home() {
+  return process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
+}
+
+function nowIso() {
+  return new Date().toISOString()
+}
+
+/** Fingerprints arrive spaced ("AB CD") or plain; compare one canonical form. */
+function canonicalFingerprint(value) {
+  return String(value || '').toUpperCase().replace(/[^0-9A-F]/g, '')
+}
+
+function emptyState() {
+  return {
+    version: STATE_VERSION,
+    adapterIds: [],
+    people: {},
+    conversations: {},
+    seen: [],
+  }
+}
+
+/** Keep the id namespace predictable: adapters are addressed by string ids. */
+function checkAdapterId(id) {
+  const value = String(id || '').trim()
+  if (!/^[a-z][a-z0-9-]*$/.test(value)) throw new Error(`adapter id 不合法：${id}`)
+  return value
+}
+
+/**
+ * The transport-free half of the bot.
+ *
+ * It owns people (one record per human, no matter which app they write from),
+ * the conversations they have with us, and the code that turns an inbound
+ * message into a turn. It knows nothing about Delta Chat or any other
+ * transport: adapters push events in through {@link OukCore#receiveMessage}
+ * and receive outbound messages through their own `send()`.
+ */
+export class OukCore {
+  constructor(ctx, config = {}) {
+    this.ctx = ctx
+    this.config = config
+    this.logger = ctx?.logger
+    this.root = path.join(home(), 'ouk')
+    this.stateFile = path.join(this.root, 'state.json')
+    this.auditFile = path.join(this.root, 'audit.jsonl')
+    /** @type {Map<string, any>} */
+    this.adapters = new Map()
+    /** @type {Map<string, any>} */
+    this.commands = new Map()
+    /** @type {Set<Function>} */
+    this.messageHandlers = new Set()
+    this.state = emptyState()
+    this.running = false
+    this.saveChain = Promise.resolve()
+    this.saveSeq = 0
+  }
+
+  // ── lifecycle ────────────────────────────────────────────────────────────
+
+  async start() {
+    if (this.running) return this.status()
+    await fsp.mkdir(this.root, { recursive: true })
+    await fsp.mkdir(path.join(this.root, 'people'), { recursive: true })
+    await fsp.mkdir(path.join(this.root, 'prompts'), { recursive: true })
+    this.state = await this.#loadState()
+    this.running = true
+    this.audit('core.start', { root: this.root, adapters: this.state.adapterIds.length })
+    return this.status()
+  }
+
+  async stop() {
+    if (!this.running) return this.status()
+    for (const id of [...this.adapters.keys()]) await this.detachAdapter(id).catch(() => {})
+    this.running = false
+    this.audit('core.stop', {})
+    return this.status()
+  }
+
+  async #loadState() {
+    try {
+      const raw = await fsp.readFile(this.stateFile, 'utf8')
+      const parsed = JSON.parse(raw)
+      const state = { ...emptyState(), ...parsed }
+      state.people ||= {}
+      state.conversations ||= {}
+      state.seen = Array.isArray(state.seen) ? state.seen : []
+      return state
+    } catch {
+      return emptyState()
+    }
+  }
+
+  /** Serialized: many small writes (dedupe, people) queue instead of racing. */
+  save() {
+    const dir = this.root
+    const target = this.stateFile
+    const body = () => JSON.stringify(this.state, null, 2)
+    this.saveChain = (this.saveChain || Promise.resolve()).then(async () => {
+      await fsp.mkdir(dir, { recursive: true })
+      const tmp = `${target}.${process.pid}.${++this.saveSeq}.tmp`
+      await fsp.writeFile(tmp, body())
+      await fsp.rename(tmp, target)
+    }).catch((error) => {
+      this.logger?.warn?.(`[ouk] save: ${error?.message || error}`)
+    })
+    return this.saveChain
+  }
+
+  audit(event, data = {}) {
+    try {
+      fs.mkdirSync(path.dirname(this.auditFile), { recursive: true })
+      fs.appendFileSync(this.auditFile, `${JSON.stringify({ at: nowIso(), event, ...data })}\n`)
+    } catch {}
+  }
+
+  // ── adapters ─────────────────────────────────────────────────────────────
+
+  /**
+   * Register a transport. The adapter is started here; a failing `start()`
+   * leaves the rest of the core running and shows up in {@link status}.
+   */
+  async attachAdapter(adapter = {}) {
+    const id = checkAdapterId(adapter.id)
+    if (this.adapters.has(id)) return this.adapters.get(id).status
+    const capabilities = { ...DEFAULT_CAPABILITIES, ...(adapter.capabilities || {}) }
+    const record = {
+      id,
+      adapter,
+      capabilities,
+      state: 'starting',
+      error: null,
+      startedAt: Date.now(),
+      status: { id, displayName: adapter.displayName || id, state: 'starting', capabilities },
+    }
+    this.adapters.set(id, record)
+    if (!this.state.adapterIds.includes(id)) {
+      this.state.adapterIds.push(id)
+      await this.save()
+    }
+    this.audit('adapter.attach', { adapterId: id })
+    try {
+      await adapter.start?.({ core: this })
+      record.state = 'up'
+      record.status.state = 'up'
+    } catch (error) {
+      record.state = 'down'
+      record.error = String(error?.message || error)
+      record.status.state = 'down'
+      record.status.error = record.error
+      this.audit('adapter.error', { adapterId: id, error: record.error })
+      this.logger?.warn?.(`[ouk:${id}] start failed: ${record.error}`)
+    }
+    return record.status
+  }
+
+  async detachAdapter(id) {
+    const key = checkAdapterId(id)
+    const record = this.adapters.get(key)
+    if (!record) return false
+    this.adapters.delete(key)
+    try {
+      await record.adapter.stop?.()
+    } catch (error) {
+      this.logger?.warn?.(`[ouk:${key}] stop failed: ${error?.message || error}`)
+    }
+    this.audit('adapter.detach', { adapterId: key })
+    return true
+  }
+
+  capabilities(id) {
+    return this.adapters.get(checkAdapterId(id))?.capabilities || { ...DEFAULT_CAPABILITIES }
+  }
+
+  /** Adapter-specific `[command]` handlers, checked by the core first. */
+  registerCommands(adapterId, handlers = {}) {
+    this.commands.set(checkAdapterId(adapterId), { ...(handlers || {}) })
+    return () => this.commands.delete(adapterId)
+  }
+
+  // ── inbound ──────────────────────────────────────────────────────────────
+
+  onMessage(handler) {
+    this.messageHandlers.add(handler)
+    return () => this.messageHandlers.delete(handler)
+  }
+
+  /**
+   * The one entry point a transport calls when something arrives. Returns
+   * nothing: processing is queued by whoever listens through {@link onMessage}.
+   */
+  receiveMessage(event = {}) {
+    const adapterId = checkAdapterId(event.adapterId)
+    const chatId = event.chat?.id
+    if (chatId === undefined || chatId === null) throw new Error('receiveMessage 需要 chat.id')
+    const messageId = event.message?.id
+    const dedupeKey = `${adapterId}\u0000${chatId}\u0000${messageId ?? ''}`
+    if (messageId !== undefined && messageId !== null) {
+      if (this.state.seen.includes(dedupeKey)) {
+        this.audit('message.duplicate', { adapterId, chatId, messageId })
+        return null
+      }
+      this.state.seen.push(dedupeKey)
+      if (this.state.seen.length > SEEN_LIMIT) this.state.seen.splice(0, this.state.seen.length - SEEN_LIMIT)
+      this.save().catch(() => {})
+    }
+    const normalized = {
+      adapterId,
+      chat: {
+        id: chatId,
+        name: String(event.chat?.name || ''),
+        isGroup: Boolean(event.chat?.isGroup),
+        address: event.chat?.address ? String(event.chat.address) : null,
+      },
+      sender: {
+        id: event.sender?.id ?? null,
+        address: String(event.sender?.address || ''),
+        name: String(event.sender?.name || ''),
+        fingerprint: event.sender?.fingerprint ? String(event.sender.fingerprint) : null,
+      },
+      message: {
+        id: messageId ?? null,
+        text: String(event.message?.text ?? ''),
+        at: Number(event.message?.at) || Date.now(),
+        attachments: Array.isArray(event.message?.attachments) ? event.message.attachments : [],
+        quotedId: event.message?.quotedId ?? null,
+      },
+      raw: event.raw ?? null,
+      receivedAt: Date.now(),
+    }
+    this.audit('message.in', {
+      adapterId,
+      chatId,
+      messageId: normalized.message.id,
+      chars: normalized.message.text.length,
+      attachments: normalized.message.attachments.length,
+    })
+    for (const handler of this.messageHandlers) {
+      try {
+        const result = handler(normalized)
+        if (result?.catch) result.catch((error) => this.logger?.warn?.(`[ouk] message handler: ${error?.message || error}`))
+      } catch (error) {
+        this.logger?.warn?.(`[ouk] message handler: ${error?.message || error}`)
+      }
+    }
+    return normalized
+  }
+
+  // ── people ───────────────────────────────────────────────────────────────
+
+  /**
+   * Which human wrote this? Rules, in order: a known fingerprint (the owner),
+   * an identity already bound to a person, or a brand new person record.
+   */
+  resolvePerson({ adapterId, address = '', name = '', fingerprint = null } = {}) {
+    const id = checkAdapterId(adapterId)
+    const addr = String(address || '').trim().toLowerCase()
+    const fp = canonicalFingerprint(fingerprint)
+    if (fp) {
+      for (const person of Object.values(this.state.people)) {
+        if ((person.fingerprints || []).includes(fp)) {
+          return { personId: person.id, isOwner: Boolean(person.isOwner), known: true }
+        }
+      }
+    }
+    const bound = this.#personByIdentity(id, addr)
+    if (bound) return { personId: bound.id, isOwner: Boolean(bound.isOwner), known: true }
+    const person = {
+      id: `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      name: String(name || addr || 'unknown'),
+      isOwner: false,
+      identities: addr ? [{ adapterId: id, address: addr }] : [],
+      fingerprints: fp ? [fp] : [],
+      createdAt: Date.now(),
+    }
+    this.state.people[person.id] = person
+    this.save().catch(() => {})
+    this.audit('person.create', { personId: person.id, adapterId: id, address: addr })
+    return { personId: person.id, isOwner: false, known: false }
+  }
+
+  /** Bind a second transport identity to an existing person. */
+  linkIdentity({ personId, adapterId, address = '' } = {}) {
+    const person = this.state.people[personId]
+    if (!person) throw new Error(`找不到用户 ${personId}`)
+    const id = checkAdapterId(adapterId)
+    const addr = String(address || '').trim().toLowerCase()
+    person.identities ||= []
+    if (!person.identities.some((item) => item.adapterId === id && item.address === addr)) {
+      person.identities.push({ adapterId: id, address: addr })
+      this.audit('person.link', { personId, adapterId: id, address: addr })
+      this.save().catch(() => {})
+    }
+    return person
+  }
+
+  #personByIdentity(adapterId, address) {
+    if (!address) return null
+    for (const person of Object.values(this.state.people)) {
+      if ((person.identities || []).some((item) => item.adapterId === adapterId && item.address === address)) return person
+    }
+    return null
+  }
+
+  person(personId) {
+    return this.state.people[personId] || null
+  }
+
+  /** Workspace of one person: the cwd every subagent for them runs in. */
+  personDir(personId) {
+    return path.join(this.root, 'people', String(personId))
+  }
+
+  // ── status ───────────────────────────────────────────────────────────────
+
+  status() {
+    return {
+      running: this.running,
+      root: this.root,
+      adapters: [...this.adapters.values()].map((record) => ({ ...record.status })),
+      people: Object.keys(this.state.people).length,
+      conversations: Object.keys(this.state.conversations).length,
+    }
+  }
+
+  statusText() {
+    const adapters = [...this.adapters.values()]
+    const lines = [
+      `Ouk core：${this.running ? '运行中' : '已停止'}`,
+      `数据：${this.root}`,
+      `适配器：${adapters.length ? adapters.map((r) => `${r.id}(${r.state})`).join('、') : '无'}`,
+      `用户：${Object.keys(this.state.people).length} 个`,
+    ]
+    return lines.join('\n')
+  }
+}
