@@ -1,4 +1,5 @@
 import { DeltaChatAdapter } from './lib/adapter.js'
+import { registerDeltaApi } from './lib/api.js'
 
 export const name = 'dsh-ouk-delta-chat'
 export const inject = ['oukCore', 'tools']
@@ -14,6 +15,17 @@ export function apply(ctx, rawConfig = {}) {
     core.attachAdapter(adapter).catch((error) => ctx.logger?.warn?.(`[ouk/delta] attach: ${error?.message || error}`))
     return () => core.detachAdapter(adapter.id).catch(() => {})
   }, 'ouk:delta-chat')
+  const mountApi = (webServer) => {
+    registerDeltaApi({ ctx, core, adapter, webServer, logger: ctx.logger }).catch((error) => {
+      ctx.logger?.warn?.(`[ouk] delta api: ${error?.message || error}`)
+    })
+  }
+  if (typeof ctx.inject === 'function') {
+    try { ctx.inject(['webServer'], (webCtx) => mountApi(webCtx.webServer || webCtx.get('webServer'))) } catch {}
+  } else {
+    mountApi(typeof ctx.get === 'function' ? ctx.get('webServer') : null)
+  }
+
   ctx.tools.register({
     name: 'ouk_delta_status',
     description: 'Delta Chat transport status: account address, invite link, whether it is up, and how many messages it has polled.',

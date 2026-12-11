@@ -6,7 +6,10 @@
   "main": "index.js",
   "exports": {
     "./lib/*": "./lib/*",
-    ".": "./lib/adapter.js"
+    ".": "./lib/adapter.js",
+    "./client": {
+      "default": "./lib/client.js"
+    }
   },
   "files": [
     "index.js",
@@ -16,6 +19,12 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
     }
   },
   "peerDependencies": {

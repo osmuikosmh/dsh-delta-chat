@@ -1,0 +1,130 @@
+window.__ModuleLoader__.load({
+  id: "dsh-ouk-delta",
+  factory: (require) => {
+    const React = require("react")
+    const { useCallback, useEffect, useState } = React
+    const h = React.createElement
+    const API = "/dsh-ouk-delta/api"
+
+    const T = {
+      title: "Delta Chat 适配器",
+      intro: "这个卡片只管传输：账号、连接、邀请链接。人和记忆都在 Ouk core 卡片里。",
+      state: "状态",
+      running: "运行中",
+      stopped: "已停止",
+      addr: "地址",
+      account: "accountId",
+      invite: "邀请链接",
+      none: "（还没有账号，点“重启”会申请一个）",
+      restart: "重启",
+      stop: "停止",
+      busy: "处理中…",
+      copy: "复制",
+      copied: "已复制",
+      dataDir: "数据目录",
+    }
+
+    const css = {
+      wrap: { display: "flex", flexDirection: "column", gap: 14 },
+      intro: { color: "var(--dsw-alias-label-tertiary)", fontSize: 13, lineHeight: 1.6 },
+      card: { border: "1px solid var(--dsw-alias-border-l1)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 8 },
+      row: { display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", borderBottom: "1px dashed var(--dsw-alias-border-l1)" },
+      label: { fontSize: 12, color: "var(--dsw-alias-label-tertiary)" },
+      value: { fontSize: 14, color: "var(--dsw-alias-label-primary)", wordBreak: "break-all" },
+      actions: { display: "flex", gap: 8 },
+      btn: { border: "1px solid var(--dsw-alias-border-l2)", background: "transparent", color: "inherit", padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13 },
+      muted: { color: "var(--dsw-alias-label-tertiary)", fontSize: 12 },
+    }
+
+    async function call(action) {
+      const response = await fetch(API, {
+        method: action ? "POST" : "GET",
+        headers: { "Content-Type": "application/json" },
+        body: action ? JSON.stringify({ action }) : undefined,
+      })
+      return response.json()
+    }
+
+    function Section() {
+      const [state, setState] = useState(null)
+      const [error, setError] = useState("")
+      const [busy, setBusy] = useState("")
+      const [copied, setCopied] = useState(false)
+
+      const load = useCallback(async () => {
+        try {
+          const data = await call()
+          if (!data.ok) throw new Error(data.error || "读取失败")
+          setState(data)
+          setError("")
+        } catch (err) {
+          setError(String(err?.message || err))
+        }
+      }, [])
+
+      useEffect(() => { load() }, [load])
+
+      const run = async (action) => {
+        setBusy(action)
+        try {
+          const data = await call(action)
+          if (!data.ok) throw new Error(data.error || "操作失败")
+          setState(data)
+        } catch (err) {
+          setError(String(err?.message || err))
+        } finally {
+          setBusy("")
+        }
+      }
+
+      const copy = async () => {
+        if (!state?.invite) return
+        try {
+          await navigator.clipboard.writeText(state.invite)
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1500)
+        } catch {}
+      }
+
+      if (error) return h("div", { style: { color: "var(--dsw-alias-state-error-primary)" } }, error)
+
+      return h("div", { style: css.wrap },
+        h("div", null,
+          h("div", { style: { fontSize: 16, fontWeight: 500 } }, T.title),
+          h("div", { style: css.intro }, T.intro)),
+        h("div", { style: css.card },
+          h("div", { style: css.row }, h("span", { style: css.label }, T.state), h("span", { style: css.value }, state ? (state.running ? T.running : T.stopped) : "…")),
+          h("div", { style: css.row }, h("span", { style: css.label }, T.addr), h("span", { style: css.value }, state?.addr || "—")),
+          h("div", { style: css.row }, h("span", { style: css.label }, T.account), h("span", { style: css.value }, String(state?.accountId ?? "—"))),
+          h("div", { style: { ...css.row, borderBottom: "none" } }, h("span", { style: css.label }, T.dataDir), h("span", { style: css.value }, state?.dataDir || "—"))),
+        h("div", { style: css.card },
+          h("div", { style: css.label }, T.invite),
+          h("div", { style: css.value }, state?.invite || T.none),
+          state?.invite ? h("button", { type: "button", style: css.btn, onClick: copy }, copied ? T.copied : T.copy) : null),
+        h("div", { style: css.actions },
+          h("button", { type: "button", style: css.btn, disabled: Boolean(busy), onClick: () => run("restart") }, busy === "restart" ? T.busy : T.restart),
+          h("button", { type: "button", style: css.btn, disabled: Boolean(busy), onClick: () => run("stop") }, busy === "stop" ? T.busy : T.stop)))
+    }
+
+    function apply(ctx) {
+      ctx.slots.inject("settings.section", () => ctx.slots.register({
+        name: "settings.section",
+        id: "ouk-delta-chat",
+        order: 10,
+        label: () => "Delta Chat 适配器",
+      }, Section))
+      // Also appear inside the core's own 「适配器」 tab, next to any other transport.
+      try {
+        ctx.slots.register({
+          name: "ouk.settings.tab",
+          id: "delta-chat",
+          label: () => "Delta Chat",
+        }, Section)
+      } catch {}
+    }
+
+    const inject = ["slots"]
+
+    return { apply, inject }
+  },
+})

@@ -11,6 +11,12 @@ import { Outbound } from './outbound.js'
 const STATE_VERSION = 2
 const SEEN_LIMIT = 2000
 
+/** A fresh install starts with an empty style file the owner can fill in. */
+const DEFAULT_PERSONA = `# 人设
+
+（在这里写性格、说话方式、边界；保存后下一条消息就用它。内核只规定：你说的每一行都会原样发出去。）
+`
+
 const DEFAULT_CAPABILITIES = Object.freeze({
   files: false,
   typing: false,
@@ -90,6 +96,8 @@ export class OukCore {
     await fsp.mkdir(this.root, { recursive: true })
     await fsp.mkdir(path.join(this.root, 'people'), { recursive: true })
     await fsp.mkdir(path.join(this.root, 'prompts'), { recursive: true })
+    const personaFile = path.join(this.root, 'prompts', 'persona.md')
+    if (!fs.existsSync(personaFile)) await fsp.writeFile(personaFile, DEFAULT_PERSONA)
     // First run on an install that used the single-transport plugin: bring the
     // old data over once, without ever touching the source.
     const hasState = await fsp.stat(this.stateFile).then(() => true, () => false)

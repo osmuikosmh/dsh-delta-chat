@@ -1,0 +1,124 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+
+const API_PATH = '/dsh-ouk/api'
+
+function readBody(req, limit = 256 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > limit) {
+        reject(new Error('请求体太大'))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+function reply(res, code, value) {
+  res.statusCode = code
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-store')
+  res.end(JSON.stringify(value))
+}
+
+function forbidden(ctx, req) {
+  try {
+    const fence = typeof ctx.get === 'function' ? ctx.get('connection') : null
+    if (!fence || typeof fence.requestRejection !== 'function') return 0
+    const code = fence.requestRejection(req)
+    if (!code) return 0
+    if (String(req.headers?.['sec-fetch-site'] || '') === 'same-origin') return 0
+    return Number(code) || 403
+  } catch {
+    return 403
+  }
+}
+
+/**
+ * The settings page talks to the core through this one route. It is the only
+ * place the browser half can read files or write prompts; everything it returns
+ * is derived from core state, never from a transport.
+ */
+export async function registerCoreApi({ ctx, core, webServer, logger }) {
+  if (!webServer || typeof webServer.register !== 'function') return null
+  const personaFile = path.join(core.root, 'prompts', 'persona.md')
+  const styleFile = path.join(core.root, 'prompts', 'style.md')
+
+  const state = async () => ({
+    ok: true,
+    running: core.running,
+    root: core.root,
+    status: core.statusText(),
+    adapters: [...core.adapters.values()].map((record) => ({
+      id: record.id,
+      state: record.state,
+      addr: record.adapter.addr || null,
+      invite: record.adapter.invite || null,
+      dataDir: record.adapter.dataDir || null,
+      capabilities: record.capabilities,
+    })),
+    people: Object.values(core.state.people).map((person) => ({
+      id: person.id,
+      name: person.name,
+      isOwner: Boolean(person.isOwner),
+      identities: person.identities || [],
+    })),
+    conversations: Object.values(core.state.conversations).map((conversation) => ({
+      key: conversation.key,
+      adapterId: conversation.adapterId,
+      chatId: conversation.chatId,
+      name: conversation.name,
+      isGroup: Boolean(conversation.isGroup),
+      personId: conversation.personId,
+      turns: (conversation.history || []).length,
+      memoryChars: String(conversation.memory || '').length,
+      memories: Object.keys(conversation.memories || {}).length,
+      mood: conversation.mood || '',
+      lastIncomingAt: conversation.lastIncomingAt || 0,
+    })),
+    prompts: {
+      persona: await fs.readFile(personaFile, 'utf8').catch(() => ''),
+      style: await fs.readFile(styleFile, 'utf8').catch(() => ''),
+    },
+    paths: { root: core.root, persona: personaFile, style: styleFile, state: core.stateFile },
+  })
+
+  return webServer.register({
+    kind: 'exact',
+    path: API_PATH,
+    handler: async (req, res) => {
+      if (forbidden(ctx, req)) return reply(res, 403, { ok: false, error: 'forbidden' })
+      try {
+        if (req.method === 'POST') {
+          const body = JSON.parse((await readBody(req)) || '{}')
+          if (body.action === 'savePersona') {
+            await fs.writeFile(personaFile, String(body.text ?? ''))
+            core.audit('settings.persona', { chars: String(body.text ?? '').length })
+            return reply(res, 200, { ok: true, state: await state() })
+          }
+          if (body.action === 'saveStyle') {
+            await fs.writeFile(styleFile, String(body.text ?? ''))
+            core.audit('settings.style', { chars: String(body.text ?? '').length })
+            return reply(res, 200, { ok: true, state: await state() })
+          }
+          if (body.action === 'migrate') {
+            const report = await core.migrate({ dryRun: body.dryRun !== false })
+            return reply(res, 200, { ok: true, report })
+          }
+          return reply(res, 400, { ok: false, error: `未知动作 ${body.action}` })
+        }
+        return reply(res, 200, await state())
+      } catch (error) {
+        logger?.warn?.(`[ouk] api: ${error?.message || error}`)
+        return reply(res, 500, { ok: false, error: String(error?.message || error) })
+      }
+    },
+  })
+}

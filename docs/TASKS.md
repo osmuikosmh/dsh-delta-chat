@@ -54,11 +54,11 @@
 
 ## 阶段 5：设置页 Tab（估 2 天）
 
-- [ ] **T5.1** 内核客户端：设置卡片标题 `Ouk core`，顶部 Tab（核心/提示词/记忆/时间/适配器）
-- [ ] **T5.2** 各 Tab 内容从现有 `client.js` 拆分（按 section 归位）
-- [ ] **T5.3** adapter Tab slot：`ouk.settings.tab` 注入协议 + 内核渲染
-- [ ] **T5.4** Delta 适配器的 Tab（账号、中转站、指纹、启停）
-- [ ] **T5.5** 服务端路由：`/ouk-core/api`（内核）+ 适配器各自的 api 前缀
+- [x] **T5.1** 内核客户端 `packages/core/lib/client.js`：卡片标题 `Ouk core`，顶部 Tab（核心/提示词/记忆/时间/适配器）
+- [x] **T5.2** Tab 内容：核心（状态/人/会话）、提示词（persona+style 可存）、记忆（每会话字数/心情）、时间（说明，唤醒归适配器）、适配器
+- [x] **T5.3** `ouk.settings.tab` slot：内核用 `slots.entries/ subscribe` 渲染，适配器 try/catch 注册（delta 客户端已注册）
+- [ ] **T5.4** Delta 适配器 Tab：账号/地址/邀请链接/启停/复制已做；中转站、指纹绑定未接（等 T3.4 relay API）
+- [x] **T5.5** 服务端路由：`/dsh-ouk/api`（内核：state/prompts/savePersona/saveStyle/migrate）+ `/dsh-ouk-delta/api`（status/restart/stop）
 
 **验收**：设置页能看到 `Ouk core` 和 Tab 切换；去掉适配器时「适配器」Tab 显示空态。
 

@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+
+const { OukCore } = await import('../lib/core.js')
+const { registerCoreApi } = await import('../lib/api.js')
+const { loopbackAdapter } = await import('./adapters/loopback.mjs')
+
+function fakeWebServer() {
+  const routes = new Map()
+  return {
+    register(def) {
+      routes.set(def.path, def.handler)
+      return () => routes.delete(def.path)
+    },
+    handler: (p) => routes.get(p),
+  }
+}
+
+function request(handler, { method = 'GET', body = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const listeners = {}
+    const req = {
+      method,
+      url: '/dsh-ouk/api',
+      headers: { 'sec-fetch-site': 'same-origin' },
+      on(event, cb) { listeners[event] = cb; return req },
+      destroy() {},
+    }
+    const res = {
+      statusCode: 200,
+      headers: {},
+      setHeader(k, v) { this.headers[k] = v },
+      end(text) { resolve({ code: this.statusCode, body: JSON.parse(text) }) },
+    }
+    const run = async () => {
+      const pending = handler(req, res)
+      if (body !== null) {
+        setTimeout(() => {
+          listeners.data?.(Buffer.from(JSON.stringify(body)))
+          listeners.end?.()
+        }, 0)
+      }
+      await pending.catch(reject)
+    }
+    run()
+  })
+}
+
+test('the settings API reports state and saves prompts', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-api-'))
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  assert.ok(web.handler('/dsh-ouk/api'))
+  await core.attachAdapter(loopbackAdapter())
+
+  const first = await request(web.handler('/dsh-ouk/api'))
+  assert.equal(first.code, 200)
+  assert.equal(first.body.ok, true)
+  assert.equal(first.body.running, true)
+  assert.equal(first.body.adapters[0].id, 'loopback')
+  assert.equal(first.body.adapters[0].state, 'up')
+  assert.ok(fs.existsSync(first.body.paths.persona))
+
+  const saved = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'savePersona', text: '# 新的人格\n' } })
+  assert.equal(saved.code, 200)
+  assert.equal(saved.body.ok, true)
+  assert.equal(fs.readFileSync(path.join(home, 'ouk', 'prompts', 'persona.md'), 'utf8'), '# 新的人格\n')
+  assert.equal(saved.body.state.prompts.persona, '# 新的人格\n')
+
+  const bad = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'nope' } })
+  assert.equal(bad.code, 400)
+  await core.stop()
+})

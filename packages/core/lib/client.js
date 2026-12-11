@@ -1,0 +1,193 @@
+window.__ModuleLoader__.load({
+  id: "dsh-ouk-core",
+  factory: (require) => {
+    const React = require("react")
+    const { useCallback, useEffect, useMemo, useState } = React
+    const h = React.createElement
+
+    const API = "/dsh-ouk/api"
+    let CLIENT_CTX = null
+
+    const TEXTS = {
+      title: "Ouk core",
+      intro: "Ouk 内核的设置：人、会话、记忆与提示词都在这里；各聊天适配器有自己的卡片。",
+      tabs: { core: "核心", prompts: "提示词", memory: "记忆", time: "时间", adapters: "适配器" },
+      status: "状态",
+      running: "运行中",
+      stopped: "已停止",
+      dataDir: "数据目录",
+      owner: "主人",
+      unbound: "未绑定",
+      people: "人",
+      conversations: "会话",
+      persona: "人格与说话方式（prompts/persona.md）",
+      style: "风格覆盖（prompts/style.md，可留空）",
+      save: "保存",
+      saving: "保存中…",
+      saved: "已保存",
+      memoryHint: "每个会话的长期记忆由子智能体自己压缩；这里只读，用来确认它记得住什么。",
+      turns: "条原文",
+      memoryChars: "字记忆",
+      noMemory: "还没有压缩记忆",
+      timeHint: "唤醒节奏由聊天适配器决定（Delta Chat 的卡片里能改间隔）。内核只在收到消息时推进会话。",
+      adaptersHint: "每个适配器在设置页左侧注册自己的卡片；这里列出内核看到的状态。",
+      adapterMissing: "没有安装适配器：只装了内核，收不到任何消息。",
+      empty: "（无）",
+    }
+
+    const css = {
+      wrap: { display: "flex", flexDirection: "column", gap: 14 },
+      intro: { color: "var(--dsw-alias-label-tertiary)", fontSize: 13, lineHeight: 1.6 },
+      tabs: { display: "flex", gap: 4, borderBottom: "1px solid var(--dsw-alias-border-l1)", paddingBottom: 2 },
+      tab: { border: "none", background: "transparent", color: "var(--dsw-alias-label-secondary)", padding: "8px 12px", borderRadius: 8, cursor: "pointer", fontSize: 13 },
+      tabOn: { background: "var(--dsw-alias-interactive-bg-hover)", color: "var(--dsw-alias-label-primary)" },
+      card: { border: "1px solid var(--dsw-alias-border-l1)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 8 },
+      label: { fontSize: 12, color: "var(--dsw-alias-label-tertiary)" },
+      value: { fontSize: 14, color: "var(--dsw-alias-label-primary)", wordBreak: "break-all" },
+      textarea: { width: "100%", minHeight: 200, borderRadius: 10, border: "1px solid var(--dsw-alias-border-l1)", background: "transparent", color: "inherit", padding: 10, fontSize: 13, lineHeight: 1.6, fontFamily: "inherit" },
+      btn: { alignSelf: "flex-start", border: "1px solid var(--dsw-alias-border-l2)", background: "transparent", color: "inherit", padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13 },
+      row: { display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", borderBottom: "1px dashed var(--dsw-alias-border-l1)" },
+      muted: { color: "var(--dsw-alias-label-tertiary)", fontSize: 12 },
+    }
+
+    async function call(action, payload) {
+      const response = await fetch(API, {
+        method: action ? "POST" : "GET",
+        headers: { "Content-Type": "application/json" },
+        body: action ? JSON.stringify({ action, ...payload }) : undefined,
+      })
+      return response.json()
+    }
+
+    /** Rendered entries of the slot adapters register their own tab into. */
+    function AdapterTabs() {
+      const [, setVersion] = useState(0)
+      useEffect(() => {
+        const slots = CLIENT_CTX?.slots
+        if (!slots?.subscribe) return
+        try { return slots.subscribe("ouk.settings.tab", () => setVersion((value) => value + 1)) } catch { return }
+      }, [])
+      let entries = []
+      try { entries = CLIENT_CTX?.slots?.entries?.("ouk.settings.tab") || [] } catch { entries = [] }
+      return entries.map((entry, index) => h(entry.Component, { key: entry.options?.id || index, options: entry.options }))
+    }
+
+    function Section() {
+      const [state, setState] = useState(null)
+      const [error, setError] = useState("")
+      const [tab, setTab] = useState("core")
+      const [persona, setPersona] = useState("")
+      const [style, setStyle] = useState("")
+      const [busy, setBusy] = useState("")
+      const [note, setNote] = useState("")
+
+      const load = useCallback(async () => {
+        try {
+          const data = await call()
+          if (!data.ok) throw new Error(data.error || "读取失败")
+          setState(data)
+          setPersona(data.prompts?.persona || "")
+          setStyle(data.prompts?.style || "")
+          setError("")
+        } catch (err) {
+          setError(String(err?.message || err))
+        }
+      }, [])
+
+      useEffect(() => { load() }, [load])
+
+      const save = async (action, text, key) => {
+        setBusy(key)
+        try {
+          const data = await call(action, { text })
+          if (!data.ok) throw new Error(data.error || "保存失败")
+          setState(data.state)
+          setNote(TEXTS.saved)
+          setTimeout(() => setNote(""), 2000)
+        } catch (err) {
+          setError(String(err?.message || err))
+        } finally {
+          setBusy("")
+        }
+      }
+
+      const adapters = state?.adapters || []
+      const people = state?.people || []
+      const conversations = state?.conversations || []
+      const owner = people.find((person) => person.isOwner)
+
+      if (error) return h("div", { style: css.wrap }, h("div", { style: { color: "var(--dsw-alias-state-error-primary)" } }, error))
+
+      const tabButton = (id) => h("button", {
+        key: id,
+        type: "button",
+        style: { ...css.tab, ...(tab === id ? css.tabOn : {}) },
+        onClick: () => setTab(id),
+      }, TEXTS.tabs[id])
+
+      const core = h("div", { style: css.wrap },
+        h("div", { style: css.card },
+          h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.status), h("span", { style: css.value }, state ? (state.running ? TEXTS.running : TEXTS.stopped) : "…")),
+          h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.dataDir), h("span", { style: css.value }, state?.root || "…")),
+          h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.owner), h("span", { style: css.value }, owner ? `${owner.name || owner.id} · ${(owner.identities || []).map((item) => item.address).join(" / ")}` : TEXTS.unbound)),
+          h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.people), h("span", { style: css.value }, String(people.length))),
+          h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.conversations), h("span", { style: css.value }, String(conversations.length)))),
+        h("div", { style: css.muted }, TEXTS.adaptersHint))
+
+      const prompts = h("div", { style: css.wrap },
+        h("div", { style: css.label }, TEXTS.persona),
+        h("textarea", { style: css.textarea, value: persona, spellCheck: false, onChange: (event) => setPersona(event.target.value) }),
+        h("button", { type: "button", style: css.btn, disabled: busy === "persona", onClick: () => save("savePersona", persona, "persona") }, busy === "persona" ? TEXTS.saving : TEXTS.save),
+        state?.paths?.persona ? h("div", { style: css.muted }, state.paths.persona) : null,
+        h("div", { style: css.label }, TEXTS.style),
+        h("textarea", { style: { ...css.textarea, minHeight: 100 }, value: style, spellCheck: false, onChange: (event) => setStyle(event.target.value) }),
+        h("button", { type: "button", style: css.btn, disabled: busy === "style", onClick: () => save("saveStyle", style, "style") }, busy === "style" ? TEXTS.saving : TEXTS.save),
+        state?.paths?.style ? h("div", { style: css.muted }, state.paths.style) : null)
+
+      const memory = h("div", { style: css.wrap },
+        h("div", { style: css.muted }, TEXTS.memoryHint),
+        conversations.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : conversations.map((conversation) => h("div", { key: conversation.key, style: css.card },
+          h("div", { style: { ...css.row, borderBottom: "none" } },
+            h("span", { style: css.value }, `${conversation.name || conversation.key}${conversation.isGroup ? "（群）" : ""}`),
+            h("span", { style: css.muted }, `${conversation.turns} ${TEXTS.turns} · ${conversation.memoryChars} ${TEXTS.memoryChars}`)),
+          h("div", { style: css.muted }, conversation.mood ? `${conversation.mood}` : "")
+        )))
+
+      const time = h("div", { style: css.wrap }, h("div", { style: css.muted }, TEXTS.timeHint))
+
+      const adapterList = adapters.length === 0
+        ? h("div", { style: css.muted }, TEXTS.adapterMissing)
+        : adapters.map((adapter) => h("div", { key: adapter.id, style: css.card },
+          h("div", { style: { ...css.row, borderBottom: "none" } },
+            h("span", { style: css.value }, adapter.id),
+            h("span", { style: css.muted }, adapter.state)),
+          adapter.addr ? h("div", { style: css.muted }, adapter.addr) : null,
+          adapter.invite ? h("div", { style: css.muted, wordBreak: "break-all" }, adapter.invite) : null))
+
+      const adaptersTab = h("div", { style: css.wrap },
+        h("div", { style: css.muted }, TEXTS.adaptersHint),
+        adapterList,
+        h(AdapterTabs, null))
+
+      return h("div", { style: css.wrap },
+        h("div", null, h("div", { style: { fontSize: 16, fontWeight: 500 } }, TEXTS.title), h("div", { style: css.intro }, TEXTS.intro)),
+        h("div", { style: css.tabs }, ["core", "prompts", "memory", "time", "adapters"].map(tabButton)),
+        note ? h("div", { style: css.muted }, note) : null,
+        tab === "core" ? core : tab === "prompts" ? prompts : tab === "memory" ? memory : tab === "time" ? time : adaptersTab)
+    }
+
+    function apply(ctx) {
+      CLIENT_CTX = ctx
+      ctx.slots.inject("settings.section", () => ctx.slots.register({
+        name: "settings.section",
+        id: "ouk-core",
+        order: 5,
+        label: () => "Ouk core",
+      }, Section))
+    }
+
+    const inject = ["slots"]
+
+    return { apply, inject }
+  },
+})

@@ -1,6 +1,7 @@
 import { OukCore } from './lib/core.js'
 import { Engine } from './lib/engine.js'
 import { Outbound } from './lib/outbound.js'
+import { registerCoreApi } from './lib/api.js'
 
 export const name = 'dsh-ouk-core'
 export const inject = ['tools']
@@ -28,6 +29,22 @@ export function apply(ctx, rawConfig = {}) {
     core.start().catch((error) => ctx.logger?.warn?.(`[ouk] start: ${error?.message || error}`))
     return () => core.stop().catch(() => {})
   })
+
+  // Settings page backing (`packages/core/lib/client.js`).
+  const mountApi = (webServer) => {
+    registerCoreApi({ ctx, core, webServer, logger: ctx.logger }).catch((error) => {
+      ctx.logger?.warn?.(`[ouk] api: ${error?.message || error}`)
+    })
+  }
+  if (typeof ctx.inject === 'function') {
+    try {
+      ctx.inject(['webServer'], (webCtx) => mountApi(webCtx.webServer || webCtx.get('webServer')))
+    } catch (error) {
+      ctx.logger?.warn?.(`[ouk] api inject: ${error?.message || error}`)
+    }
+  } else {
+    mountApi(typeof ctx.get === 'function' ? ctx.get('webServer') : null)
+  }
 
   ctx.tools.register({
     name: 'ouk_status',
