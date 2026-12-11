@@ -64,8 +64,8 @@
 
 ## 阶段 2.6：子智能体（大脑）
 
-- [ ] **T2.6** `brain` 接线：persona/person workdir/memory/mood/evolve/session 全搬进 core，engine 的 brain 默认实现
-- [ ] **T2.7** 提示词拼装（prompts.js + persona 硬编码）在 core 里跑通，smoke 断言
+- [x] **T2.6** `lib/brain.js`：conversationView/splitReply/createBrain（注入 ask 或 AgentBridge，按 person 分工作区与权限）
+- [x] **T2.7** `core.readPrompt/writePrompt` + persona 拼装（style+owner 注释+记忆+心情）；core persona 内工具名已改 ouk_*；5 条单测
 
 ## 阶段 6：质量与发布（估 2 天）
 

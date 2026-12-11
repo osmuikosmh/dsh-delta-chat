@@ -2,6 +2,7 @@ import { OukCore } from './lib/core.js'
 import { Engine } from './lib/engine.js'
 import { Outbound } from './lib/outbound.js'
 import { registerCoreApi } from './lib/api.js'
+import { createBrain } from './lib/brain.js'
 
 export const name = 'dsh-ouk-core'
 export const inject = ['tools']
@@ -25,9 +26,19 @@ const render = (_args, value) => [{ type: 'text', text: String(value?.text || (v
 export function apply(ctx, rawConfig = {}) {
   const core = new OukCore(ctx, rawConfig)
   ctx.provide('oukCore', core)
+  const engine = new Engine(core, {
+    brain: createBrain(core, { ctx, config: rawConfig, logger: ctx.logger }),
+    logger: ctx.logger,
+    gapMs: Number(rawConfig.replyGapMs) || 1200,
+  })
   ctx.effect(() => {
-    core.start().catch((error) => ctx.logger?.warn?.(`[ouk] start: ${error?.message || error}`))
-    return () => core.stop().catch(() => {})
+    core.start()
+      .then(() => engine.start())
+      .catch((error) => ctx.logger?.warn?.(`[ouk] start: ${error?.message || error}`))
+    return () => {
+      engine.stop()
+      return core.stop().catch(() => {})
+    }
   })
 
   // Settings page backing (`packages/core/lib/client.js`).

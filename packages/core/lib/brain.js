@@ -1,0 +1,93 @@
+import path from 'node:path'
+
+import { AgentBridge } from './agent-bridge.js'
+import { composeSystemPrompt, friendPrompt, nowParts } from './persona.js'
+
+/** person + conversation in the shape the prompt builders expect. */
+export function conversationView(conversation, person) {
+  return {
+    chatId: conversation.chatId,
+    name: conversation.name || person?.name || conversation.address || 'friend',
+    addr: conversation.address || '',
+    isGroup: Boolean(conversation.isGroup),
+    history: conversation.history || [],
+    memory: conversation.memory || '',
+    longMemory: conversation.longMemory || '',
+    memories: conversation.memories || {},
+    mood: conversation.mood || '',
+    moodAt: conversation.moodAt || 0,
+    owner: Boolean(person?.isOwner || conversation.owner),
+  }
+}
+
+/** The model may answer with several short messages; blank lines separate them. */
+export function splitReply(text, { max = 3 } = {}) {
+  const body = String(text ?? '').trim()
+  if (!body || body.includes('[不回]')) return []
+  return body
+    .split(/\n{2,}/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .slice(0, Math.max(1, max))
+}
+
+/**
+ * The brain turns "a message arrived" into "what to say".
+ *
+ * Two layers: this module owns prompts and per-person agents; the actual model
+ * call is either an injected `ask` (tests) or an {@link AgentBridge} bound to
+ * the person's own workspace, so a friend's conversation can never see the
+ * owner's files.
+ */
+export function createBrain(core, { ctx = null, config = {}, logger, ask = null } = {}) {
+  const bridges = new Map()
+  const timeoutMs = Math.max(30_000, Number(config.agentTimeoutSeconds || 600) * 1000)
+  const maxTokens = Number(config.agentMaxTokens) || undefined
+
+  const style = async () => core.readPrompt('persona').catch(() => '')
+
+  const systemFor = async (person) => {
+    const persona = await style()
+    return composeSystemPrompt(persona, '', person?.isOwner ? '你正在和主人说话。' : '', config.displayName || '大肥鱼')
+  }
+
+  function bridgeFor(conversation, person) {
+    const key = conversation.key
+    if (bridges.has(key)) return bridges.get(key)
+    if (!ctx?.agents) return null
+    const bridge = new AgentBridge(ctx, {
+      logger,
+      cwd: path.join(core.personDir(person?.id || conversation.personId), 'workspace'),
+      sessionPrefix: 'ouk',
+      permissions: person?.isOwner ? 'danger-full-access' : 'read-only',
+      maxTokens,
+      timeoutMs,
+      // A stable fingerprint: the clock inside the prompt must not look like an
+      // edit, or every turn would mint a new session.
+      systemKey: () => `${person?.id || ''}:${conversation.key}`,
+      systemPrompt: () => bridge.__system || '',
+    })
+    bridges.set(key, bridge)
+    return bridge
+  }
+
+  return async function brain(message, { conversation, person }) {
+    const view = conversationView(conversation, person)
+    const prompt = friendPrompt({
+      chat: view,
+      items: [{ text: message.message.text, name: view.name }],
+      now: nowParts(),
+    })
+    const system = await systemFor(person)
+    let text = ''
+    if (ask) {
+      text = await ask({ prompt, system, conversation, person })
+    } else {
+      const bridge = bridgeFor(conversation, person)
+      if (!bridge) return []
+      bridge.__system = system
+      text = await bridge.ask(prompt, { timeoutMs })
+    }
+    return splitReply(text)
+  }
+}

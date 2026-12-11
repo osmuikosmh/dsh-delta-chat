@@ -491,6 +491,23 @@ export class OukCore {
     return landed
   }
 
+  // ── prompt files ────────────────────────────────────────────────────────
+
+  promptPath(name) {
+    return path.join(this.root, 'prompts', `${String(name).replace(/[^a-z0-9_-]/gi, '')}.md`)
+  }
+
+  async readPrompt(name) {
+    return fsp.readFile(this.promptPath(name), 'utf8').catch(() => '')
+  }
+
+  async writePrompt(name, text) {
+    await fsp.mkdir(path.join(this.root, 'prompts'), { recursive: true })
+    await fsp.writeFile(this.promptPath(name), String(text ?? ''))
+    this.audit('prompt.write', { name, chars: String(text ?? '').length })
+    return this.promptPath(name)
+  }
+
   async ensurePersonDir(personId) {
     const dir = this.personDir(personId)
     await fsp.mkdir(path.join(dir, 'workspace'), { recursive: true })
