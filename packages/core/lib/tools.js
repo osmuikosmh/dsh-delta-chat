@@ -65,11 +65,15 @@ export function registerCoreTools(ctx, core, { book = null, config = {} } = {}) 
         return { ok: true, text: 'Mood recorded.' }
       }
       const line = text.length > 400 ? `${text.slice(0, 399)}…` : text
-      conversation.memory = conversation.memory ? `${conversation.memory}\n${line}` : line
-      conversation.memories ||= {}
+      // Memory follows the human, not the window they happen to be writing
+      // from: two adapters talking to the same person share one notebook.
+      const person = conversation.personId ? core.person(conversation.personId) : null
+      const memory = person || conversation
+      memory.memory = memory.memory ? `${memory.memory}\n${line}` : line
+      memory.memories ||= {}
       for (const trigger of Array.isArray(args.triggers) ? args.triggers.slice(0, 8) : []) {
         const word = String(trigger || '').trim()
-        if (word) conversation.memories[word] = line
+        if (word) memory.memories[word] = line
       }
       await core.save()
       return { ok: true, text: 'Added to memory.' }

@@ -34,14 +34,14 @@ export class MemoryKeeper {
     return { older, upto: last ? Number(last.seq) : upto }
   }
 
-  /** Engine hook: same as {@link update}, keyed by the chat itself. */
-  async absorb(chat) {
-    return this.update(chat, chat?.chatId)
+  /** Engine hook: absorb one conversation into the person's shared memory. */
+  async absorb(chat, person = null) {
+    return this.update(chat, person?.id ?? chat?.chatId, person)
   }
 
-  async update(chat, chatId) {
+  async update(chat, chatId, person = null) {
     if (!chat || !this.ask) return false
-    const key = String(chatId ?? chat.chatId ?? '')
+    const key = String(person?.id ?? chatId ?? chat.chatId ?? '')
     if (this.busy.has(key)) return false
     const { older, upto } = this.plan(chat)
     if (older.length < this.minAbsorb) return false
@@ -52,7 +52,7 @@ export class MemoryKeeper {
       const lines = older
         .map((entry) => `${entry.role === 'me' ? '我' : entry.name || '对方'}：${String(entry.text || '').slice(0, 300)}`)
         .join('\n')
-      const text = await this.ask(memoryPrompt({ old: chat.longMemory || '', lines, cap: this.cap }))
+      const text = await this.ask(memoryPrompt({ old: person?.longMemory || chat.longMemory || '', lines, cap: this.cap }))
       let summary = String(text || '').trim()
       if (summary.length < 4) return false
       if (summary.length > this.cap) {
@@ -61,7 +61,8 @@ export class MemoryKeeper {
         const tail = Math.max(1, this.cap - head - 1)
         summary = `${summary.slice(0, head)}…${summary.slice(-tail)}`
       }
-      chat.longMemory = summary
+      if (person) person.longMemory = summary
+      else chat.longMemory = summary
       chat.memoryUpto = upto
       return true
     } catch (error) {

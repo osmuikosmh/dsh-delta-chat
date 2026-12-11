@@ -112,6 +112,11 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
             core.audit('settings.style', { chars: String(body.text ?? '').length })
             return reply(res, 200, { ok: true, state: await state() })
           }
+          if (body.action === 'linkIdentity') {
+            const person = core.linkIdentity({ personId: body.personId, adapterId: body.adapterId, address: body.address })
+            await core.save()
+            return reply(res, 200, { ok: true, person: { id: person.id, name: person.name, identities: person.identities || [] }, state: await state() })
+          }
           if (body.action === 'saveConfig') {
             const values = await core.saveSettings(body.values || {})
             return reply(res, 200, { ok: true, values, state: await state() })

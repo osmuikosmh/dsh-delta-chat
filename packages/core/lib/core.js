@@ -9,7 +9,7 @@ import { CORE_SETTINGS, SettingsFile } from './settings.js'
 
 /** @typedef {{ files?: boolean, typing?: boolean, readReceipts?: boolean, groups?: boolean, contacts?: boolean, relay?: boolean, reactions?: boolean }} Capabilities */
 
-const STATE_VERSION = 2
+const STATE_VERSION = 3
 const SEEN_LIMIT = 2000
 
 /** A fresh install starts with an empty style file the owner can fill in. */
@@ -135,6 +135,7 @@ export class OukCore {
       const state = { ...emptyState(), ...parsed }
       state.people ||= {}
       state.conversations ||= {}
+      state.version = STATE_VERSION
       state.seen = Array.isArray(state.seen) ? state.seen : []
       state.schedules = Array.isArray(state.schedules) ? state.schedules : []
       // Transcripts written before `seq` existed get numbered once, so the
@@ -147,6 +148,22 @@ export class OukCore {
           max = Math.max(max, Number(entry.seq))
         }
         conversation.historySeq = max
+      }
+      // v3: memory belongs to the person, not the conversation. A person is one
+      // human across every adapter, so remembering them must not be locked
+      // inside one transport's chat. Old per-conversation memory is copied up.
+      for (const conversation of Object.values(state.conversations)) {
+        const person = conversation.personId ? state.people[conversation.personId] : null
+        if (!person) continue
+        person.memory ||= ''
+        person.memories ||= {}
+        person.longMemory ||= ''
+        if (!person.memory && conversation.memory) person.memory = conversation.memory
+        for (const [word, line] of Object.entries(conversation.memories || {})) {
+          if (!person.memories[word]) person.memories[word] = line
+        }
+        if (!person.longMemory && conversation.longMemory) person.longMemory = conversation.longMemory
+        conversation.memoryUpto = Number(conversation.memoryUpto) || Number(conversation.historySeq) || 0
       }
       return state
     } catch {
@@ -418,6 +435,10 @@ export class OukCore {
         lastIncomingAt: 0,
         lastReplyAt: 0,
         history: [],
+        longMemory: '',
+        memoryUpto: 0,
+        mood: '',
+        moodAt: 0,
       }
       this.state.conversations[key] = conversation
       this.audit('conversation.create', { adapterId, chatId, personId: conversation.personId })
@@ -456,6 +477,9 @@ export class OukCore {
       isOwner: false,
       identities: addr ? [{ adapterId: id, address: addr }] : [],
       fingerprints: fp ? [fp] : [],
+      memory: '',
+      memories: {},
+      longMemory: '',
       createdAt: Date.now(),
     }
     this.state.people[person.id] = person

@@ -50,7 +50,8 @@ test('engine keeps the last window verbatim and folds the rest into longMemory',
   }
   const conversation = core.conversation('loopback', 'm1')
   assert.ok(asked.length >= 1)
-  assert.equal(conversation.longMemory, '他是写代码的，喜欢猫。')
+  assert.equal(conversation.longMemory, '', 'the summary now lives on the person, not the transcript')
+  assert.equal(core.person(conversation.personId).longMemory, '他是写代码的，喜欢猫。')
   assert.ok(conversation.history.length >= 16)
   // memoryPrompt shape: old memory + transcript lines
   assert.match(asked[0], /第0句|第1句/)

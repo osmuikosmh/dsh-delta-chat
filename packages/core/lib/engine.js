@@ -102,7 +102,7 @@ export class Engine {
     if (!texts.length) {
       this.core.audit('turn.quiet', { chatId: message.chat.id, ms: Date.now() - started })
       // Staying silent is still a turn: memory must not stall on quiet chats.
-      await this.#absorbMemory(conversation)
+      await this.#absorbMemory(conversation, person)
       return null
     }
     await this.core.outbound.typing(conversation, true)
@@ -111,7 +111,7 @@ export class Engine {
     await this.core.outbound.say(conversation, texts)
     await this.core.outbound.typing(conversation, false)
     this.core.audit('turn.done', { chatId: message.chat.id, lines: texts.length, ms: Date.now() - started })
-    await this.#absorbMemory(conversation)
+    await this.#absorbMemory(conversation, person)
     return texts
   }
 
@@ -126,10 +126,10 @@ export class Engine {
     } catch {}
   }
 
-  async #absorbMemory(conversation) {
+  async #absorbMemory(conversation, person = null) {
     if (!this.memory?.absorb) return
     try {
-      await this.memory.absorb(conversation)
+      await this.memory.absorb(conversation, person)
     } catch (error) {
       this.logger?.warn?.(`[ouk] memory: ${error?.message || error}`)
     }

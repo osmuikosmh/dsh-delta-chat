@@ -21,6 +21,12 @@ pnpm dsh plugin add /data/data/com.termux/files/home/dsh_ext/packages/delta
 - 工具前缀从 `delta_chat_*` 改成 `ouk_*`；旧名仍注册为别名，配置 `legacyToolNames: false` 可关。
 - Delta Chat 自己的东西只有适配器知道：`ouk_relay`（中转站）、`ouk_contacts`、`ouk_owner`（主人/指纹）、`ouk_delete`、`ouk_move`、`ouk_delta_status`。内核只认 `adapter.relays()/contacts()` 这些方法。
 
+### 用户与记忆（内核所有）
+
+内核维护唯一的用户表：`people` + `identities`。身份是 `(adapterId, address)`，一个人可以有多个身份；主人是 `isOwner` 标记，在**内核里绑一次**，所有适配器都认。适配器收到消息后调 `resolvePerson({adapterId, address})` 得到 `personId`，跨适配器同一人用 `linkIdentity({personId, adapterId, address})` 合并。
+
+记忆跟着**人**走（state v3）：`person.memory` / `person.memories` / `person.longMemory` 是共享的，对话（conversation）只保留该传输的原文和 `memoryUpto` 水位。这样在 Delta Chat 里聊过的事，换一个适配器接上同一个人，记忆还在。
+
 ### 1.x → 2.0 工具对照
 
 | 1.x（`delta_chat_*`） | 2.0（`ouk_*`） | 归属 |
