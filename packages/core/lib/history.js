@@ -17,6 +17,10 @@ export function appendHistory(conversation, entry = {}, { limit = DEFAULT_LIMIT 
   if (entry.messageId !== undefined && entry.messageId !== null) item.messageId = entry.messageId
   if (entry.personId) item.personId = entry.personId
   conversation.history ||= []
+  // A monotonically increasing seq survives trimming: memory uses it to know
+  // exactly how far into the transcript it has already read.
+  conversation.historySeq = (Number(conversation.historySeq) || 0) + 1
+  item.seq = conversation.historySeq
   conversation.history.push(item)
   if (conversation.history.length > limit) conversation.history.splice(0, conversation.history.length - limit)
   return item

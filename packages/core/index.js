@@ -3,6 +3,10 @@ import { Engine } from './lib/engine.js'
 import { Outbound } from './lib/outbound.js'
 import { registerCoreApi } from './lib/api.js'
 import { createBrain } from './lib/brain.js'
+import { AgentBridge } from './lib/agent-bridge.js'
+import { MemoryKeeper } from './lib/memory.js'
+import { fadeMood } from './lib/mood.js'
+import { MEMORY_RULES } from './lib/persona.js'
 
 export const name = 'dsh-ouk-core'
 export const inject = ['tools']
@@ -26,8 +30,16 @@ const render = (_args, value) => [{ type: 'text', text: String(value?.text || (v
 export function apply(ctx, rawConfig = {}) {
   const core = new OukCore(ctx, rawConfig)
   ctx.provide('oukCore', core)
+  // Memory compression runs in its own tiny agent: the chat agent must never
+  // spend its context rewriting its own memory.
+  const memoryAgent = ctx.agents
+    ? new AgentBridge(ctx, { logger: ctx.logger, systemPrompt: MEMORY_RULES, sessionPrefix: 'ouk-memory', grouped: true, permissions: 'read-only' })
+    : null
+  const memory = new MemoryKeeper({ ask: memoryAgent ? (prompt) => memoryAgent.ask(prompt) : null, logger: ctx.logger })
   const engine = new Engine(core, {
     brain: createBrain(core, { ctx, config: rawConfig, logger: ctx.logger }),
+    memory,
+    mood: { fade: (mood, moodAt) => fadeMood(mood, moodAt).mood },
     logger: ctx.logger,
     gapMs: Number(rawConfig.replyGapMs) || 1200,
   })

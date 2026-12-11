@@ -132,6 +132,17 @@ export class OukCore {
       state.people ||= {}
       state.conversations ||= {}
       state.seen = Array.isArray(state.seen) ? state.seen : []
+      // Transcripts written before `seq` existed get numbered once, so the
+      // memory keeper knows where to resume without re-reading everything.
+      for (const conversation of Object.values(state.conversations)) {
+        if (!conversation.history?.length) continue
+        let max = Number(conversation.historySeq) || 0
+        for (const entry of conversation.history) {
+          if (!Number(entry.seq)) entry.seq = max + 1
+          max = Math.max(max, Number(entry.seq))
+        }
+        conversation.historySeq = max
+      }
       return state
     } catch {
       return emptyState()

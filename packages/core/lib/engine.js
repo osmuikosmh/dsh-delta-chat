@@ -77,6 +77,8 @@ export class Engine {
     const texts = normalizeReply(reply)
     if (!texts.length) {
       this.core.audit('turn.quiet', { chatId: message.chat.id, ms: Date.now() - started })
+      // Staying silent is still a turn: memory must not stall on quiet chats.
+      await this.#absorbMemory(conversation)
       return null
     }
     await this.core.outbound.typing(conversation, true)

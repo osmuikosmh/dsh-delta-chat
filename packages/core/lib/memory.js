@@ -34,6 +34,11 @@ export class MemoryKeeper {
     return { older, upto: last ? Number(last.seq) : upto }
   }
 
+  /** Engine hook: same as {@link update}, keyed by the chat itself. */
+  async absorb(chat) {
+    return this.update(chat, chat?.chatId)
+  }
+
   async update(chat, chatId) {
     if (!chat || !this.ask) return false
     const key = String(chatId ?? chat.chatId ?? '')

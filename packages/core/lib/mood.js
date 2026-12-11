@@ -120,6 +120,19 @@ export function moodGuidance(moodText, ageHours) {
   }
 }
 
+/**
+ * A feeling does not last forever: past its fade window it is simply gone.
+ * Returns the conversation fields to write back.
+ */
+export function fadeMood(moodText, moodAt, now = Date.now()) {
+  const text = String(moodText || '').trim()
+  if (!text) return { mood: '', moodAt: 0, faded: false }
+  const hours = Number(moodFadeHours(text)) || 8
+  const ageHours = (Number(now) - Number(moodAt || 0) * 1000) / 3_600_000
+  if (ageHours >= hours) return { mood: '', moodAt: 0, faded: true }
+  return { mood: text, moodAt: Number(moodAt) || 0, faded: false }
+}
+
 /** How long this feeling is supposed to last before it fully fades. */
 export function moodFadeHours(moodText) {
   const parsed = parseMood(moodText)
