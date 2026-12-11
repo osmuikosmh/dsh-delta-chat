@@ -35,9 +35,9 @@
 
 ## 阶段 3：把 Delta Chat 搬成适配器（估 3 天）
 
-- [ ] **T3.1** 搬 `lib/rpc.js`、`lib/rpc-binary.js`、中转站逻辑到 `packages/delta-chat/lib/`
-- [ ] **T3.2** 实现 `start/stop/send/sendFile/typing/markRead/describeChat/contacts/resolveAccount`
-- [ ] **T3.3** 收消息循环：`#pollLoop`/`#handleIncoming` 改成 `core.receiveMessage`
+- [x] **T3.1** 搬 `lib/rpc.js`、`lib/rpc-binary.js` 到 `packages/delta/lib/`（中转站逻辑留待 T3.6）
+- [x] **T3.2** 实现 `start/stop/send/sendFile/typing/markRead/describeChat/contacts`（账号地址即 `resolveAccount` 的产出）
+- [x] **T3.3** 收消息循环 `get_next_msgs`/`get_messages` → `core.receiveMessage`，附件下载进适配器 inbox 再由内核落 workspace
 - [ ] **T3.4** Delta 专有命令（relay / delete-friend / move / owner）注册进 `core.registerCommands('delta-chat', …)`
 - [ ] **T3.5** Delta 专有工具（rpc / relay / owner / delete-friend）注册进适配器插件，名字 `ouk_delta_*`
 - [ ] **T3.6** 配对/主人指纹：改为适配器提供 `contacts()` + 指纹，内核规则不变
