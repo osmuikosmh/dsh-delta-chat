@@ -1,0 +1,332 @@
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+
+import { DeltaRpc } from './rpc.js'
+import { resolveBinary } from './rpc-binary.js'
+
+const sleep = (ms, signal) => new Promise((resolve) => {
+  const timer = setTimeout(resolve, ms)
+  signal?.addEventListener('abort', () => {
+    clearTimeout(timer)
+    resolve()
+  }, { once: true })
+})
+
+function cleanError(error) {
+  return String(error?.message || error || '').replace(/\s+/g, ' ').slice(0, 300)
+}
+
+function accountList(value) {
+  if (Array.isArray(value)) return value
+  if (value && typeof value === 'object') return Object.values(value)
+  return []
+}
+
+/**
+ * Delta Chat as an Ouk transport.
+ *
+ * It owns everything about the account (RPC process, chatmail transport,
+ * polling, attachments) and knows nothing about persona, memory or subagents:
+ * inbound messages become `core.receiveMessage()` events, and the core asks it
+ * to `send()` when it has something to say.
+ */
+export class DeltaChatAdapter {
+  constructor({ core, config = {}, dataDir, logger, createRpc = null } = {}) {
+    this.core = core
+    this.logger = logger
+    this.config = config
+    this.dataDir = dataDir || path.join(core.root, 'adapters', 'delta-chat')
+    this.createRpc = createRpc
+    this.id = 'delta-chat'
+    this.displayName = 'Delta Chat'
+    this.capabilities = { files: true, typing: true, readReceipts: true, groups: true, contacts: true }
+    this.rpc = null
+    this.accountId = null
+    this.addr = null
+    this.invite = null
+    this.transportAddrs = new Set()
+    this.running = false
+    this.abort = null
+    this.pollTimer = null
+    this.seen = new Set()
+  }
+
+  // ── lifecycle ───────────────────────────────────────────────────────────
+
+  async start() {
+    if (this.running) return this
+    this.running = true
+    await fsp.mkdir(path.join(this.dataDir, 'rpc'), { recursive: true })
+    this.abort = new AbortController()
+    if (!this.rpc) {
+      this.rpc = this.createRpc
+        ? this.createRpc(this)
+        : new DeltaRpc(resolveBinary(this.config).path, path.join(this.dataDir, 'rpc'))
+      this.rpc.on?.('exit', ({ code, signal } = {}) => this.#onRpcExit(code, signal))
+    }
+    await this.rpc.start()
+    const account = await this.#ensureAccount()
+    await this.rpc.call('start_io', [this.accountId], { timeoutMs: 60_000 })
+    this.core.audit('adapter.delta.ready', { accountId: this.accountId, addr: this.addr })
+    this.#loop()
+    return this
+  }
+
+  async stop() {
+    if (!this.running) return
+    this.running = false
+    this.abort?.abort()
+    this.abort = null
+    try { await this.rpc?.stop?.() } catch {}
+    this.core.audit('adapter.delta.stopped', { addr: this.addr })
+  }
+
+  #onRpcExit(code, signal) {
+    if (!this.running) return
+    this.core.audit('adapter.delta.rpc_exit', { code, signal })
+    // The core must not go down with the transport: mark it down and retry.
+    this.core.markAdapterDown?.(this.id, `rpc exited (${code ?? signal})`)
+    setTimeout(() => {
+      if (!this.running) return
+      this.rpc = null
+      this.start().catch((error) => this.logger?.warn?.(`[ouk] delta restart: ${cleanError(error)}`))
+    }, 5000).unref?.()
+  }
+
+  async #ensureAccount() {
+    const accounts = accountList(await this.rpc.call('get_all_accounts', [], { timeoutMs: 20_000 }))
+    let id
+    if (accounts.length) id = Number(accounts[0].id)
+    else {
+      id = Number(await this.rpc.call('add_account', [], { timeoutMs: 20_000 }))
+      this.core.audit('adapter.delta.account_created', { accountId: id })
+    }
+    if (!Number.isInteger(id) || id <= 0) throw new Error('Delta Chat 没有返回有效的账号 id')
+    this.accountId = id
+
+    let info = null
+    try { info = await this.rpc.call('get_account_info', [id], { timeoutMs: 20_000 }) } catch {}
+    let transports = []
+    try { transports = accountList(await this.rpc.call('list_transports', [id], { timeoutMs: 20_000 })) } catch {}
+    if (transports.length === 0 && (!info || info.kind !== 'Configured')) {
+      this.logger?.info?.('[ouk/delta] creating chatmail transport (this can take a minute)')
+      await this.rpc.call('init_transports', [id, null], { timeoutMs: 240_000 })
+      try { transports = accountList(await this.rpc.call('list_transports', [id], { timeoutMs: 20_000 })) } catch {}
+    }
+    this.transportAddrs = new Set(transports.map((item) => String(item?.addr || '').trim().toLowerCase()).filter(Boolean))
+
+    await this.rpc.call('batch_set_config', [id, {
+      displayname: this.config.displayName || '大肥鱼',
+      selfstatus: this.config.selfStatus || '',
+    }], { timeoutMs: 20_000 })
+
+    const avatar = path.join(this.dataDir, this.config.avatarFile || 'avatar.png')
+    if (fs.existsSync(avatar)) {
+      await this.rpc.call('set_config', [id, 'selfavatar', avatar], { timeoutMs: 60_000 }).catch((error) => {
+        this.core.audit('adapter.delta.avatar_failed', { error: cleanError(error) })
+      })
+    }
+
+    try { this.invite = await this.rpc.call('get_chat_securejoin_qr_code', [id, null], { timeoutMs: 30_000 }) } catch {}
+    let addr = this.#addressOfInvite(this.invite)
+    if (!addr) {
+      const configured = await this.rpc.call('get_config', [id, 'addr'], { timeoutMs: 15_000 }).catch(() => null)
+      if (typeof configured === 'string' && configured) addr = configured
+    }
+    if (!addr) addr = transports.at(-1)?.addr || null
+    if (!addr && info?.addr) addr = info.addr
+    if (!addr) throw new Error('Delta Chat 账号已创建，但读不到邮箱地址（transport 未就绪）')
+    this.addr = String(addr).toLowerCase()
+    this.transportAddrs.add(this.addr)
+    this.core.audit('adapter.delta.account_ready', { accountId: id, addr: this.addr })
+    return { id, addr: this.addr }
+  }
+
+  #addressOfInvite(invite) {
+    const text = String(invite || '')
+    if (!text) return null
+    const match = /(?:^|[?&])a=([^&\s]+)/.exec(text)
+    return match ? decodeURIComponent(match[1]) : null
+  }
+
+  // ── inbound ─────────────────────────────────────────────────────────────
+
+  async #loop() {
+    while (this.running) {
+      let ids = []
+      try {
+        ids = await this.rpc.call('get_next_msgs', [this.accountId], { timeoutMs: 120_000 })
+      } catch (error) {
+        if (!this.running) break
+        if (!/timeout/i.test(cleanError(error))) {
+          this.core.audit('adapter.delta.poll_error', { error: cleanError(error) })
+          await sleep(4000, this.abort?.signal)
+        }
+        continue
+      }
+      for (const id of Array.isArray(ids) ? ids : []) {
+        if (!this.running) break
+        await this.#handle(Number(id)).catch((error) => {
+          this.core.audit('adapter.delta.message_error', { messageId: Number(id), error: cleanError(error) })
+        })
+      }
+      await sleep(Math.max(800, Number(this.config.pollIntervalMs) || 2500), this.abort?.signal)
+    }
+  }
+
+  async #handle(messageId) {
+    if (!Number.isFinite(messageId) || messageId <= 0) return null
+    if (this.seen.has(messageId)) return null
+    const raw = await this.rpc.call('get_messages', [this.accountId, [messageId]], { timeoutMs: 20_000 })
+    const message = Array.isArray(raw) ? raw[0] : raw?.[messageId] ?? raw?.[String(messageId)]
+    if (!message) return null
+    this.seen.add(messageId)
+    if (this.seen.size > 5000) this.seen.delete(this.seen.values().next().value)
+
+    const sender = String(message.sender?.address || '').trim().toLowerCase()
+    if (message.isInfo || (sender && (sender === this.addr || this.transportAddrs.has(sender)))) {
+      await this.#markSeenRemote(messageId).catch(() => {})
+      return null
+    }
+
+    const chatId = Number(message.chatId)
+    let fullChat = null
+    try { fullChat = await this.rpc.call('get_full_chat_by_id', [this.accountId, chatId], { timeoutMs: 15_000 }) } catch {}
+    if (fullChat?.isDeviceChat || fullChat?.isSelfTalk) return null
+    if (fullChat?.isContactRequest) {
+      await this.rpc.call('accept_chat', [this.accountId, chatId], { timeoutMs: 20_000 }).catch(() => {})
+      this.core.audit('adapter.delta.chat_accepted', { chatId })
+    }
+
+    const isGroup = fullChat?.chatType === 'Group' || (Array.isArray(fullChat?.contactIds) && fullChat.contactIds.length > 1)
+    const attachments = await this.#receiveAttachments(messageId, isGroup ? '' : sender)
+    const text = this.#describe(message, attachments)
+    if (!text) return null
+    if (isGroup && !this.#addressedToMe(text, message, fullChat)) return null
+
+    await this.#markSeenRemote(messageId).catch(() => {})
+    this.core.audit('adapter.delta.message_in', { chatId, messageId, isGroup, chars: text.length })
+
+    return this.core.receiveMessage({
+      adapterId: this.id,
+      chat: {
+        id: String(chatId),
+        name: fullChat?.name || message.sender?.displayName || message.sender?.address || `#${chatId}`,
+        isGroup,
+        address: isGroup ? null : sender,
+      },
+      sender: {
+        id: message.sender?.id ?? message.fromId ?? null,
+        address: sender,
+        name: message.sender?.displayName || '',
+      },
+      message: {
+        id: messageId,
+        text,
+        at: Number(message.timestamp) * 1000 || Date.now(),
+        attachments,
+        quote: message.quote?.text || '',
+      },
+    })
+  }
+
+  #describe(message, attachments) {
+    const parts = []
+    const text = String(message.text || '').trim()
+    if (text) parts.push(text)
+    if (message.fileName || message.file) parts.push(`[文件] ${message.fileName || message.file || ''}`.trim())
+    if (message.isVideo) parts.push('[视频]')
+    if (message.isImage && !attachments.length) parts.push('[图片]')
+    if (message.isAudio) parts.push('[语音]')
+    if (attachments.length) parts.push(`(附件已存: ${attachments.map((item) => item.name).join(', ')})`)
+    return parts.join('\n').trim()
+  }
+
+  #addressedToMe(text, message, chat) {
+    if (!chat || chat.chatType !== 'Group') return true
+    if (message.quote?.text) return true
+    return /@(?:大肥鱼|ouk|深酱)/i.test(text)
+  }
+
+  async #receiveAttachments(messageId, address) {
+    // The core lands attachments into the sender's workspace; here we only
+    // download to a temp dir inside the adapter's own data directory.
+    const dir = path.join(this.dataDir, 'inbox')
+    await fsp.mkdir(dir, { recursive: true })
+    let files = []
+    try { files = await this.rpc.call('get_message_files', [this.accountId, messageId], { timeoutMs: 60_000 }) } catch { files = [] }
+    const landed = []
+    for (const file of Array.isArray(files) ? files : []) {
+      const name = path.basename(String(file?.fileName || file?.file || `file-${messageId}`))
+      const target = path.join(dir, `${messageId}-${name}`)
+      try {
+        await this.rpc.call('download_full', [this.accountId, messageId], { timeoutMs: 120_000 })
+        const source = String(file?.file || '')
+        if (source && fs.existsSync(source)) await fsp.copyFile(source, target)
+        else if (fs.existsSync(target)) { /* already downloaded */ }
+        if (fs.existsSync(target)) landed.push({ path: target, name, size: fs.statSync(target).size })
+      } catch (error) {
+        this.core.audit('adapter.delta.attachment_failed', { messageId, name, error: cleanError(error) })
+      }
+    }
+    if (address) this.core.audit('adapter.delta.attachments', { messageId, count: landed.length })
+    return landed
+  }
+
+  async #markSeenRemote(messageId) {
+    await this.rpc.call('markseen_msgs', [this.accountId, [messageId]], { timeoutMs: 15_000 })
+  }
+
+  // ── outbound ────────────────────────────────────────────────────────────
+
+  async send(ref, { text, replyTo = null } = {}) {
+    const payload = replyTo
+      ? { text: String(text), quote: { messageId: Number(replyTo) } }
+      : { text: String(text) }
+    let messageId = null
+    if (payload.quote) {
+      messageId = await this.rpc.call('send_msg', [this.accountId, Number(ref.chatId), payload], { timeoutMs: 60_000 })
+    } else {
+      messageId = await this.rpc.call('misc_send_text_message', [this.accountId, Number(ref.chatId), payload.text], { timeoutMs: 60_000 })
+    }
+    return { messageId: messageId ?? null }
+  }
+
+  async sendFile(ref, { path: file, caption = '' } = {}) {
+    const messageId = await this.rpc.call('misc_send_msg', [this.accountId, Number(ref.chatId), {
+      file: String(file),
+      text: String(caption || ''),
+    }], { timeoutMs: 180_000 })
+    return { messageId: messageId ?? null }
+  }
+
+  async typing(ref, on = true) {
+    await this.rpc.call('send_chat_typing', [this.accountId, Number(ref.chatId)], { timeoutMs: 10_000 }).catch(() => {})
+  }
+
+  async markRead(ref, messageIds = []) {
+    const ids = messageIds.map(Number).filter((id) => Number.isFinite(id) && id > 0)
+    if (!ids.length) return
+    await this.rpc.call('markseen_msgs', [this.accountId, ids], { timeoutMs: 15_000 })
+  }
+
+  // ── chats ───────────────────────────────────────────────────────────────
+
+  async describeChat(ref) {
+    const chat = await this.rpc.call('get_full_chat_by_id', [this.accountId, Number(ref.chatId)], { timeoutMs: 15_000 })
+    return {
+      chatId: String(ref.chatId),
+      name: chat?.name || '',
+      isGroup: Boolean(chat?.isGroup || chat?.chatType === 'Group'),
+    }
+  }
+
+  async contacts() {
+    const list = await this.rpc.call('get_contacts', [this.accountId, null], { timeoutMs: 30_000 })
+    return (Array.isArray(list) ? list : []).map((item) => ({
+      address: String(item.address || '').toLowerCase(),
+      name: String(item.displayName || item.name || ''),
+    }))
+  }
+}

@@ -1,0 +1,13 @@
+# Installing this bundle gives you the Delta Chat transport and the core it
+# needs; a profile that already runs the core only needs the second entry.
+- insert:
+    - id: dsh-ouk-core
+      name: dsh-ouk-core
+      config:
+        ownerName: 主人
+
+    - id: dsh-ouk-delta-chat
+      name: dsh-ouk-delta-chat
+      inject: [oukCore]
+      config:
+        displayName: 大肥鱼

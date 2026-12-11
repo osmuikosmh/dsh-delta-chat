@@ -1,0 +1,162 @@
+import { EventEmitter } from 'node:events'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+const { OukCore } = await import('../../core/lib/core.js')
+const { Engine } = await import('../../core/lib/engine.js')
+const { DeltaChatAdapter } = await import('../lib/adapter.js')
+
+const quiet = { logger: { warn() {}, info() {} } }
+
+class FakeRpc extends EventEmitter {
+  constructor({ messages = [], selfAddr = 'bot@x', group = false } = {}) {
+    super()
+    this.messages = messages
+    this.selfAddr = selfAddr
+    this.group = group
+    this.calls = []
+    this.sent = []
+    this.polled = false
+    this.running = false
+  }
+
+  async start() { this.running = true; return this }
+  async stop() { this.running = false }
+
+  async call(method, params = []) {
+    this.calls.push([method, params])
+    switch (method) {
+      case 'get_all_accounts': return []
+      case 'add_account': return 1
+      case 'get_account_info': return { kind: 'Configured', addr: this.selfAddr }
+      case 'list_transports': return [{ addr: this.selfAddr }]
+      case 'batch_set_config': return null
+      case 'get_chat_securejoin_qr_code': return `https://i.delta.chat/#XYZ&a=${this.selfAddr}`
+      case 'start_io': return null
+      case 'get_next_msgs': {
+        if (!this.polled) {
+          this.polled = true
+          return this.messages.map((item) => item.id)
+        }
+        await new Promise((resolve) => setTimeout(resolve, 60))
+        return []
+      }
+      case 'get_messages': {
+        const id = params[1][0]
+        return this.messages.filter((item) => item.id === id)
+      }
+      case 'get_full_chat_by_id': return {
+        name: this.group ? 'Group' : 'boss',
+        chatType: this.group ? 'Group' : 'Single',
+        contactIds: this.group ? [2, 3] : [2],
+      }
+      case 'markseen_msgs': return null
+      case 'send_chat_typing': return null
+      case 'get_message_files': return []
+      case 'misc_send_text_message': {
+        this.sent.push({ chatId: params[1], text: params[2] })
+        return 900 + this.sent.length
+      }
+      case 'send_msg': {
+        this.sent.push({ chatId: params[1], ...params[2] })
+        return 950 + this.sent.length
+      }
+      case 'misc_send_msg': return 960
+      default: return null
+    }
+  }
+}
+
+async function setup({ messages, selfAddr = 'bot@x', group = false, brain = async () => 'pong' } = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-delta-'))
+  process.env.DSH_HOME = home
+  const core = new OukCore(quiet)
+  await core.start()
+  const engine = new Engine(core, { brain, gapMs: 0, logger: quiet.logger })
+  engine.start()
+  const rpc = new FakeRpc({ messages, selfAddr, group })
+  const adapter = new DeltaChatAdapter({
+    core,
+    dataDir: path.join(home, 'adapters', 'delta-chat'),
+    config: { pollIntervalMs: 20 },
+    logger: quiet.logger,
+    createRpc: () => rpc,
+  })
+  await core.attachAdapter(adapter)
+  return { core, engine, adapter, rpc }
+}
+
+const incoming = (id = 101, text = 'hello') => ({
+  id,
+  text,
+  timestamp: Math.floor(Date.now() / 1000),
+  chatId: 42,
+  fromId: 2,
+  sender: { id: 2, address: 'friend@y', displayName: 'friend' },
+  isInfo: false,
+})
+
+async function waitFor(check, { timeoutMs = 3000 } = {}) {
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    if (check()) return true
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  throw new Error('condition not met in time')
+}
+
+test('inbound Delta message reaches the core and the reply is sent', async () => {
+  const { core, adapter, rpc } = await setup({ messages: [incoming()] })
+  await adapter.start()
+  await waitFor(() => rpc.sent.length > 0)
+  assert.equal(rpc.sent[0].chatId, 42)
+  assert.equal(rpc.sent[0].text, 'pong')
+
+  const conv = core.conversation('delta-chat', '42')
+  assert.equal(conv.history[0].text, 'hello')
+  assert.equal(conv.personId, core.state.people[conv.personId].id)
+  assert.match(rpc.calls.map((item) => item[0]).join(','), /markseen_msgs/)
+  await adapter.stop()
+  await core.stop()
+})
+
+test('own messages and info messages are ignored', async () => {
+  const self = incoming(201, 'my own')
+  self.sender = { id: 1, address: 'bot@x', displayName: 'me' }
+  const info = { ...incoming(202), isInfo: true }
+  const { core, adapter, rpc } = await setup({ messages: [self, info] })
+  await adapter.start()
+  await waitFor(() => rpc.polled)
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  assert.equal(rpc.sent.length, 0)
+  assert.equal(Object.keys(core.state.conversations).length, 0)
+  await adapter.stop()
+  await core.stop()
+})
+
+test('group chatter needs to address the bot before it reaches the core', async () => {
+  const { core, adapter, rpc } = await setup({
+    messages: [incoming(301, 'just chatting')],
+    group: true,
+  })
+  await adapter.start()
+  await waitFor(() => rpc.polled)
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  assert.equal(Object.keys(core.state.conversations).length, 0)
+  await adapter.stop()
+  await core.stop()
+})
+
+test('adapter reports capabilities and account address after start', async () => {
+  const { core, adapter } = await setup({ messages: [] })
+  await adapter.start()
+  assert.equal(adapter.addr, 'bot@x')
+  assert.equal(adapter.capabilities.typing, true)
+  const state = core.status()
+  assert.equal(state.adapters.find((item) => item.id === 'delta-chat').state, 'up')
+  await adapter.stop()
+  await core.stop()
+})

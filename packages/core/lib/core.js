@@ -478,7 +478,7 @@ export class OukCore {
     const lines = [
       `Ouk core：${this.running ? '运行中' : '已停止'}`,
       `数据：${this.root}`,
-      `适配器：${adapters.length ? adapters.map((r) => `${r.id}(${r.state})`).join('、') : '无（只装内核）'}`,
+      `适配器：${adapters.length ? adapters.map((r) => `${r.id}(${r.state}${r.adapter.addr ? ` ${r.adapter.addr}` : ''})`).join('、') : '无（只装内核）'}`,
       `用户：${people.length} 个，会话 ${Object.keys(this.state.conversations).length} 个`,
       `主人：${owner ? `${owner.name || owner.id}（${(owner.identities || []).map((item) => item.address).join(' / ')}）` : '未绑定'}`,
     ]
