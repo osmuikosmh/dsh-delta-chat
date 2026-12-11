@@ -16,10 +16,10 @@
 ## 阶段 1：内核骨架（估 2 天）
 
 - [x] **T1.1** `packages/core`：插件入口 + `OukCore`（attachAdapter/detachAdapter/receiveMessage/resolvePerson/capabilities/registerCommands）+ 6 条单测
-- [ ] **T1.2** 状态文件迁移到 `~/.dsh/ouk/state.json`，键名从 `chatId` 扩成 `{ adapterId, chatId }`（旧 `chatId` 读时补 `delta-chat`）
-- [ ] **T1.3** 数据迁移：`~/.dsh/delta-chat` → `~/.dsh/ouk`（复制 + 路径改写，幂等；`migrate()` 单元测试）
-- [ ] **T1.4** person 模型：`users/<personId>/` 工作区、`resolvePerson` 规则（指纹 → 绑定 → 新建）、`linkIdentity`
-- [ ] **T1.5** 审计与状态：`audit.jsonl` 写新目录；`status()` 支持多适配器
+- [x] **T1.2** 状态文件 `~/.dsh/ouk/state.json` v2：`conversations['<adapterId>:<chatId>']`、`people`、`seen`
+- [x] **T1.3** 数据迁移 `lib/migrate.js`：transformLegacyState + migrateLegacy({dryRun,force})，幂等，原件不动；4 条单测
+- [x] **T1.4** person 模型：`people/<personId>/{workspace,memory}`、`resolvePerson`（指纹→绑定→新建）、`linkIdentity`、主人多地址合并
+- [x] **T1.5** 审计 `audit.jsonl` 新目录；`status()`/`statusText()` 支持多适配器与主人摘要
 
 **验收**：只装内核时 `delta_chat_status` 等价接口返回「无适配器」；`state.json` 迁移后旧会话可继续。
 

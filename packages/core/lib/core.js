@@ -3,6 +3,8 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import { migrateLegacy } from './migrate.js'
+
 /** @typedef {{ files?: boolean, typing?: boolean, readReceipts?: boolean, groups?: boolean, contacts?: boolean, relay?: boolean, reactions?: boolean }} Capabilities */
 
 const STATE_VERSION = 2
@@ -84,10 +86,22 @@ export class OukCore {
     await fsp.mkdir(this.root, { recursive: true })
     await fsp.mkdir(path.join(this.root, 'people'), { recursive: true })
     await fsp.mkdir(path.join(this.root, 'prompts'), { recursive: true })
+    // First run on an install that used the single-transport plugin: bring the
+    // old data over once, without ever touching the source.
+    const hasState = await fsp.stat(this.stateFile).then(() => true, () => false)
+    if (!hasState) {
+      const migration = await migrateLegacy({ home: path.dirname(this.root) }).catch((error) => ({ migrated: false, reason: String(error?.message || error) }))
+      this.audit('core.migrate', migration)
+    }
     this.state = await this.#loadState()
     this.running = true
     this.audit('core.start', { root: this.root, adapters: this.state.adapterIds.length })
     return this.status()
+  }
+
+  /** Manual migration entry point (`migrate({dryRun:true})` prints the plan). */
+  migrate(options = {}) {
+    return migrateLegacy({ home: path.dirname(this.root), ...options })
   }
 
   async stop() {
@@ -249,6 +263,23 @@ export class OukCore {
       raw: event.raw ?? null,
       receivedAt: Date.now(),
     }
+    const person = this.resolvePerson({
+      adapterId,
+      address: normalized.sender.address,
+      name: normalized.sender.name,
+      fingerprint: normalized.sender.fingerprint,
+    })
+    const conversation = this.ensureConversation({
+      adapterId,
+      chatId,
+      name: normalized.chat.name,
+      isGroup: normalized.chat.isGroup,
+      address: normalized.chat.address || normalized.sender.address,
+      personId: normalized.chat.isGroup ? null : person.personId,
+    })
+    conversation.lastIncomingAt = normalized.message.at || Date.now()
+    normalized.personId = person.personId
+    normalized.conversationKey = conversation.key
     this.audit('message.in', {
       adapterId,
       chatId,
@@ -265,6 +296,49 @@ export class OukCore {
       }
     }
     return normalized
+  }
+
+  // ── conversations ───────────────────────────────────────────────────────
+
+  static conversationKey(adapterId, chatId) {
+    return `${adapterId}:${chatId}`
+  }
+
+  conversation(adapterId, chatId) {
+    return this.state.conversations[OukCore.conversationKey(checkAdapterId(adapterId), chatId)] || null
+  }
+
+  /**
+   * A conversation is one chat in one transport; the person behind it is what
+   * the rest of the core talks about. Created on first contact.
+   */
+  ensureConversation({ adapterId, chatId, name = '', isGroup = false, address = null, personId = null } = {}) {
+    const key = OukCore.conversationKey(checkAdapterId(adapterId), chatId)
+    let conversation = this.state.conversations[key]
+    if (!conversation) {
+      conversation = {
+        key,
+        adapterId,
+        chatId: String(chatId),
+        personId: personId || null,
+        name: String(name || ''),
+        address: address ? String(address) : null,
+        isGroup: Boolean(isGroup),
+        createdAt: Date.now(),
+        lastIncomingAt: 0,
+        lastReplyAt: 0,
+        history: [],
+      }
+      this.state.conversations[key] = conversation
+      this.audit('conversation.create', { adapterId, chatId, personId: conversation.personId })
+      this.save().catch(() => {})
+    } else {
+      if (name) conversation.name = String(name)
+      if (personId) conversation.personId = personId
+      if (address) conversation.address = String(address)
+      conversation.isGroup = Boolean(isGroup)
+    }
+    return conversation
   }
 
   // ── people ───────────────────────────────────────────────────────────────
@@ -296,6 +370,7 @@ export class OukCore {
     }
     this.state.people[person.id] = person
     this.save().catch(() => {})
+    this.ensurePersonDir(person.id).catch(() => {})
     this.audit('person.create', { personId: person.id, adapterId: id, address: addr })
     return { personId: person.id, isOwner: false, known: false }
   }
@@ -332,6 +407,13 @@ export class OukCore {
     return path.join(this.root, 'people', String(personId))
   }
 
+  async ensurePersonDir(personId) {
+    const dir = this.personDir(personId)
+    await fsp.mkdir(path.join(dir, 'workspace'), { recursive: true })
+    await fsp.mkdir(path.join(dir, 'memory'), { recursive: true })
+    return dir
+  }
+
   // ── status ───────────────────────────────────────────────────────────────
 
   status() {
@@ -346,11 +428,14 @@ export class OukCore {
 
   statusText() {
     const adapters = [...this.adapters.values()]
+    const people = Object.values(this.state.people)
+    const owner = people.find((person) => person.isOwner)
     const lines = [
       `Ouk core：${this.running ? '运行中' : '已停止'}`,
       `数据：${this.root}`,
-      `适配器：${adapters.length ? adapters.map((r) => `${r.id}(${r.state})`).join('、') : '无'}`,
-      `用户：${Object.keys(this.state.people).length} 个`,
+      `适配器：${adapters.length ? adapters.map((r) => `${r.id}(${r.state})`).join('、') : '无（只装内核）'}`,
+      `用户：${people.length} 个，会话 ${Object.keys(this.state.conversations).length} 个`,
+      `主人：${owner ? `${owner.name || owner.id}（${(owner.identities || []).map((item) => item.address).join(' / ')}）` : '未绑定'}`,
     ]
     return lines.join('\n')
   }
