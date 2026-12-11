@@ -65,6 +65,7 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       // A stable fingerprint: the clock inside the prompt must not look like an
       // edit, or every turn would mint a new session.
       systemKey: () => `${person?.id || ''}:${conversation.key}`,
+      onSession: (sessionId) => core.setConversationSession(conversation.key, sessionId),
       systemPrompt: () => bridge.__system || '',
     })
     bridges.set(key, bridge)

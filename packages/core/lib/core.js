@@ -340,6 +340,27 @@ export class OukCore {
     return `${adapterId}:${chatId}`
   }
 
+  /** Conversations by their own id (state maps are keyed `adapterId:chatId`). */
+  conversationById(chatId) {
+    const wanted = String(chatId)
+    return Object.values(this.state.conversations).find((conversation) => conversation.chatId === wanted) || null
+  }
+
+  /** Which conversation the agent session belongs to (tool calls arrive this way). */
+  conversationForSession(sessionId) {
+    const wanted = String(sessionId || '')
+    if (!wanted) return null
+    return Object.values(this.state.conversations).find((conversation) => conversation.agentSessionId === wanted) || null
+  }
+
+  setConversationSession(key, sessionId) {
+    const conversation = this.state.conversations[key]
+    if (!conversation || !sessionId) return
+    conversation.agentSessionId = String(sessionId)
+    conversation.agentSessionAt = Date.now()
+    this.save().catch(() => {})
+  }
+
   conversation(adapterId, chatId) {
     return this.state.conversations[OukCore.conversationKey(checkAdapterId(adapterId), chatId)] || null
   }

@@ -7,6 +7,7 @@ import { AgentBridge } from './lib/agent-bridge.js'
 import { MemoryKeeper } from './lib/memory.js'
 import { fadeMood } from './lib/mood.js'
 import { MEMORY_RULES } from './lib/persona.js'
+import { registerCoreTools } from './lib/tools.js'
 
 export const name = 'dsh-ouk-core'
 export const inject = ['tools']
@@ -68,6 +69,8 @@ export function apply(ctx, rawConfig = {}) {
   } else {
     mountApi(typeof ctx.get === 'function' ? ctx.get('webServer') : null)
   }
+
+  ctx.effect(() => registerCoreTools(ctx, core))
 
   ctx.tools.register({
     name: 'ouk_status',
