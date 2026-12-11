@@ -1,0 +1,89 @@
+# Ouk 拆分任务清单（给 DSH 智能体执行）
+
+> 分支：`api`。每个任务都是独立可验收的；带 ✅ 的是已完成。
+> 约定：一项任务一个 commit，提交信息 `ouk: <任务号> <做了什么>`。
+
+## 阶段 0：地基（估 1 天）
+
+- [x] **T0.1** 建分支 `api`
+- [x] **T0.2** 写 `docs/ARCHITECTURE.md`（职责边界、数据归属、流程）
+- [x] **T0.3** 写 `docs/PLUGIN_API.md`（适配器接口、capabilities、收发约定、最小示例）
+- [ ] **T0.4** 回答 ARCHITECTURE §8 的 5 个未决问题，定稿接口（改文档，不写码）
+- [ ] **T0.5** 定包布局：`packages/core` + `packages/delta-chat`，根 `package.json` 用 workspaces
+
+**验收**：`docs/` 三份文档存在且相互一致；`npm ls` 能看到两个包。
+
+## 阶段 1：内核骨架（估 2 天）
+
+- [ ] **T1.1** `packages/core`：插件入口，`ctx.provide('oukCore', service)`，空实现 `attachAdapter/detachAdapter/receiveMessage/resolvePerson`
+- [ ] **T1.2** 状态文件迁移到 `~/.dsh/ouk/state.json`，键名从 `chatId` 扩成 `{ adapterId, chatId }`（旧 `chatId` 读时补 `delta-chat`）
+- [ ] **T1.3** 数据迁移：`~/.dsh/delta-chat` → `~/.dsh/ouk`（复制 + 路径改写，幂等；`migrate()` 单元测试）
+- [ ] **T1.4** person 模型：`users/<personId>/` 工作区、`resolvePerson` 规则（指纹 → 绑定 → 新建）、`linkIdentity`
+- [ ] **T1.5** 审计与状态：`audit.jsonl` 写新目录；`status()` 支持多适配器
+
+**验收**：只装内核时 `delta_chat_status` 等价接口返回「无适配器」；`state.json` 迁移后旧会话可继续。
+
+## 阶段 2：消息管道（估 3 天）
+
+- [ ] **T2.1** `receiveMessage`：去重（sender+messageId）、附件落地、入队、触发记忆/心情更新
+- [ ] **T2.2** 出站统一走 `adapter.send`：回复、主动搭话、定时消息、文件、分段消息（原来直接调 rpc 的地方全部改成适配器调用）
+- [ ] **T2.3** typing / 已读：能力为 true 才调，失败静默
+- [ ] **T2.4** 回声去重：内核按 `messageId` 剔除自己发出的消息（替代现在的文本相似度）
+- [ ] **T2.5** 适配器掉线：`adapter-state` 事件、主人提示、自动重连交给适配器
+
+**验收**：用一个假适配器（内存 echo）跑通「收 → 记忆 → 子智能体 → 发」，不需要 Delta Chat。
+
+## 阶段 3：把 Delta Chat 搬成适配器（估 3 天）
+
+- [ ] **T3.1** 搬 `lib/rpc.js`、`lib/rpc-binary.js`、中转站逻辑到 `packages/delta-chat/lib/`
+- [ ] **T3.2** 实现 `start/stop/send/sendFile/typing/markRead/describeChat/contacts/resolveAccount`
+- [ ] **T3.3** 收消息循环：`#pollLoop`/`#handleIncoming` 改成 `core.receiveMessage`
+- [ ] **T3.4** Delta 专有命令（relay / delete-friend / move / owner）注册进 `core.registerCommands('delta-chat', …)`
+- [ ] **T3.5** Delta 专有工具（rpc / relay / owner / delete-friend）注册进适配器插件，名字 `ouk_delta_*`
+- [ ] **T3.6** 配对/主人指纹：改为适配器提供 `contacts()` + 指纹，内核规则不变
+
+**验收**：卸载 Delta 适配器后内核照常运行；装上后行为与现在一致（收发、主动、定时、文件、命令）。
+
+## 阶段 4：工具与提示词改名（估 1 天）
+
+- [ ] **T4.1** 工具名 `delta_chat_*` → `ouk_*`，旧名保留别名（一个 release）
+- [ ] **T4.2** 工具实现改调 `ctx.get('oukCore')`，不再直接 import service
+- [ ] **T4.3** 提示词里的工具名、状态文案、README 同步
+
+**验收**：`grep -r delta_chat lib/ packages/core` 只剩别名表。
+
+## 阶段 5：设置页 Tab（估 2 天）
+
+- [ ] **T5.1** 内核客户端：设置卡片标题 `Ouk core`，顶部 Tab（核心/提示词/记忆/时间/适配器）
+- [ ] **T5.2** 各 Tab 内容从现有 `client.js` 拆分（按 section 归位）
+- [ ] **T5.3** adapter Tab slot：`ouk.settings.tab` 注入协议 + 内核渲染
+- [ ] **T5.4** Delta 适配器的 Tab（账号、中转站、指纹、启停）
+- [ ] **T5.5** 服务端路由：`/ouk-core/api`（内核）+ 适配器各自的 api 前缀
+
+**验收**：设置页能看到 `Ouk core` 和 Tab 切换；去掉适配器时「适配器」Tab 显示空态。
+
+## 阶段 6：质量与发布（估 2 天）
+
+- [ ] **T6.1** 单测：person 解析、迁移、回声去重、命令路由、唤醒时钟
+- [ ] **T6.2** 假适配器 e2e（`test/adapters/loopback.mjs`）
+- [ ] **T6.3** `README.md` 重写：内核 / 适配器 / 安装组合
+- [ ] **T6.4** 版本 2.0.0，两个包各自 `package.json`、发布说明
+- [ ] **T6.5** 回滚预案：`master` 保持 1.x，`api` 合入前打 tag
+
+**验收**：`npm test` 全绿；全新 `DSH_HOME` 上装 core + delta 能完整聊天；旧数据升级不丢。
+
+## 依赖关系
+
+```
+T0.4/T0.5 → T1.* → T2.* → T3.* → T4.*/T5.* → T6.*
+                        ↘ T2.5（掉线）可并行
+```
+
+## 风险
+
+| 风险 | 处理 |
+| --- | --- |
+| service.js 5200 行，拆错边界 | 先按「是否 import 传输库」划线，再按职责细分 |
+| 迁移丢数据 | 复制不移动；失败回滚；`--dry-run` |
+| 工具改名打断现有会话 | 别名保留一个版本 |
+| 设置页 Tab 与 DSH slot API 不兼容 | T5.3 先做 spike，跑不通就退回「每个适配器独立设置卡」 |
