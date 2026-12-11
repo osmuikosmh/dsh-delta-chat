@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+
+const { OukCore } = await import('../lib/core.js')
+const { Engine, normalizeReply } = await import('../lib/engine.js')
+const { loopbackAdapter, drain } = await import('./adapters/loopback.mjs')
+
+const quiet = { logger: { warn() {} } }
+
+function freshHome() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-pipe-'))
+  process.env.DSH_HOME = dir
+  return dir
+}
+
+async function setup({ brain = async () => null } = {}) {
+  freshHome()
+  const core = new OukCore(quiet)
+  await core.start()
+  const adapter = loopbackAdapter()
+  await core.attachAdapter(adapter)
+  const engine = new Engine(core, { brain, gapMs: 0, logger: quiet.logger })
+  engine.start()
+  return { core, adapter, engine }
+}
+
+function inbound(core, { id = 'in1', text = 'hello', chatId = 'c1', address = 'a@b' } = {}) {
+  return core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: chatId, name: 'Chat' },
+    sender: { id: 'u1', address, name: 'A' },
+    message: { id, text, at: Date.now() },
+  })
+}
+
+test('a message becomes a reply through the adapter', async () => {
+  const { core, adapter, engine } = await setup({ brain: async (msg) => `echo: ${msg.message.text}` })
+  const msg = inbound(core)
+  await drain(engine, msg.conversationKey)
+  assert.equal(adapter.sent.length, 1)
+  assert.equal(adapter.sent[0].text, 'echo: hello')
+  assert.equal(adapter.sent[0].chatId, 'c1')
+  assert.deepEqual(adapter.typingCalls, [['c1', true], ['c1', false]])
+
+  const conversation = core.conversation('loopback', 'c1')
+  assert.equal(conversation.history.length, 2)
+  assert.equal(conversation.history[0].role, 'friend')
+  assert.equal(conversation.history[1].role, 'me')
+  assert.equal(conversation.lastReplyAt > 0, true)
+  assert.equal(engine.turns, 1)
+  await core.stop()
+})
+
+test('the adapter echoing our own message back is ignored', async () => {
+  const { core, adapter, engine } = await setup({ brain: async () => 'pong' })
+  const msg = inbound(core)
+  await drain(engine, msg.conversationKey)
+  assert.equal(adapter.sent.length, 1)
+
+  const echo = core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'c1', name: 'Chat' },
+    sender: { id: 'u1', address: 'a@b', name: 'A' },
+    message: { id: adapter.sent[0].messageId, text: 'pong', at: Date.now() },
+  })
+  assert.equal(echo, null)
+  assert.equal(core.conversation('loopback', 'c1').history.length, 2)
+  assert.equal(engine.turns, 1)
+  await core.stop()
+})
+
+test('a quiet brain sends nothing and is not an error', async () => {
+  const { core, adapter, engine } = await setup({ brain: async () => null })
+  const msg = inbound(core)
+  await drain(engine, msg.conversationKey)
+  assert.equal(adapter.sent.length, 0)
+  assert.equal(core.conversation('loopback', 'c1').history.length, 1)
+  await core.stop()
+})
+
+test('multiple lines go out one by one and the queue serialises turns', async () => {
+  let inBrain = 0
+  let maxInBrain = 0
+  const { core, adapter, engine } = await setup({
+    brain: async () => {
+      inBrain += 1
+      maxInBrain = Math.max(maxInBrain, inBrain)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      inBrain -= 1
+      return ['one', 'two']
+    },
+  })
+  const a = inbound(core, { id: 'x1', text: 'a' })
+  const b = inbound(core, { id: 'x2', text: 'b' })
+  await drain(engine, a.conversationKey)
+  await drain(engine, b.conversationKey)
+  assert.equal(maxInBrain, 1)
+  assert.deepEqual(adapter.sent.map((item) => item.text), ['one', 'two', 'one', 'two'])
+  assert.equal(engine.turns, 2)
+  await core.stop()
+})
+
+test('a send failure is retried and then surfaces', async () => {
+  const { core, adapter, engine } = await setup({ brain: async () => 'x' })
+  let calls = 0
+  adapter.send = async () => {
+    calls += 1
+    throw new Error('network down')
+  }
+  const msg = inbound(core)
+  await drain(engine, msg.conversationKey)
+  assert.equal(calls, 2)
+  const audit = fs.readFileSync(path.join(process.env.DSH_HOME, 'ouk', 'audit.jsonl'), 'utf8')
+  assert.match(audit, /out\.failed/)
+  assert.match(audit, /turn\.error/)
+  await core.stop()
+})
+
+test('normalizeReply accepts the shapes a brain is likely to return', () => {
+  assert.deepEqual(normalizeReply('hi'), ['hi'])
+  assert.deepEqual(normalizeReply([' a ', '', 'b']), ['a', 'b'])
+  assert.deepEqual(normalizeReply({ texts: ['x'] }), ['x'])
+  assert.deepEqual(normalizeReply({ text: 'y' }), ['y'])
+  assert.deepEqual(normalizeReply(null), [])
+  assert.deepEqual(normalizeReply('   '), [])
+})
+
+test('incoming messages are marked read when the transport supports it', async () => {
+  const { core, adapter, engine } = await setup({ brain: async () => null })
+  const msg = inbound(core, { id: 'r1' })
+  await drain(engine, msg.conversationKey)
+  assert.deepEqual(adapter.readCalls, [['c1', ['r1']]])
+  await core.stop()
+})
+
+test('attachments are copied into the sender workspace inbox', async () => {
+  const { core, engine } = await setup({ brain: async () => null })
+  const source = path.join(process.env.DSH_HOME, 'incoming.bin')
+  fs.writeFileSync(source, 'payload')
+  const event = core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'c2', name: 'Chat' },
+    sender: { id: 'u1', address: 'att@x', name: 'A' },
+    message: { id: 'a1', text: 'see file', at: Date.now(), attachments: [{ path: source, name: 'incoming.bin', size: 7 }] },
+  })
+  await drain(engine, event.conversationKey)
+  const conv = core.conversation('loopback', 'c2')
+  const target = path.join(core.personDir(conv.personId), 'workspace', 'inbox', 'incoming.bin')
+  assert.equal(fs.readFileSync(target, 'utf8'), 'payload')
+  await core.stop()
+})
+
+test('sending through a detached adapter fails with a clear message', async () => {
+  const { core } = await setup()
+  const conv = core.ensureConversation({ adapterId: 'loopback', chatId: 'c9', personId: null })
+  await core.detachAdapter('loopback')
+  await assert.rejects(() => core.outbound.say(conv, 'hi'), /未安装|不可用/)
+  await core.stop()
+})

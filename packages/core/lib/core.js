@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { migrateLegacy } from './migrate.js'
+import { Outbound } from './outbound.js'
 
 /** @typedef {{ files?: boolean, typing?: boolean, readReceipts?: boolean, groups?: boolean, contacts?: boolean, relay?: boolean, reactions?: boolean }} Capabilities */
 
@@ -74,6 +75,9 @@ export class OukCore {
     /** @type {Set<Function>} */
     this.messageHandlers = new Set()
     this.state = emptyState()
+    /** Message ids this core sent; the transport echoing them back is not news. */
+    this.sentIds = new Set()
+    this.outbound = new Outbound(this, { logger: this.logger })
     this.running = false
     this.saveChain = Promise.resolve()
     this.saveSeq = 0
@@ -215,6 +219,15 @@ export class OukCore {
 
   // ── inbound ──────────────────────────────────────────────────────────────
 
+  registerSentId(adapterId, chatId, messageId) {
+    if (messageId === undefined || messageId === null) return
+    this.sentIds.add(`${adapterId}\u0000${chatId}\u0000${messageId}`)
+    if (this.sentIds.size > SEEN_LIMIT) {
+      const first = this.sentIds.values().next().value
+      this.sentIds.delete(first)
+    }
+  }
+
   onMessage(handler) {
     this.messageHandlers.add(handler)
     return () => this.messageHandlers.delete(handler)
@@ -231,6 +244,10 @@ export class OukCore {
     const messageId = event.message?.id
     const dedupeKey = `${adapterId}\u0000${chatId}\u0000${messageId ?? ''}`
     if (messageId !== undefined && messageId !== null) {
+      if (this.sentIds.has(dedupeKey)) {
+        this.audit('message.echo', { adapterId, chatId, messageId })
+        return null
+      }
       if (this.state.seen.includes(dedupeKey)) {
         this.audit('message.duplicate', { adapterId, chatId, messageId })
         return null
@@ -405,6 +422,34 @@ export class OukCore {
   /** Workspace of one person: the cwd every subagent for them runs in. */
   personDir(personId) {
     return path.join(this.root, 'people', String(personId))
+  }
+
+  /**
+   * Attachments arrive as paths the transport wrote somewhere temporary; the
+   * core copies them into the sender's own workspace so the transcript and the
+   * subagent keep working after the transport cleans up.
+   */
+  async landAttachments(message = {}, personId = null) {
+    const items = Array.isArray(message.attachments) ? message.attachments : []
+    if (!items.length || !personId) return items
+    const dir = path.join(this.personDir(personId), 'workspace', 'inbox')
+    await fsp.mkdir(dir, { recursive: true })
+    const landed = []
+    for (const item of items) {
+      const source = String(item?.path || '')
+      if (!source || !fs.existsSync(source)) {
+        landed.push(item)
+        continue
+      }
+      const name = path.basename(item?.name || source)
+      const target = path.join(dir, name)
+      if (path.resolve(source) !== path.resolve(target)) {
+        await fsp.copyFile(source, target).catch(() => {})
+      }
+      landed.push({ ...item, path: target, name })
+      this.audit('attachment.land', { personId, name, size: item?.size ?? null })
+    }
+    return landed
   }
 
   async ensurePersonDir(personId) {

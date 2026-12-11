@@ -1,0 +1,121 @@
+import { appendIncoming } from './history.js'
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Turns an inbound message into a turn.
+ *
+ * It is deliberately thin: history, mood fade and memory are bookkeeping, and
+ * the actual thinking belongs to a `brain` the caller installs (in production:
+ * a DSH subagent; in tests: any async function). Everything it says goes back
+ * out through {@link Outbound}, so transports never see core state directly.
+ */
+export class Engine {
+  constructor(core, { brain = null, mood = null, memory = null, logger, gapMs = 1200 } = {}) {
+    this.core = core
+    this.brain = brain
+    this.mood = mood
+    this.memory = memory
+    this.logger = logger
+    this.gapMs = gapMs
+    /** @type {Map<string, Promise<any>>} one turn at a time per conversation */
+    this.queues = new Map()
+    this.unsubscribe = null
+    this.turns = 0
+  }
+
+  start() {
+    if (this.unsubscribe) return
+    this.unsubscribe = this.core.onMessage((message) => {
+      this.#enqueue(message).catch((error) => {
+        this.core.audit('turn.error', { adapterId: message.adapterId, chatId: message.chat.id, error: String(error?.message || error) })
+        this.logger?.warn?.(`[ouk] turn: ${error?.message || error}`)
+      })
+    })
+  }
+
+  stop() {
+    this.unsubscribe?.()
+    this.unsubscribe = null
+  }
+
+  setBrain(brain) {
+    this.brain = brain
+  }
+
+  #enqueue(message) {
+    const key = message.conversationKey
+    const previous = this.queues.get(key) || Promise.resolve()
+    const next = previous.then(() => this.#turn(message)).finally(() => {
+      if (this.queues.get(key) === next) this.queues.delete(key)
+    })
+    this.queues.set(key, next)
+    return next
+  }
+
+  async #turn(message) {
+    const conversation = this.core.conversation(message.adapterId, message.chat.id)
+    if (!conversation) return null
+    const person = this.core.person(message.personId)
+    if (message.message.attachments?.length) {
+      message.message.attachments = await this.core.landAttachments(message.message, message.personId)
+    }
+    appendIncoming(conversation, message.message, person)
+    if (message.message.id !== null && message.message.id !== undefined) {
+      await this.core.outbound.read(conversation, [message.message.id])
+    }
+    this.#fadeMood(conversation)
+    await this.core.save()
+
+    if (!this.brain) {
+      this.core.audit('turn.skipped', { reason: 'no-brain', chatId: message.chat.id })
+      return null
+    }
+    this.turns += 1
+    const started = Date.now()
+    const reply = await this.brain(message, { conversation, person, core: this.core, outbound: this.core.outbound })
+    const texts = normalizeReply(reply)
+    if (!texts.length) {
+      this.core.audit('turn.quiet', { chatId: message.chat.id, ms: Date.now() - started })
+      return null
+    }
+    await this.core.outbound.typing(conversation, true)
+    // A tiny pause reads human: typing, then the line, then the next one.
+    if (this.gapMs) await sleep(Math.min(this.gapMs, 3000))
+    await this.core.outbound.say(conversation, texts)
+    await this.core.outbound.typing(conversation, false)
+    this.core.audit('turn.done', { chatId: message.chat.id, lines: texts.length, ms: Date.now() - started })
+    await this.#absorbMemory(conversation)
+    return texts
+  }
+
+  #fadeMood(conversation) {
+    if (!this.mood?.fade) return
+    try {
+      const next = this.mood.fade(conversation.mood, conversation.moodAt)
+      if (next && next !== conversation.mood) {
+        conversation.mood = next
+        conversation.moodAt = Date.now()
+      }
+    } catch {}
+  }
+
+  async #absorbMemory(conversation) {
+    if (!this.memory?.absorb) return
+    try {
+      await this.memory.absorb(conversation)
+    } catch (error) {
+      this.logger?.warn?.(`[ouk] memory: ${error?.message || error}`)
+    }
+  }
+}
+
+/** The brain may return a string, an array, or `{ texts }`; null/empty = quiet. */
+export function normalizeReply(reply) {
+  if (reply === null || reply === undefined) return []
+  if (typeof reply === 'string') return reply.trim() ? [reply.trim()] : []
+  if (Array.isArray(reply)) return reply.map((item) => String(item ?? '').trim()).filter(Boolean)
+  if (Array.isArray(reply.texts)) return normalizeReply(reply.texts)
+  if (typeof reply.text === 'string') return normalizeReply(reply.text)
+  return []
+}

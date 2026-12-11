@@ -5,8 +5,8 @@
   "type": "module",
   "main": "index.js",
   "exports": {
-    ".": "./index.js",
-    "./lib/*": "./lib/*"
+    "./lib/*": "./lib/*",
+    ".": "./lib/core.js"
   },
   "files": [
     "index.js",

@@ -1,4 +1,6 @@
 import { OukCore } from './lib/core.js'
+import { Engine } from './lib/engine.js'
+import { Outbound } from './lib/outbound.js'
 
 export const name = 'dsh-ouk-core'
 export const inject = []
