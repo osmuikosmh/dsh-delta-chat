@@ -1,0 +1,74 @@
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+
+/**
+ * Knobs that belong to the core, not to a transport. They live in
+ * `settings.json` next to the state so a settings page can change them without
+ * editing the profile's cordis patch (which is deployment, not taste).
+ */
+export const CORE_SETTINGS = [
+  { key: 'displayName', label: '名字', kind: 'text', fallback: '大肥鱼' },
+  { key: 'replyDebounceMs', label: '回复前等多久（毫秒）', kind: 'number', fallback: 1200, min: 0, max: 10_000 },
+  { key: 'wakeEveryMinutes', label: '每个会话多久醒一次（分钟）', kind: 'number', fallback: 20, min: 1, max: 1440 },
+  { key: 'wakeMinMinutes', label: '最快多久醒一次（分钟）', kind: 'number', fallback: 1, min: 1, max: 120 },
+  { key: 'transcriptLimit', label: '最近保留多少条原文', kind: 'number', fallback: 16, min: 2, max: 200 },
+  { key: 'memoryChars', label: '长期记忆上限（字）', kind: 'number', fallback: 3000, min: 200, max: 20_000 },
+  { key: 'agentMaxTokens', label: '子智能体输出上限（token）', kind: 'number', fallback: 8000, min: 0, max: 200_000 },
+  { key: 'agentTimeoutSeconds', label: '子智能体超时（秒）', kind: 'number', fallback: 600, min: 30, max: 7200 },
+]
+
+const BY_KEY = new Map(CORE_SETTINGS.map((item) => [item.key, item]))
+
+function coerce(spec, value) {
+  if (spec.kind === 'number') {
+    const number = Number(value)
+    if (!Number.isFinite(number)) return spec.fallback
+    return Math.min(spec.max ?? number, Math.max(spec.min ?? number, Math.round(number)))
+  }
+  return String(value ?? spec.fallback)
+}
+
+/** File-backed settings with a schema, so the page never invents keys. */
+export class SettingsFile {
+  constructor(file, { logger } = {}) {
+    this.file = file
+    this.logger = logger
+    this.values = {}
+    this.load()
+  }
+
+  load() {
+    try {
+      this.values = JSON.parse(fs.readFileSync(this.file, 'utf8')) || {}
+    } catch {
+      this.values = {}
+    }
+    return this
+  }
+
+  get(key) {
+    const spec = BY_KEY.get(key)
+    if (!spec) return undefined
+    return coerce(spec, this.values[key] ?? spec.fallback)
+  }
+
+  all() {
+    const values = {}
+    for (const spec of CORE_SETTINGS) values[spec.key] = this.get(spec.key)
+    return values
+  }
+
+  async save(patch = {}) {
+    for (const [key, value] of Object.entries(patch)) {
+      const spec = BY_KEY.get(key)
+      if (!spec) continue
+      this.values[key] = coerce(spec, value)
+    }
+    await fsp.mkdir(path.dirname(this.file), { recursive: true })
+    const temporary = `${this.file}.tmp`
+    await fsp.writeFile(temporary, JSON.stringify(this.values, null, 2))
+    await fsp.rename(temporary, this.file)
+    return this.all()
+  }
+}

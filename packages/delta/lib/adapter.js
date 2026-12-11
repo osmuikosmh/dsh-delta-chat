@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 
+import { AdapterSettings } from './settings.js'
 import { DeltaRpc } from './rpc.js'
 import { resolveBinary } from './rpc-binary.js'
 
@@ -43,6 +44,7 @@ export class DeltaChatAdapter {
     this.logger = logger
     this.config = config
     this.dataDir = dataDir || path.join(core.root, 'adapters', 'delta-chat')
+    this.settings = new AdapterSettings(path.join(this.dataDir, 'settings.json'))
     this.createRpc = createRpc
     this.id = 'delta-chat'
     this.displayName = 'Delta Chat'
@@ -208,10 +210,10 @@ export class DeltaChatAdapter {
 
     await this.rpc.call('batch_set_config', [id, {
       displayname: this.config.displayName || '大肥鱼',
-      selfstatus: this.config.selfStatus || '',
+      selfstatus: this.setting('selfStatus') || '',
     }], { timeoutMs: 20_000 })
 
-    const avatar = path.join(this.dataDir, this.config.avatarFile || 'avatar.png')
+    const avatar = path.join(this.dataDir, this.setting('avatarFile') || 'avatar.png')
     if (fs.existsSync(avatar)) {
       await this.rpc.call('set_config', [id, 'selfavatar', avatar], { timeoutMs: 60_000 }).catch((error) => {
         this.core.audit('adapter.delta.avatar_failed', { error: cleanError(error) })
@@ -261,7 +263,7 @@ export class DeltaChatAdapter {
           this.core.audit('adapter.delta.message_error', { messageId: Number(id), error: cleanError(error) })
         })
       }
-      await sleep(Math.max(800, Number(this.config.pollIntervalMs) || 2500), this.abort?.signal)
+      await sleep(Math.max(800, this.setting('pollIntervalMs') || 2500), this.abort?.signal)
     }
   }
 
@@ -381,6 +383,11 @@ export class DeltaChatAdapter {
       messageId = await this.rpc.call('misc_send_text_message', [this.accountId, Number(ref.chatId), payload.text], { timeoutMs: 60_000 })
     }
     return { messageId: messageId ?? null }
+  }
+
+  /** A knob from settings.json, falling back to the plugin config. */
+  setting(key) {
+    return this.settings.get(key)
   }
 
   async sendFile(ref, { path: file, caption = '' } = {}) {

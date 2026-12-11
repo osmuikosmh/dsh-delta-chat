@@ -41,8 +41,8 @@ export function splitReply(text, { max = 3 } = {}) {
  */
 export function createBrain(core, { ctx = null, config = {}, logger, ask = null } = {}) {
   const bridges = new Map()
-  const timeoutMs = Math.max(30_000, Number(config.agentTimeoutSeconds || 600) * 1000)
-  const maxTokens = Number(config.agentMaxTokens) || undefined
+  const timeoutMs = () => Math.max(30_000, Number(core.setting('agentTimeoutSeconds') || 600) * 1000)
+  const maxTokens = () => Number(core.setting('agentMaxTokens')) || undefined
 
   const style = async () => core.readPrompt('persona').catch(() => '')
 
@@ -61,8 +61,8 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       cwd: path.join(core.personDir(person?.id || conversation.personId), 'workspace'),
       sessionPrefix: 'ouk',
       permissions: person?.isOwner ? 'danger-full-access' : 'read-only',
-      maxTokens,
-      timeoutMs,
+      maxTokens: maxTokens(),
+      timeoutMs: timeoutMs(),
       // A stable fingerprint: the clock inside the prompt must not look like an
       // edit, or every turn would mint a new session.
       systemKey: () => `${person?.id || ''}:${conversation.key}`,
@@ -88,7 +88,7 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       const bridge = bridgeFor(conversation, person)
       if (!bridge) return []
       bridge.__system = system
-      text = await bridge.ask(prompt, { timeoutMs })
+      text = await bridge.ask(prompt, { timeoutMs: timeoutMs() })
     }
     return splitReply(text)
   }

@@ -73,6 +73,12 @@ test('the settings API reports state and saves prompts', async () => {
   assert.equal(fs.readFileSync(path.join(home, 'ouk', 'prompts', 'persona.md'), 'utf8'), '# 新的人格\n')
   assert.equal(saved.body.state.prompts.persona, '# 新的人格\n')
 
+  const conf = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'saveConfig', values: { wakeEveryMinutes: 5, bogus: 1 } } })
+  assert.equal(conf.code, 200)
+  assert.equal(conf.body.values.wakeEveryMinutes, 5)
+  assert.equal(conf.body.values.bogus, undefined, 'unknown keys are dropped')
+  assert.equal(first.body.settings.find((f) => f.key === 'wakeEveryMinutes').kind, 'number')
+
   const bad = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'nope' } })
   assert.equal(bad.code, 400)
   await core.stop()

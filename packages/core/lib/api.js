@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
+import { CORE_SETTINGS } from './settings.js'
+
 const API_PATH = '/dsh-ouk/api'
 
 function readBody(req, limit = 256 * 1024) {
@@ -83,6 +85,8 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
       mood: conversation.mood || '',
       lastIncomingAt: conversation.lastIncomingAt || 0,
     })),
+    config: core.settings.all(),
+    settings: CORE_SETTINGS,
     prompts: {
       persona: await fs.readFile(personaFile, 'utf8').catch(() => ''),
       style: await fs.readFile(styleFile, 'utf8').catch(() => ''),
@@ -107,6 +111,10 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
             await fs.writeFile(styleFile, String(body.text ?? ''))
             core.audit('settings.style', { chars: String(body.text ?? '').length })
             return reply(res, 200, { ok: true, state: await state() })
+          }
+          if (body.action === 'saveConfig') {
+            const values = await core.saveSettings(body.values || {})
+            return reply(res, 200, { ok: true, values, state: await state() })
           }
           if (body.action === 'migrate') {
             const report = await core.migrate({ dryRun: body.dryRun !== false })

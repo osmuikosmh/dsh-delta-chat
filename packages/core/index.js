@@ -39,13 +39,18 @@ export function apply(ctx, rawConfig = {}) {
   const memoryAgent = agents
     ? new AgentBridge(ctx, { logger: ctx.logger, systemPrompt: MEMORY_RULES, sessionPrefix: 'ouk-memory', grouped: true, permissions: 'read-only' })
     : null
-  const memory = new MemoryKeeper({ ask: memoryAgent ? (prompt) => memoryAgent.ask(prompt) : null, logger: ctx.logger })
+  const memory = new MemoryKeeper({
+    ask: memoryAgent ? (prompt) => memoryAgent.ask(prompt) : null,
+    cap: core.setting('memoryChars'),
+    keep: core.setting('transcriptLimit'),
+    logger: ctx.logger,
+  })
   const engine = new Engine(core, {
     brain: createBrain(core, { ctx: agents ? ctx : null, config: rawConfig, logger: ctx.logger }),
     memory,
     mood: { fade: (mood, moodAt) => fadeMood(mood, moodAt).mood },
     logger: ctx.logger,
-    gapMs: Number(rawConfig.replyGapMs) || 1200,
+    gapMs: core.setting('replyDebounceMs'),
   })
   ctx.effect(() => {
     core.start()

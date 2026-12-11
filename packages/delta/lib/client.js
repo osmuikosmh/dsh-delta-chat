@@ -35,6 +35,7 @@ window.__ModuleLoader__.load({
       actions: { display: "flex", gap: 8 },
       btn: { border: "1px solid var(--dsw-alias-border-l2)", background: "transparent", color: "inherit", padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13 },
       muted: { color: "var(--dsw-alias-label-tertiary)", fontSize: 12 },
+      input: { width: 140, textAlign: "right", borderRadius: 8, border: "1px solid var(--dsw-alias-border-l1)", background: "transparent", color: "inherit", padding: "4px 8px", fontSize: 13 },
     }
 
     async function call(action) {
@@ -51,12 +52,14 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState("")
       const [busy, setBusy] = useState("")
       const [copied, setCopied] = useState(false)
+      const [draft, setDraft] = useState({})
 
       const load = useCallback(async () => {
         try {
           const data = await call()
           if (!data.ok) throw new Error(data.error || "读取失败")
           setState(data)
+          setDraft(data.settings || {})
           setError("")
         } catch (err) {
           setError(String(err?.message || err))
@@ -71,6 +74,19 @@ window.__ModuleLoader__.load({
           const data = await call(action)
           if (!data.ok) throw new Error(data.error || "操作失败")
           setState(data)
+        } catch (err) {
+          setError(String(err?.message || err))
+        } finally {
+          setBusy("")
+        }
+      }
+
+      const saveSettings = async () => {
+        setBusy("settings")
+        try {
+          const data = await call("saveSettings", { values: draft })
+          if (!data.ok) throw new Error(data.error || "保存失败")
+          setState(data.state)
         } catch (err) {
           setError(String(err?.message || err))
         } finally {
@@ -106,6 +122,19 @@ window.__ModuleLoader__.load({
           h("div", { style: css.label }, T.invite),
           h("div", { style: css.value }, state?.invite || T.none),
           state?.invite ? h("button", { type: "button", style: css.btn, onClick: copy }, copied ? T.copied : T.copy) : null),
+        h("div", { style: css.card },
+          h("div", { style: css.label }, "适配器设置"),
+          (state?.schema || []).map((field) => h("div", { key: field.key, style: css.row },
+            h("span", { style: css.label }, field.label),
+            h("input", {
+              type: field.kind === "number" ? "number" : "text",
+              style: css.input,
+              min: field.min,
+              max: field.max,
+              value: draft[field.key] ?? "",
+              onChange: (event) => setDraft({ ...draft, [field.key]: event.target.value }),
+            }))),
+          h("button", { type: "button", style: css.btn, disabled: busy === "settings", onClick: saveSettings }, busy === "settings" ? T.busy : "保存")),
         h("div", { style: css.actions },
           h("button", { type: "button", style: css.btn, disabled: Boolean(busy), onClick: () => run("restart") }, busy === "restart" ? T.busy : T.restart),
           h("button", { type: "button", style: css.btn, disabled: Boolean(busy), onClick: () => run("stop") }, busy === "stop" ? T.busy : T.stop)))

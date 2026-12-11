@@ -1,3 +1,5 @@
+import { DELTA_SETTINGS } from './settings.js'
+
 const API_PATH = '/dsh-ouk-delta/api'
 
 function reply(res, code, value) {
@@ -32,6 +34,8 @@ export async function registerDeltaApi({ ctx, core, adapter, webServer, logger }
     invite: adapter.invite || null,
     dataDir: adapter.dataDir,
     transports: typeof adapter.relays === 'function' ? await adapter.relays() : [],
+    settings: adapter.settings.all(),
+    schema: DELTA_SETTINGS,
   })
 
   return webServer.register({
@@ -41,6 +45,11 @@ export async function registerDeltaApi({ ctx, core, adapter, webServer, logger }
       try {
         if (req.method === 'POST') {
           const body = JSON.parse((await readBody(req)) || '{}')
+          if (body.action === 'saveSettings') {
+            const values = await adapter.settings.save(body.values || {})
+            core.audit('delta.settings', { keys: Object.keys(body.values || {}) })
+            return reply(res, 200, { ok: true, values, state: await state() })
+          }
           if (body.action === 'restart') {
             await adapter.stop().catch(() => {})
             await core.attachAdapter(adapter)

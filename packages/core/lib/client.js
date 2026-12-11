@@ -25,6 +25,8 @@ window.__ModuleLoader__.load({
       save: "保存",
       saving: "保存中…",
       saved: "已保存",
+      settings: "内核设置",
+      settingsHint: "这些是内核的旋钮：节奏、记忆上限、子智能体限制。适配器的设置在各适配器卡片里。",
       memoryHint: "每个会话的长期记忆由子智能体自己压缩；这里只读，用来确认它记得住什么。",
       turns: "条原文",
       memoryChars: "字记忆",
@@ -44,6 +46,7 @@ window.__ModuleLoader__.load({
       card: { border: "1px solid var(--dsw-alias-border-l1)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 8 },
       label: { fontSize: 12, color: "var(--dsw-alias-label-tertiary)" },
       value: { fontSize: 14, color: "var(--dsw-alias-label-primary)", wordBreak: "break-all" },
+      input: { width: 120, textAlign: "right", borderRadius: 8, border: "1px solid var(--dsw-alias-border-l1)", background: "transparent", color: "inherit", padding: "4px 8px", fontSize: 13 },
       textarea: { width: "100%", minHeight: 200, borderRadius: 10, border: "1px solid var(--dsw-alias-border-l1)", background: "transparent", color: "inherit", padding: 10, fontSize: 13, lineHeight: 1.6, fontFamily: "inherit" },
       btn: { alignSelf: "flex-start", border: "1px solid var(--dsw-alias-border-l2)", background: "transparent", color: "inherit", padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13 },
       row: { display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", borderBottom: "1px dashed var(--dsw-alias-border-l1)" },
@@ -84,6 +87,7 @@ window.__ModuleLoader__.load({
       const [style, setStyle] = useState("")
       const [busy, setBusy] = useState("")
       const [note, setNote] = useState("")
+      const [draft, setDraft] = useState({})
 
       const load = useCallback(async () => {
         try {
@@ -92,6 +96,7 @@ window.__ModuleLoader__.load({
           setState(data)
           setPersona(data.prompts?.persona || "")
           setStyle(data.prompts?.style || "")
+          setDraft(data.config || {})
           setError("")
         } catch (err) {
           setError(String(err?.message || err))
@@ -104,6 +109,21 @@ window.__ModuleLoader__.load({
         setBusy(key)
         try {
           const data = await call(action, { text })
+          if (!data.ok) throw new Error(data.error || "保存失败")
+          setState(data.state)
+          setNote(TEXTS.saved)
+          setTimeout(() => setNote(""), 2000)
+        } catch (err) {
+          setError(String(err?.message || err))
+        } finally {
+          setBusy("")
+        }
+      }
+
+      const saveConfig = async () => {
+        setBusy("config")
+        try {
+          const data = await call("saveConfig", { values: draft })
           if (!data.ok) throw new Error(data.error || "保存失败")
           setState(data.state)
           setNote(TEXTS.saved)
@@ -136,6 +156,19 @@ window.__ModuleLoader__.load({
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.owner), h("span", { style: css.value }, owner ? `${owner.name || owner.id} · ${(owner.identities || []).map((item) => item.address).join(" / ")}` : TEXTS.unbound)),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.people), h("span", { style: css.value }, String(people.length))),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.conversations), h("span", { style: css.value }, String(conversations.length)))),
+        h("div", { style: css.label }, TEXTS.settings),
+        h("div", { style: css.muted }, TEXTS.settingsHint),
+        (state?.settings || []).map((field) => h("div", { key: field.key, style: css.row },
+          h("span", { style: css.label }, field.label),
+          h("input", {
+            type: field.kind === "number" ? "number" : "text",
+            style: css.input,
+            value: draft[field.key] ?? "",
+            min: field.min,
+            max: field.max,
+            onChange: (event) => setDraft({ ...draft, [field.key]: event.target.value }),
+          }))),
+        h("button", { type: "button", style: css.btn, disabled: busy === "config", onClick: saveConfig }, busy === "config" ? TEXTS.saving : TEXTS.save),
         h("div", { style: css.muted }, TEXTS.adaptersHint))
 
       const prompts = h("div", { style: css.wrap },

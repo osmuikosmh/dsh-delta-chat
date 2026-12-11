@@ -5,6 +5,7 @@ import path from 'node:path'
 
 import { migrateLegacy } from './migrate.js'
 import { Outbound } from './outbound.js'
+import { CORE_SETTINGS, SettingsFile } from './settings.js'
 
 /** @typedef {{ files?: boolean, typing?: boolean, readReceipts?: boolean, groups?: boolean, contacts?: boolean, relay?: boolean, reactions?: boolean }} Capabilities */
 
@@ -73,6 +74,8 @@ export class OukCore {
     this.config = config
     this.logger = ctx?.logger
     this.root = path.join(home(), 'ouk')
+    this.settingsFile = path.join(this.root, 'settings.json')
+    this.settings = new SettingsFile(this.settingsFile, { logger: ctx.logger }).load()
     this.stateFile = path.join(this.root, 'state.json')
     this.auditFile = path.join(this.root, 'audit.jsonl')
     /** @type {Map<string, any>} */
@@ -340,13 +343,29 @@ export class OukCore {
 
   /** Name used in prompts: settings override, then plugin config, then default. */
   displayName() {
-    return String(this.state.settings?.displayName || this.config.displayName || '大肥鱼')
+    return String(this.state.settings?.displayName || this.settings.get('displayName') || this.config.displayName || '大肥鱼')
+  }
+
+  /** One typed knob; see CORE_SETTINGS for the full list. */
+  setting(key) {
+    return this.settings.get(key)
+  }
+
+  /** Persist a settings patch and return the whole typed set. */
+  async saveSettings(patch) {
+    const values = await this.settings.save(patch)
+    // `displayName` is also mirrored into state.settings for old readers.
+    if ('displayName' in patch) {
+      this.state.settings = this.state.settings || {}
+      this.state.settings.displayName = values.displayName
+    }
+    this.audit('settings.save', { keys: Object.keys(patch) })
+    return values
   }
 
   async setDisplayName(name) {
-    this.state.settings ||= {}
-    this.state.settings.displayName = String(name || '').trim()
-    this.audit('settings.displayName', { name: this.state.settings.displayName })
+    const displayName = String(name || '').trim()
+    await this.saveSettings({ displayName })
     await this.save()
   }
 
