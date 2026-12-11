@@ -78,6 +78,43 @@ export function apply(ctx, rawConfig = {}) {
     },
   })
 
+
+  registerAliased(ctx, {
+    name: 'ouk_send_file',
+    description: '把本机上的图片或文件通过 Delta Chat 发出去。默认发给最后一次说话的主人会话，chatId 可以指定别的会话。',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '文件绝对路径，例如 /sdcard/DCIM/cat.png' },
+        caption: { type: 'string', description: '随附件一起发的一句话' },
+        chatId: { type: 'number', description: '可选：发给哪个会话，默认主人会话' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    execute: async ({ path, caption = '', chatId } = {}) => {
+      const file = String(path || '').trim()
+      if (!file) return { ok: false, text: '要发哪个文件？' }
+      let target = Number(chatId) || 0
+      if (!target) {
+        const owner = core.ownerPerson()
+        const mine = Object.values(core.state.conversations).filter((item) => owner && item.personId === owner.id)
+        mine.sort((a, b) => Number(b.lastIncomingAt || 0) - Number(a.lastIncomingAt || 0))
+        target = Number(mine[0]?.chatId) || 0
+      }
+      if (!target) return { ok: false, text: '还没有能发的会话' }
+      try {
+        const result = await adapter.sendFile({ chatId: target }, { path: file, caption })
+        return result?.messageId
+          ? { ok: true, text: `已发送 ${file} 到会话 ${target}` }
+          : { ok: false, text: '文件没有发出去，看审计日志里的 attachment.error' }
+      } catch (error) {
+        return { ok: false, text: `发送失败：${error?.message || error}`, error: String(error?.message || error) }
+      }
+    },
+  })
+
   registerAliased(ctx, {
     name: 'ouk_owner',
     description: '看或设置主人。不带参数显示当前主人；给 address（或 fingerprint）把那个人设为主人。',

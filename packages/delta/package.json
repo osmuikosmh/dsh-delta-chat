@@ -1,6 +1,6 @@
 {
   "name": "dsh-ouk-delta-chat",
-  "version": "2.0.0-alpha.1",
+  "version": "2.0.0",
   "description": "Delta Chat transport for the Ouk core: account, polling, attachments and sending.",
   "type": "module",
   "main": "index.js",
@@ -34,6 +34,6 @@
   "license": "MIT",
   "private": false,
   "dependencies": {
-    "dsh-ouk-core": "workspace:*"
+    "dsh-ouk-core": "^2.0.0"
   }
 }

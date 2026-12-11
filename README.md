@@ -32,6 +32,7 @@ pnpm dsh plugin add /data/data/com.termux/files/home/dsh_ext/packages/delta
 | memory（`ouk_memory`） | 记忆由 `MemoryKeeper` 自动压缩，读用 `ouk_recall` | core |
 | relay / send_file / owner / delete / move / contacts | 同名 `ouk_*` | delta 适配器 |
 | rpc | 不再暴露给模型 | — |
+| send_file | `ouk_send_file`（默认发主人最近会话） | delta 适配器 |
 
 2.0 里旧名同样注册为别名（描述前标「（旧名，等价于 ouk_xxx）」），`legacyToolNames: false` 关掉。
 
