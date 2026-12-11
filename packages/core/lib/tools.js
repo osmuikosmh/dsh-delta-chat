@@ -1,4 +1,8 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+
 import { appendOutgoing } from './history.js'
+import { composeSystemPrompt, ownerSystemPrompt } from './persona.js'
 
 const OUTPUT_SCHEMA = {
   type: 'object',
@@ -247,6 +251,111 @@ export function registerCoreTools(ctx, core, { book = null, config = {} } = {}) 
         if (hits.length >= limit) break
       }
       return { ok: true, text: hits.length ? hits.join('\n') : `Nothing about "${args.query}".` }
+    },
+  })
+
+  const isOwnerSession = (exec) => {
+    const own = core.conversationForSession(sessionOf(exec))
+    return Boolean(own && core.person(own.personId)?.isOwner)
+  }
+
+  register({
+    name: 'ouk_self',
+    description: 'Change the bot\'s own things: nickname, avatar picture, or its persona file (the character it grows from). Owner only.',
+    parameters: {
+      type: 'object',
+      properties: {
+        nickname: { type: 'string', description: 'New display name' },
+        avatar: { type: 'string', description: 'Absolute path of a picture to use as the account avatar' },
+        persona: { type: 'string', description: 'Full replacement text of the persona file (markdown, at least 200 characters)' },
+      },
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      if (!isOwnerSession(exec)) return { ok: false, text: 'Only the owner can change my own things.' }
+      const done = []
+      if (args.nickname) {
+        await core.setDisplayName(String(args.nickname).trim())
+        done.push(`名字改成 ${args.nickname}`)
+      }
+      if (args.avatar) {
+        const source = String(args.avatar)
+        await fs.copyFile(source, path.join(core.root, 'avatar.png'))
+        core.audit('self.avatar', { source })
+        done.push('头像换了')
+      }
+      if (args.persona) {
+        const text = String(args.persona)
+        if (text.trim().length < 200) return { ok: false, text: '人设太短了（至少 200 字），先别换。' }
+        await core.writePrompt('persona', text)
+        done.push('人设换了')
+      }
+      return done.length ? { ok: true, text: done.join('；') } : { ok: false, text: '没给要改什么。' }
+    },
+  })
+
+  register({
+    name: 'ouk_evolve',
+    description: 'Your notebook of lessons about how to be. show = read it, note = add a rule, forget = drop a rule.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['show', 'note', 'forget'] },
+        text: { type: 'string' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}) {
+      const file = path.join(core.root, 'evolve.md')
+      const current = await fs.readFile(file, 'utf8').catch(() => '')
+      const rules = current.split('\n').map((line) => line.trim()).filter((line) => line.startsWith('- '))
+      if (args.action === 'show') return { ok: true, text: rules.length ? rules.join('\n') : '（本子还是空的）' }
+      const text = String(args.text || '').trim()
+      if (!text) return { ok: false, text: '要写什么？' }
+      if (args.action === 'note') {
+        if (rules.includes(`- ${text}`)) return { ok: true, text: '这条已经在本子里了。' }
+        const next = `${[...rules, `- ${text}`].join('\n')}\n`
+        await fs.writeFile(file, next)
+        core.audit('evolve.note', { text })
+        return { ok: true, text: '记下了。' }
+      }
+      if (args.action === 'forget') {
+        const kept = rules.filter((line) => !line.includes(text))
+        if (kept.length === rules.length) return { ok: false, text: '本子里没有这条。' }
+        await fs.writeFile(file, `${kept.join('\n')}\n`)
+        core.audit('evolve.forget', { text })
+        return { ok: true, text: '划掉了。' }
+      }
+      return { ok: false, text: '不认识这个动作。' }
+    },
+  })
+
+  register({
+    name: 'ouk_prompt',
+    description: 'Show the system prompt a chat subagent receives: the hardcoded rules plus the persona file. Use to verify a prompt change.',
+    parameters: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['friend', 'owner'] },
+        chatId: { type: 'number' },
+      },
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      const name = core.displayName()
+      const persona = await core.readPrompt('persona')
+      const text = args.kind === 'owner'
+        ? ownerSystemPrompt(persona, '', '你正在和主人说话。', name)
+        : composeSystemPrompt(persona, '', '', name)
+      const conversation = target(args, exec)
+      const tail = conversation
+        ? `\n\n[memory]\n${conversation.memory || '(空)'}\n[mood] ${conversation.mood || '(无)'}\n[recent] ${(conversation.history || []).length} 条`
+        : ''
+      return { ok: true, text: text + tail }
     },
   })
 

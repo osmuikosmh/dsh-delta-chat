@@ -338,6 +338,18 @@ export class OukCore {
 
   // ── conversations ───────────────────────────────────────────────────────
 
+  /** Name used in prompts: settings override, then plugin config, then default. */
+  displayName() {
+    return String(this.state.settings?.displayName || this.config.displayName || '大肥鱼')
+  }
+
+  async setDisplayName(name) {
+    this.state.settings ||= {}
+    this.state.settings.displayName = String(name || '').trim()
+    this.audit('settings.displayName', { name: this.state.settings.displayName })
+    await this.save()
+  }
+
   static conversationKey(adapterId, chatId) {
     return `${adapterId}:${chatId}`
   }

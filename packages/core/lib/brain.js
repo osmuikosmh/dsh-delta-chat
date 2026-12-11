@@ -48,7 +48,7 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
 
   const systemFor = async (person) => {
     const persona = await style()
-    return composeSystemPrompt(persona, '', person?.isOwner ? '你正在和主人说话。' : '', config.displayName || '大肥鱼')
+    return composeSystemPrompt(persona, '', person?.isOwner ? '你正在和主人说话。' : '', core.displayName())
   }
 
   function bridgeFor(conversation, person) {
