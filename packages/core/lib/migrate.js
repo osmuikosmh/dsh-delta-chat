@@ -200,7 +200,24 @@ export async function migrateLegacy({ home, dryRun = false, force = false } = {}
       const personId = hashId(LEGACY_ADAPTER, entry.name.toLowerCase())
       const person = state.people[personId]
       if (!person) continue
-      report.copied.push(...(await copyTree(path.join(legacyUsers, entry.name), path.join(root, 'people', personId), { dryRun })))
+      // 1.x used `users/<addr>` AS the working directory; the core keeps the
+      // same files one level down, so friends' cwd never becomes the person dir.
+      const from = path.join(legacyUsers, entry.name)
+      const to = path.join(root, 'people', personId)
+      for (const item of await fsp.readdir(from, { withFileTypes: true })) {
+        const source = path.join(from, item.name)
+        // Memory pages are core data, not something the friend's agent may read.
+        const target = item.name === 'memory' ? path.join(to, 'memory') : path.join(to, 'workspace', item.name)
+        if (item.isDirectory()) {
+          report.copied.push(...(await copyTree(source, target, { dryRun })))
+        } else if (item.isFile()) {
+          if (!dryRun) {
+            await fsp.mkdir(path.dirname(target), { recursive: true })
+            await fsp.copyFile(source, target)
+          }
+          report.copied.push(target)
+        }
+      }
     }
   }
 
