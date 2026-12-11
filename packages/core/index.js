@@ -8,6 +8,7 @@ import { MemoryKeeper } from './lib/memory.js'
 import { fadeMood } from './lib/mood.js'
 import { MEMORY_RULES } from './lib/persona.js'
 import { registerCoreTools } from './lib/tools.js'
+import { registerTool as registerAliased } from './lib/aliases.js'
 import { ScheduleBook } from './lib/schedule.js'
 
 export const name = 'dsh-ouk-core'
@@ -79,7 +80,7 @@ export function apply(ctx, rawConfig = {}) {
     return () => book.stop()
   })
 
-  ctx.tools.register({
+  registerAliased(ctx, {
     name: 'ouk_status',
     description: 'Ouk core status: running or not, data directory, attached adapters, people and the owner binding.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
@@ -89,7 +90,7 @@ export function apply(ctx, rawConfig = {}) {
     },
   })
 
-  ctx.tools.register({
+  registerAliased(ctx, {
     name: 'ouk_migrate',
     description:
       'Copy the old single-transport data (~/.dsh/delta-chat) into the Ouk core home. Dry run by default: it only reports what would be copied. Set dryRun=false to copy; an existing target is skipped unless force=true.',

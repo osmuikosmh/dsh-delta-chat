@@ -1,5 +1,6 @@
 import { DeltaChatAdapter } from './lib/adapter.js'
 import { registerDeltaApi } from './lib/api.js'
+import { registerTool as registerAliased } from 'dsh-ouk-core/lib/aliases.js'
 
 export const name = 'dsh-ouk-delta-chat'
 export const inject = ['oukCore', 'tools']
@@ -38,7 +39,7 @@ export function apply(ctx, rawConfig = {}) {
     mountApi(typeof ctx.get === 'function' ? ctx.get('webServer') : null)
   }
 
-  ctx.tools.register({
+  registerAliased(ctx, {
     name: 'ouk_relay',
     description: '管理这个账号各处的中转站（relay）地址。action=list 看现有地址；action=add 传 target（域名，如 nine.testrun.org）申请一个新地址；action=set 传 address 指定新好友该写到哪个地址。',
     parameters: {
@@ -65,7 +66,7 @@ export function apply(ctx, rawConfig = {}) {
     },
   })
 
-  ctx.tools.register({
+  registerAliased(ctx, {
     name: 'ouk_contacts',
     description: '列出 Delta Chat 联系人（地址、名字、指纹），用来找人或者确认某个地址是谁。',
     parameters: { type: 'object', properties: {} },
@@ -77,7 +78,7 @@ export function apply(ctx, rawConfig = {}) {
     },
   })
 
-  ctx.tools.register({
+  registerAliased(ctx, {
     name: 'ouk_owner',
     description: '看或设置主人。不带参数显示当前主人；给 address（或 fingerprint）把那个人设为主人。',
     parameters: {
@@ -99,7 +100,7 @@ export function apply(ctx, rawConfig = {}) {
     },
   })
 
-  ctx.tools.register({
+  registerAliased(ctx, {
     name: 'ouk_delete',
     description: '删掉一段会话里的若干条消息（按会话历史的 messageId）。chatId + count 表示删最近 count 条；不传 count 默认 1。',
     parameters: {
@@ -121,7 +122,7 @@ export function apply(ctx, rawConfig = {}) {
     },
   })
 
-  ctx.tools.register({
+  registerAliased(ctx, {
     name: 'ouk_move',
     description: '把消息挪到另一个会话（复制一段对话到别处）。fromChatId + toChatId + count。',
     parameters: {
@@ -144,7 +145,7 @@ export function apply(ctx, rawConfig = {}) {
     },
   })
 
-  ctx.tools.register({
+  registerAliased(ctx, {
     name: 'ouk_delta_status',
     description: 'Delta Chat transport status: account address, invite link, whether it is up, and how many messages it has polled.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },

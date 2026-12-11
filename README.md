@@ -21,6 +21,29 @@ pnpm dsh plugin add /data/data/com.termux/files/home/dsh_ext/packages/delta
 - 工具前缀从 `delta_chat_*` 改成 `ouk_*`；旧名仍注册为别名，配置 `legacyToolNames: false` 可关。
 - Delta Chat 自己的东西只有适配器知道：`ouk_relay`（中转站）、`ouk_contacts`、`ouk_owner`（主人/指纹）、`ouk_delete`、`ouk_move`、`ouk_delta_status`。内核只认 `adapter.relays()/contacts()` 这些方法。
 
+### 1.x → 2.0 工具对照
+
+| 1.x（`delta_chat_*`） | 2.0（`ouk_*`） | 归属 |
+|---|---|---|
+| start / status / stop | 同 2.0 由插件生命周期管；`ouk_status` 查状态 | core |
+| note / recall / say / end_turn / prompt | 同名 `ouk_*` | core（`lib/tools.js`） |
+| schedule / schedules / schedule_cancel / wakeup | 同名 `ouk_*` | core（`lib/schedule.js`） |
+| session_search / self / evolve | 同名 `ouk_*` | core |
+| memory（`ouk_memory`） | 记忆由 `MemoryKeeper` 自动压缩，读用 `ouk_recall` | core |
+| relay / send_file / owner / delete / move / contacts | 同名 `ouk_*` | delta 适配器 |
+| rpc | 不再暴露给模型 | — |
+
+2.0 里旧名同样注册为别名（描述前标「（旧名，等价于 ouk_xxx）」），`legacyToolNames: false` 关掉。
+
+### 设置页验证（手动）
+
+```bash
+# 别停当前 3080 的服务，另起一个端口验证 2.0 的界面
+dsh --profile ouk-web        # 需要先给 ouk-web 配好端口
+```
+
+设置页应出现 `Ouk core`（状态/提示词/记忆/时间/适配器五个 Tab）和 `Delta Chat 适配器` 卡片；换成没有 delta 的 profile 时，适配器 Tab 显示「还没有适配器」。
+
 ### 冒烟/端到端
 
 ```bash

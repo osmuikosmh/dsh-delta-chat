@@ -3,6 +3,7 @@ import path from 'node:path'
 
 import { appendOutgoing } from './history.js'
 import { composeSystemPrompt, ownerSystemPrompt } from './persona.js'
+import { registerTool } from './aliases.js'
 
 const OUTPUT_SCHEMA = {
   type: 'object',
@@ -25,7 +26,7 @@ const sessionOf = (exec) => String(exec?.agent?.session?.id || exec?.agent?.id |
 export function registerCoreTools(ctx, core, { book = null, config = {} } = {}) {
   const disposers = []
   const register = (definition) => {
-    const handle = ctx.tools.register(definition)
+    const handle = registerTool(ctx, definition, { legacy: config.legacyToolNames !== false })
     if (typeof handle === 'function') disposers.push(handle)
   }
 
