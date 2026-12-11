@@ -6,6 +6,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const API = "/dsh-ouk/api"
+  const TAB_IDS = ["core", "people", "prompts", "memory", "time", "adapters"]
     let CLIENT_CTX = null
 
     const TEXTS = {
@@ -45,9 +46,34 @@ window.__ModuleLoader__.load({
     const css = {
       wrap: { display: "flex", flexDirection: "column", gap: 14, height: "100%", minHeight: 0, overflowY: "auto", paddingRight: 6 },
       intro: { color: "var(--dsw-alias-label-tertiary)", fontSize: 13, lineHeight: 1.6 },
-      tabs: { display: "flex", gap: 4, borderBottom: "1px solid var(--dsw-alias-border-l1)", paddingBottom: 2 },
-      tab: { border: "none", background: "transparent", color: "var(--dsw-alias-label-secondary)", padding: "8px 12px", borderRadius: 8, cursor: "pointer", fontSize: 13 },
-      tabOn: { background: "var(--dsw-alias-interactive-bg-hover)", color: "var(--dsw-alias-label-primary)" },
+      tabs: {
+        position: "relative",
+        display: "flex",
+        gap: 2,
+        padding: 4,
+        borderRadius: 12,
+        background: "var(--dsw-alias-bg-l2, rgba(127,127,127,0.08))",
+        border: "1px solid var(--dsw-alias-border-l1)",
+      },
+      indicator: {
+        position: "absolute",
+        top: 4,
+        bottom: 4,
+        left: 4,
+        borderRadius: 9,
+        background: "var(--dsw-alias-bg-l1, rgba(127,127,127,0.18))",
+        boxShadow: "0 1px 3px rgba(0,0,0,0.10)",
+        transition: "transform 240ms cubic-bezier(.22,.68,.25,1)",
+        pointerEvents: "none",
+      },
+      tab: {
+        position: "relative", zIndex: 1, flex: 1,
+        border: "none", background: "transparent",
+        color: "var(--dsw-alias-label-secondary)",
+        padding: "7px 10px", borderRadius: 9, cursor: "pointer", fontSize: 13,
+        transition: "color 180ms ease",
+      },
+      tabOn: { color: "var(--dsw-alias-label-primary)", fontWeight: 600 },
       card: { border: "1px solid var(--dsw-alias-border-l1)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 8 },
       label: { fontSize: 12, color: "var(--dsw-alias-label-tertiary)" },
       value: { fontSize: 14, color: "var(--dsw-alias-label-primary)", wordBreak: "break-all" },
@@ -55,7 +81,7 @@ window.__ModuleLoader__.load({
       textarea: { width: "100%", minHeight: 200, borderRadius: 10, border: "1px solid var(--dsw-alias-border-l1)", background: "transparent", color: "inherit", padding: 10, fontSize: 13, lineHeight: 1.6, fontFamily: "inherit" },
       btn: { alignSelf: "flex-start", border: "1px solid var(--dsw-alias-border-l2)", background: "transparent", color: "inherit", padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13 },
       row: { display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", borderBottom: "1px dashed var(--dsw-alias-border-l1)" },
-      muted: { color: "var(--dsw-alias-label-tertiary)", fontSize: 12 },
+      muted: { color: "var(--dsw-alias-label-tertiary)", fontSize: 12, overflowWrap: "anywhere" },
       entryScroll: { maxHeight: 420, overflowY: "auto", paddingRight: 4 },
     }
 
@@ -88,6 +114,23 @@ window.__ModuleLoader__.load({
       const [state, setState] = useState(null)
       const [error, setError] = useState("")
       const [tab, setTab] = useState("core")
+      const [direction, setDirection] = useState(1)
+      const selectTab = (id) => {
+        const next = TAB_IDS.indexOf(id)
+        const now = TAB_IDS.indexOf(tab)
+        if (next === now) return
+        setDirection(next > now ? 1 : -1)
+        setTab(id)
+      }
+
+      React.useEffect(() => {
+        if (document.getElementById("ouk-tab-anim")) return
+        const style = document.createElement("style")
+        style.id = "ouk-tab-anim"
+        style.textContent = "@keyframes ouk-tab-in{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}"
+          + "@keyframes ouk-tab-in-back{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}"
+        document.head.appendChild(style)
+      }, [])
       const [persona, setPersona] = useState("")
       const [style, setStyle] = useState("")
       const [busy, setBusy] = useState("")
@@ -167,7 +210,7 @@ window.__ModuleLoader__.load({
         key: id,
         type: "button",
         style: { ...css.tab, ...(tab === id ? css.tabOn : {}) },
-        onClick: () => setTab(id),
+        onClick: () => selectTab(id),
       }, TEXTS.tabs[id])
 
       const core = h("div", { style: css.wrap },
@@ -238,7 +281,7 @@ window.__ModuleLoader__.load({
           h("div", { style: { ...css.row, borderBottom: "none" } },
             h("span", { style: css.value }, adapter.id),
             h("span", { style: css.muted }, adapter.state)),
-          adapter.addr ? h("div", { style: css.muted }, adapter.addr) : null,
+          adapter.addr ? h("div", { style: { ...css.muted, wordBreak: "break-all" } }, adapter.addr) : null,
           adapter.invite ? h("div", { style: css.muted, wordBreak: "break-all" }, adapter.invite) : null))
 
       const adaptersTab = h("div", { style: css.wrap },
@@ -248,9 +291,21 @@ window.__ModuleLoader__.load({
 
       return h("div", { style: css.wrap },
         h("div", null, h("div", { style: { fontSize: 16, fontWeight: 500 } }, TEXTS.title), h("div", { style: css.intro }, TEXTS.intro)),
-        h("div", { style: css.tabs }, ["core", "people", "prompts", "memory", "time", "adapters"].map(tabButton)),
+        h("div", { style: css.tabs },
+          h("div", {
+            "aria-hidden": true,
+            style: {
+              ...css.indicator,
+              width: `calc((100% - 8px) / ${TAB_IDS.length})`,
+              transform: `translateX(${TAB_IDS.indexOf(tab) * 100}%)`,
+            },
+          }),
+          TAB_IDS.map(tabButton)),
         note ? h("div", { style: css.muted }, note) : null,
-        tab === "core" ? core : tab === "people" ? peopleTab : tab === "prompts" ? prompts : tab === "memory" ? memory : tab === "time" ? time : adaptersTab)
+        h("div", {
+          key: tab,
+          style: { animation: `ouk-tab-in${direction < 0 ? "-back" : ""} 220ms cubic-bezier(.22,.68,.25,1)` },
+        }, tab === "core" ? core : tab === "people" ? peopleTab : tab === "prompts" ? prompts : tab === "memory" ? memory : tab === "time" ? time : adaptersTab))
     }
 
     function apply(ctx) {
