@@ -4,6 +4,18 @@ import { registerDeltaApi } from './lib/api.js'
 export const name = 'dsh-ouk-delta-chat'
 export const inject = ['oukCore', 'tools']
 
+const OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['ok', 'text'],
+  properties: {
+    ok: { type: 'boolean' },
+    text: { type: 'string' },
+  },
+}
+
+const render = (_args, value) => [{ type: 'text', text: String(value?.text || (value?.ok ? '完成' : '失败')) }]
+
 /**
  * Delta Chat as an Ouk adapter. The core stays the only thing that talks to
  * the model; this plugin only moves messages and files.
@@ -37,7 +49,8 @@ export function apply(ctx, rawConfig = {}) {
         address: { type: 'string', description: 'action=set 时要启用的地址' },
       },
     },
-    handler: async ({ action = 'list', target = '', address = '' } = {}) => {
+    output: { schema: OUTPUT_SCHEMA, render },
+    execute: async ({ action = 'list', target = '', address = '' } = {}) => {
       if (action === 'add') {
         const added = await adapter.relayAdd(target)
         return { ok: true, text: `已在 ${added.host} 拿到地址：${added.addr}` }
@@ -56,7 +69,8 @@ export function apply(ctx, rawConfig = {}) {
     name: 'ouk_contacts',
     description: '列出 Delta Chat 联系人（地址、名字、指纹），用来找人或者确认某个地址是谁。',
     parameters: { type: 'object', properties: {} },
-    handler: async () => {
+    output: { schema: OUTPUT_SCHEMA, render },
+    execute: async () => {
       const list = await adapter.contacts()
       if (!list.length) return { ok: true, text: '没有联系人' }
       return { ok: true, text: list.map((item) => `${item.name || '（没名字）'} <${item.address}>${item.fingerprint ? ` 指纹 ${item.fingerprint}` : ''}`).join('\n') }
@@ -73,7 +87,8 @@ export function apply(ctx, rawConfig = {}) {
         fingerprint: { type: 'string', description: '主人的指纹（40 位十六进制）' },
       },
     },
-    handler: async ({ address = '', fingerprint = '' } = {}) => {
+    output: { schema: OUTPUT_SCHEMA, render },
+    execute: async ({ address = '', fingerprint = '' } = {}) => {
       if (address || fingerprint) {
         const person = core.bindOwner({ adapterId: adapter.id, address, fingerprint, name: address })
         return { ok: true, text: `主人已设为 ${person.name || person.id}（${(person.identities || []).map((item) => item.address).join(' / ')}）` }
@@ -95,7 +110,8 @@ export function apply(ctx, rawConfig = {}) {
       },
       required: ['chatId'],
     },
-    handler: async ({ chatId, count = 1 } = {}) => {
+    output: { schema: OUTPUT_SCHEMA, render },
+    execute: async ({ chatId, count = 1 } = {}) => {
       const conversation = core.conversation(adapter.id, String(chatId))
       if (!conversation) return { ok: false, text: `找不到会话 ${chatId}` }
       const ids = conversation.history.slice(-Math.max(1, Number(count) || 1)).map((item) => item.messageId).filter((id) => id !== undefined && id !== null)
@@ -117,7 +133,8 @@ export function apply(ctx, rawConfig = {}) {
       },
       required: ['fromChatId', 'toChatId'],
     },
-    handler: async ({ fromChatId, toChatId, count = 1 } = {}) => {
+    output: { schema: OUTPUT_SCHEMA, render },
+    execute: async ({ fromChatId, toChatId, count = 1 } = {}) => {
       const conversation = core.conversation(adapter.id, String(fromChatId))
       if (!conversation) return { ok: false, text: `找不到会话 ${fromChatId}` }
       const ids = conversation.history.slice(-Math.max(1, Number(count) || 1)).map((item) => item.messageId).filter((id) => id !== undefined && id !== null)

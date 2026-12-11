@@ -54,7 +54,8 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
   function bridgeFor(conversation, person) {
     const key = conversation.key
     if (bridges.has(key)) return bridges.get(key)
-    if (!ctx?.agents) return null
+    const agents = ctx && typeof ctx.get === 'function' ? ctx.get('agents') : null
+    if (!agents) return null
     const bridge = new AgentBridge(ctx, {
       logger,
       cwd: path.join(core.personDir(person?.id || conversation.personId), 'workspace'),

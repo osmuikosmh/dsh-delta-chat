@@ -34,12 +34,13 @@ export function apply(ctx, rawConfig = {}) {
   ctx.provide('oukCore', core)
   // Memory compression runs in its own tiny agent: the chat agent must never
   // spend its context rewriting its own memory.
-  const memoryAgent = ctx.agents
+  const agents = typeof ctx.get === 'function' ? ctx.get('agents') : null
+  const memoryAgent = agents
     ? new AgentBridge(ctx, { logger: ctx.logger, systemPrompt: MEMORY_RULES, sessionPrefix: 'ouk-memory', grouped: true, permissions: 'read-only' })
     : null
   const memory = new MemoryKeeper({ ask: memoryAgent ? (prompt) => memoryAgent.ask(prompt) : null, logger: ctx.logger })
   const engine = new Engine(core, {
-    brain: createBrain(core, { ctx, config: rawConfig, logger: ctx.logger }),
+    brain: createBrain(core, { ctx: agents ? ctx : null, config: rawConfig, logger: ctx.logger }),
     memory,
     mood: { fade: (mood, moodAt) => fadeMood(mood, moodAt).mood },
     logger: ctx.logger,

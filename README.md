@@ -21,6 +21,19 @@ pnpm dsh plugin add /data/data/com.termux/files/home/dsh_ext/packages/delta
 - 工具前缀从 `delta_chat_*` 改成 `ouk_*`；旧名仍注册为别名，配置 `legacyToolNames: false` 可关。
 - Delta Chat 自己的东西只有适配器知道：`ouk_relay`（中转站）、`ouk_contacts`、`ouk_owner`（主人/指纹）、`ouk_delete`、`ouk_move`、`ouk_delta_status`。内核只认 `adapter.relays()/contacts()` 这些方法。
 
+### 冒烟/端到端
+
+```bash
+# 单元测试（59 条）
+node --test packages/core/test packages/delta/test
+
+# 真实 profile 装载：~/dsh/profiles/ouk-e2e 已把两个包 link 进来
+dsh --profile ouk-e2e --dump-config | grep ouk
+dsh --profile ouk-e2e "只回复 boot-check"   # 启动日志里不应有 “did not activate”
+```
+
+`dsh --profile ouk-e2e` 能用就说明两个插件能真实装载（exports、cordis patch、工具 schema 都对）。
+
 ### 从 1.x 切过来
 
 1. 停掉旧的：`/delta_chat_stop`（1.x 命令）

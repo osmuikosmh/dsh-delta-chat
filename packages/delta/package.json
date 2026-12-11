@@ -5,11 +5,12 @@
   "type": "module",
   "main": "index.js",
   "exports": {
+    ".": "./index.js",
     "./lib/*": "./lib/*",
-    ".": "./lib/adapter.js",
     "./client": {
       "default": "./lib/client.js"
-    }
+    },
+    "./adapter": "./lib/adapter.js"
   },
   "files": [
     "index.js",
