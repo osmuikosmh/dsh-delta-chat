@@ -57,7 +57,7 @@
 - [x] **T5.1** 内核客户端 `packages/core/lib/client.js`：卡片标题 `Ouk core`，顶部 Tab（核心/提示词/记忆/时间/适配器）
 - [x] **T5.2** Tab 内容：核心（状态/人/会话）、提示词（persona+style 可存）、记忆（每会话字数/心情）、时间（说明，唤醒归适配器）、适配器
 - [x] **T5.3** `ouk.settings.tab` slot：内核用 `slots.entries/ subscribe` 渲染，适配器 try/catch 注册（delta 客户端已注册）
-- [ ] **T5.4** Delta 适配器 Tab：账号/地址/邀请链接/启停/复制已做；中转站、指纹绑定未接（等 T3.4 relay API）
+- [x] **T5.4** Delta 适配器 Tab：账号/地址/邀请链接/启停/复制/中转站列表 + 适配器设置（轮询、状态签名、头像、附件上限）；指纹绑定未接
 - [x] **T5.5** 服务端路由：`/dsh-ouk/api`（内核：state/prompts/savePersona/saveStyle/migrate）+ `/dsh-ouk-delta/api`（status/restart/stop）
 
 **验收**：设置页能看到 `Ouk core` 和 Tab 切换；去掉适配器时「适配器」Tab 显示空态。
@@ -67,12 +67,22 @@
 - [x] **T2.6** `lib/brain.js`：conversationView/splitReply/createBrain（注入 ask 或 AgentBridge，按 person 分工作区与权限）
 - [x] **T2.7** `core.readPrompt/writePrompt` + persona 拼装（style+owner 注释+记忆+心情）；core persona 内工具名已改 ouk_*；5 条单测
 
+## 阶段 5.5：设置项与行为补齐（2026-12-12）
+
+- [x] 内核 `settings.json`：名字/去抖/唤醒节奏/原文条数/记忆上限/子智能体限制/会话轮数/续答/免打扰/重试
+- [x] 适配器 `settings.json`：轮询间隔/状态签名/头像/附件上限
+- [x] 设置页「人」页：身份列表、合并身份（`linkIdentity`）、设为主人（`setOwner`）
+- [x] 记忆随人：`person.memory/memories/longMemory`，state v3 迁移
+- [x] 截断续答（`continueRetries`/`continueText`）、免打扰时段（`quietStart/quietEnd`）、适配器失败重试（`retryEveryMinutes/retryMax`）
+- [ ] 分层记忆权重（1.x `mem*`）未移植：内核目前只有单一 `longMemory` 摘要；`memory2.js` 有实现但未接
+- [ ] 模型选择（1.x `provider/model/utility*`）未做进界面：2.0 用 profile 默认模型
+
 ## 阶段 6：质量与发布（估 2 天）
 
-- [ ] **T6.1** 单测：person 解析、迁移、回声去重、命令路由、唤醒时钟
-- [ ] **T6.2** 假适配器 e2e（`test/adapters/loopback.mjs`）
-- [ ] **T6.3** `README.md` 重写：内核 / 适配器 / 安装组合
-- [ ] **T6.4** 版本 2.0.0，两个包各自 `package.json`、发布说明
+- [x] **T6.1** 单测：person 解析、迁移、回声去重、命令路由、唤醒时钟、设置、记忆随人、续答、免打扰、重试（65 条）
+- [x] **T6.2** 假适配器 e2e（`test/adapters/loopback.mjs`）+ 真机 web/`dsh --profile ouk-e2e` 启动验证
+- [x] **T6.3** `README.md` 重写：内核 / 适配器 / 安装组合 / 设置项归属 / 用户与记忆
+- [x] **T6.4** 版本 2.0.0，两个包各自 `package.json`
 - [ ] **T6.5** 回滚预案：`master` 保持 1.x，`api` 合入前打 tag
 
 **验收**：`npm test` 全绿；全新 `DSH_HOME` 上装 core + delta 能完整聊天；旧数据升级不丢。
