@@ -118,3 +118,16 @@ test('receiveMessage without a chat id is refused', async () => {
   assert.throws(() => c.receiveMessage({ adapterId: 'echo', message: { id: 1, text: 'x' } }), /chat\.id/)
   await c.stop()
 })
+
+test('a corrupt state.json is backed up and refuses to start empty', async () => {
+  const home = tempDir('ouk-corrupt-')
+  const root = path.join(home, 'ouk')
+  fs.mkdirSync(root, { recursive: true })
+  fs.writeFileSync(path.join(root, 'state.json'), '{"people": {oops')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await assert.rejects(() => core.start(), /拒绝用空状态启动/)
+  const files = fs.readdirSync(root)
+  assert.ok(files.some((name) => name.startsWith('state.json.corrupt-')), 'backup kept')
+  assert.equal(fs.readFileSync(path.join(root, 'state.json'), 'utf8'), '{"people": {oops', 'original untouched')
+})

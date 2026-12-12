@@ -186,7 +186,14 @@ export class OukCore {
         conversation.memoryUpto = Number(conversation.memoryUpto) || Number(conversation.historySeq) || 0
       }
       return state
-    } catch {
+    } catch (error) {
+      // Never silently start with an empty state: that would overwrite a real
+      // file on the next save. Keep a copy and refuse to start instead.
+      if (error?.code !== 'ENOENT') {
+        const backup = `${this.stateFile}.corrupt-${Date.now()}`
+        await fsp.copyFile(this.stateFile, backup).catch(() => {})
+        throw new Error(`state.json 读不出来（已备份到 ${backup}），拒绝用空状态启动：${error?.message || error}`)
+      }
       return emptyState()
     }
   }
