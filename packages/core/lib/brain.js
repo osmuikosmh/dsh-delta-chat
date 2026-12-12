@@ -123,6 +123,13 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       askMore = () => bridge.followup(core.setting('continueText'))
     }
     text = await finish(text, askMore)
+    // Blank lines are the model's paragraph breaks, not necessarily separate
+    // chat bubbles: with splitReplies off the whole answer goes out as one
+    // message with its newlines intact.
+    if (core.setting('splitReplies') === false) {
+      const body = String(text || '').trim()
+      return body && !body.includes('[不回]') ? [body] : []
+    }
     return splitReply(text)
   }
 }

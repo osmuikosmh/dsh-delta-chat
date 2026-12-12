@@ -116,3 +116,15 @@ test('normalizeReply unwraps objects inside arrays and keeps strings', async () 
   const { normalizeReply } = await import('../lib/engine.js')
   assert.deepEqual(normalizeReply([{ text: '一' }, '二', { nope: true }]), ['一', '二'])
 })
+
+test('splitReplies off sends the whole answer as one message', async () => {
+  const { core } = await setup()
+  await core.settings.save({ splitReplies: false })
+  const brain = createBrain(core, { ask: async () => 'a\n\nb\nc' })
+  const replies = await brain({ message: { text: '随便说点什么' }, chat: { id: 't' } }, {
+    conversation: { key: 'loopback:t', history: [], memory: '' },
+    person: null,
+  })
+  assert.deepEqual(replies, ['a\n\nb\nc'])
+  await core.stop()
+})

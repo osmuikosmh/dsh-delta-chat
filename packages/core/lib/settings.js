@@ -21,6 +21,7 @@ export const CORE_SETTINGS = [
   { key: 'continueText', label: '续答指令', kind: 'text', fallback: '接着上面没说完的继续说完，不要重复已经说过的。' },
   { key: 'quietStart', label: '免打扰开始（HH:MM，空=关）', kind: 'text', fallback: '' },
   { key: 'quietEnd', label: '免打扰结束（HH:MM，空=关）', kind: 'text', fallback: '' },
+  { key: 'splitReplies', label: '一条回复拆成几条消息发（空行分段）', kind: 'bool', fallback: true },
   { key: 'presence', label: '像人在线（适配器决定怎么做）', kind: 'bool', fallback: true },
   { key: 'presenceIdleMinutes', label: '没人说话多久后离线（分钟）', kind: 'number', fallback: 10, min: 1, max: 1440 },
   { key: 'retryEveryMinutes', label: '适配器重试间隔（分钟）', kind: 'number', fallback: 30, min: 1, max: 1440 },
