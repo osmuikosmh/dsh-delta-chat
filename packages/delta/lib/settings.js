@@ -28,6 +28,11 @@ export class AdapterSettings {
     try { this.values = JSON.parse(fs.readFileSync(file, 'utf8')) || {} } catch { this.values = {} }
   }
 
+  load() {
+    try { this.values = JSON.parse(fs.readFileSync(this.file, 'utf8')) || {} } catch { this.values = {} }
+    return this
+  }
+
   get(key) {
     const spec = BY_KEY.get(key)
     if (!spec) return undefined

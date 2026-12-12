@@ -53,7 +53,14 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
   const personaFile = path.join(core.root, 'prompts', 'persona.md')
   const styleFile = path.join(core.root, 'prompts', 'style.md')
 
-  const state = async () => ({
+  const state = async () => {
+    // Settings may have been seeded or edited on disk since boot; the page
+    // always shows what is actually there.
+    core.settings.load()
+    return stateBody()
+  }
+
+  const stateBody = async () => ({
     ok: true,
     running: core.running,
     root: core.root,

@@ -34,7 +34,7 @@ export async function registerDeltaApi({ ctx, core, adapter, webServer, logger }
     invite: adapter.invite || null,
     dataDir: adapter.dataDir,
     transports: typeof adapter.relays === 'function' ? await adapter.relays() : [],
-    settings: adapter.settings.all(),
+    settings: adapter.settings.load().all(),
     schema: DELTA_SETTINGS,
   })
 
