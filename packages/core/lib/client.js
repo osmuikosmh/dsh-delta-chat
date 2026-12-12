@@ -88,8 +88,7 @@ window.__ModuleLoader__.load({
       tabs: {
         position: "relative",
         display: "grid",
-        gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-        gridTemplateRows: "21px 21px",
+        gridTemplateColumns: "repeat(auto-fit, minmax(88px, 1fr))",
         gap: 4,
         padding: 4,
         borderRadius: 12,
@@ -100,12 +99,12 @@ window.__ModuleLoader__.load({
         position: "absolute",
         top: 4,
         left: 4,
-        width: "calc((100% - 16px) / 3)",
+        width: 0,
         height: 21,
         borderRadius: 7,
         background: "var(--dsw-alias-bg-layer-1, #fff)",
         boxShadow: "0 1px 2px rgba(0,0,0,0.10), 0 0 0 0.5px rgba(0,0,0,0.06)",
-        transition: "transform 260ms cubic-bezier(.22,.68,.25,1)",
+        transition: "left 260ms cubic-bezier(.22,.68,.25,1), top 260ms cubic-bezier(.22,.68,.25,1), width 260ms ease, height 260ms ease",
         pointerEvents: "none",
       },
       tab: {
@@ -176,6 +175,26 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState("")
       const [tab, setTab] = useState("core")
       const [direction, setDirection] = useState(1)
+      const [glow, setGlow] = useState(null)
+      const tabsRef = React.useRef(null)
+
+      React.useLayoutEffect(() => {
+        const measure = () => {
+          const container = tabsRef.current
+          if (!container) return
+          const node = container.querySelector(`[data-ouk-tab="${tab}"]`)
+          if (!node) return
+          setGlow({ left: node.offsetLeft, top: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight })
+        }
+        measure()
+        if (typeof ResizeObserver === "function" && tabsRef.current) {
+          const observer = new ResizeObserver(measure)
+          observer.observe(tabsRef.current)
+          return () => observer.disconnect()
+        }
+        window.addEventListener("resize", measure)
+        return () => window.removeEventListener("resize", measure)
+      }, [tab])
       const selectTab = (id) => {
         const next = TAB_IDS.indexOf(id)
         const now = TAB_IDS.indexOf(tab)
@@ -270,6 +289,7 @@ window.__ModuleLoader__.load({
       const tabButton = (id) => h("button", {
         key: id,
         type: "button",
+        "data-ouk-tab": id,
         style: { ...css.tab, ...(tab === id ? css.tabOn : {}) },
         onClick: () => selectTab(id),
       }, tabIcon(id), h("span", null, TEXTS.tabs[id]))
@@ -352,12 +372,12 @@ window.__ModuleLoader__.load({
 
       return h("div", { style: css.wrap },
         h("div", null, h("div", { style: { fontSize: 16, fontWeight: 500 } }, TEXTS.title), h("div", { style: css.intro }, TEXTS.intro)),
-        h("div", { style: css.tabs },
+        h("div", { ref: tabsRef, style: css.tabs },
           h("div", {
             "aria-hidden": true,
             style: {
               ...css.tabGlow,
-              transform: `translate(calc(${TAB_IDS.indexOf(tab) % 3} * 100% + ${(TAB_IDS.indexOf(tab) % 3) * 4}px), calc(${Math.floor(TAB_IDS.indexOf(tab) / 3)} * 100% + ${Math.floor(TAB_IDS.indexOf(tab) / 3) * 4}px))`,
+              ...(glow ? { left: glow.left, top: glow.top, width: glow.width, height: glow.height } : { opacity: 0 }),
             },
           }),
           TAB_IDS.map(tabButton)),
