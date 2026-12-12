@@ -79,6 +79,17 @@ test('the settings API reports state and saves prompts', async () => {
   assert.equal(conf.body.values.bogus, undefined, 'unknown keys are dropped')
   assert.equal(first.body.settings.find((f) => f.key === 'wakeEveryMinutes').kind, 'number')
 
+  const off = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'setAdapterEnabled', id: 'loopback', enabled: false } })
+  assert.equal(off.code, 200, JSON.stringify(off.body))
+  assert.equal(off.body.state.adapters[0].enabled, false, 'the switch needs the flag it is drawn from')
+  const on = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'setAdapterEnabled', id: 'loopback', enabled: true } })
+  assert.equal(on.body.state.adapters[0].enabled, true)
+
+  const judge = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'setUtility', selection: { provider: 'p', model: 'm', reasoningEffort: 'high' } } })
+  assert.equal(judge.code, 200)
+  assert.deepEqual(judge.body.state.defaults.utility, { provider: 'p', model: 'm', reasoningEffort: 'high' })
+  assert.equal(judge.body.state.settings.find((f) => f.key === 'utilityModel').hidden, true)
+
   const bad = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'nope' } })
   assert.equal(bad.code, 400)
   await core.stop()

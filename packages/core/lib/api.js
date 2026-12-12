@@ -67,6 +67,9 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
     status: core.statusText(),
     adapters: [...core.adapters.values()].map((record) => ({
       id: record.id,
+      // The switch is driven by this flag: an adapter can be stopped because
+      // the user turned it off, and the page must show it off.
+      enabled: core.isAdapterEnabled(record.id),
       state: record.state,
       addr: record.adapter.addr || null,
       invite: record.adapter.invite || null,
@@ -80,7 +83,7 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
       identities: person.identities || [],
       model: person.model || null,
     })),
-    defaults: { model: core.defaultSelection() },
+    defaults: { model: core.defaultSelection(), utility: core.utilitySelection() },
     catalog: await core.modelCatalog(),
     conversations: Object.values(core.state.conversations).map((conversation) => ({
       sessionId: conversation.sessionId || null,
@@ -139,6 +142,10 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
           if (body.action === 'setPersonModel') {
             const model = await core.setPersonModel(body.personId, body.selection || null)
             return reply(res, 200, { ok: true, model, state: await state() })
+          }
+          if (body.action === 'setUtility') {
+            const utility = await core.setUtility(body.selection || null)
+            return reply(res, 200, { ok: true, utility, state: await state() })
           }
           if (body.action === 'setAdapterEnabled') {
             const status = await core.setAdapterEnabled(body.id, body.enabled !== false)

@@ -17,7 +17,24 @@ window.__ModuleLoader__.load({
     const Toggle = (props) => (UI?.Switch ? h(UI.Switch, props) : h("button", { type: "button", role: "switch", "aria-checked": Boolean(props.checked), onClick: () => props.onChange?.(!props.checked) }))
   const TAB_IDS = ["core", "people", "prompts", "memory", "time", "adapters"]
 
-  const TAB_ICONS = {
+  /**
+ * Settings controls follow the host's own look: the flat segmented control for
+ * the tab strip and the subtle bordered field for selects/textareas. Classes
+ * are prefixed so they can never collide with another plugin's stylesheet.
+ */
+const SETTINGS_CSS = `
+.ouk-segmented{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;width:100%;min-width:0;padding:2px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-interactive-bg-hover)}
+.ouk-segment{box-sizing:border-box;border:0;min-width:0;height:30px;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ouk-segment[aria-selected=true]{background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-soft);color:var(--dsw-alias-label-primary)}
+.ouk-segment:hover:not([aria-selected=true]){color:var(--dsw-alias-label-primary)}
+.ouk-segment:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
+.ouk-select,.ouk-textarea{box-sizing:border-box;width:100%;min-width:0;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;background:var(--dsw-alias-bg-layer-3);border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md);outline:none}
+.ouk-select{height:32px;padding:0 8px}
+.ouk-textarea{min-height:180px;padding:10px 12px;resize:vertical;line-height:1.6;font-family:var(--ds-font-family-code)}
+.ouk-select:focus,.ouk-textarea:focus{border-color:var(--dsw-alias-state-business-primary)}
+`
+
+const TAB_ICONS = {
     core: [
       ["path", { d: "M4 7h16" }],
       ["path", { d: "M4 17h16" }],
@@ -193,26 +210,6 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState("")
       const [tab, setTab] = useState("core")
       const [direction, setDirection] = useState(1)
-      const [glow, setGlow] = useState(null)
-      const tabsRef = React.useRef(null)
-
-      React.useLayoutEffect(() => {
-        const measure = () => {
-          const container = tabsRef.current
-          if (!container) return
-          const node = container.querySelector(`[data-ouk-tab="${tab}"]`)
-          if (!node) return
-          setGlow({ left: node.offsetLeft, top: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight })
-        }
-        measure()
-        if (typeof ResizeObserver === "function" && tabsRef.current) {
-          const observer = new ResizeObserver(measure)
-          observer.observe(tabsRef.current)
-          return () => observer.disconnect()
-        }
-        window.addEventListener("resize", measure)
-        return () => window.removeEventListener("resize", measure)
-      }, [tab])
       const selectTab = (id) => {
         const next = TAB_IDS.indexOf(id)
         const now = TAB_IDS.indexOf(tab)
@@ -307,10 +304,12 @@ window.__ModuleLoader__.load({
       const tabButton = (id) => h("button", {
         key: id,
         type: "button",
+        role: "tab",
+        "aria-selected": tab === id,
         "data-ouk-tab": id,
-        style: { ...css.tab, ...(tab === id ? css.tabOn : {}) },
+        className: "ouk-segment",
         onClick: () => selectTab(id),
-      }, tabIcon(id), h("span", null, TEXTS.tabs[id]))
+      }, tabIcon(id), h("span", { style: { overflow: "hidden", textOverflow: "ellipsis" } }, TEXTS.tabs[id]))
 
       const catalogModels = []
       for (const group of state?.catalog?.groups || []) {
@@ -318,7 +317,7 @@ window.__ModuleLoader__.load({
       }
       const modelKey = (provider, model) => `${provider}::${model}`
       const modelSelect = (current, onChange, includeDefault) => h("select", {
-        style: css.input,
+        className: "ouk-select",
         value: current?.provider && current?.model ? modelKey(current.provider, current.model) : "",
         onChange: (event) => {
           const value = event.target.value
@@ -336,7 +335,7 @@ window.__ModuleLoader__.load({
         const efforts = entry?.reasoning?.efforts || []
         if (efforts.length === 0) return null
         return h("select", {
-          style: css.input,
+          className: "ouk-select",
           value: current?.reasoningEffort || "",
           onChange: (event) => onChange({ ...current, reasoningEffort: event.target.value }),
         },
@@ -360,9 +359,15 @@ window.__ModuleLoader__.load({
             effortSelect(state?.defaults?.model, (next) => runAction("saveConfig", {
               values: { chatProvider: next?.provider || "", chatModel: next?.model || "", chatEffort: next?.reasoningEffort || "" },
             })))),
+        h("div", { style: css.card },
+          h("div", { style: css.label }, TEXTS.utility),
+          h("div", { style: css.muted }, TEXTS.utilityHint),
+          h("div", { style: { display: "flex", gap: 8, minWidth: 0 } },
+            modelSelect(state?.defaults?.utility, (next) => runAction("setUtility", { selection: next }), true),
+            effortSelect(state?.defaults?.utility, (next) => runAction("setUtility", { selection: next })))),
         h("div", { style: css.label }, TEXTS.settings),
         h("div", { style: css.muted }, TEXTS.settingsHint),
-        (state?.settings || []).map((field) => h("div", { key: field.key, style: css.row },
+        (state?.settings || []).filter((field) => !field.hidden).map((field) => h("div", { key: field.key, style: css.row },
           h("span", { style: css.label }, field.label),
           h(TextField, {
             type: field.kind === "number" ? "number" : "text",
@@ -376,11 +381,11 @@ window.__ModuleLoader__.load({
 
       const prompts = h("div", { style: css.wrap },
         h("div", { style: css.label }, TEXTS.persona),
-        h("textarea", { style: css.textarea, value: persona, spellCheck: false, onChange: (event) => setPersona(event.target.value) }),
+        h("textarea", { className: "ouk-textarea", value: persona, spellCheck: false, onChange: (event) => setPersona(event.target.value) }),
         h(Button, { variant: "primary", size: "sm", disabled: busy === "persona", onClick: () => save("savePersona", persona, "persona") }, busy === "persona" ? TEXTS.saving : TEXTS.save),
         state?.paths?.persona ? h("div", { style: css.muted }, state.paths.persona) : null,
         h("div", { style: css.label }, TEXTS.style),
-        h("textarea", { style: { ...css.textarea, minHeight: 100 }, value: style, spellCheck: false, onChange: (event) => setStyle(event.target.value) }),
+        h("textarea", { className: "ouk-textarea", style: { minHeight: 100 }, value: style, spellCheck: false, onChange: (event) => setStyle(event.target.value) }),
         h(Button, { variant: "primary", size: "sm", disabled: busy === "style", onClick: () => save("saveStyle", style, "style") }, busy === "style" ? TEXTS.saving : TEXTS.save),
         state?.paths?.style ? h("div", { style: css.muted }, state.paths.style) : null)
 
@@ -434,7 +439,7 @@ window.__ModuleLoader__.load({
                 checked: adapter.enabled !== false,
                 disabled: busy === `adapter:${adapter.id}`,
                 label: adapter.id,
-                onChange: (next) => runAction("setAdapterEnabled", { id: adapter.id, enabled: next }),
+                onChange: (next) => runAction("setAdapterEnabled", { id: adapter.id, enabled: next === true || next?.target?.checked === true }),
               }))),
           adapter.addr ? h("div", { style: { ...css.muted, wordBreak: "break-all" } }, adapter.addr) : null,
           adapter.invite ? h("div", { style: css.muted, wordBreak: "break-all" }, adapter.invite) : null))
@@ -446,15 +451,8 @@ window.__ModuleLoader__.load({
 
       return h("div", { style: css.wrap },
         h("div", null, h("div", { style: { fontSize: 16, fontWeight: 500 } }, TEXTS.title), h("div", { style: css.intro }, TEXTS.intro)),
-        h("div", { ref: tabsRef, style: css.tabs },
-          h("div", {
-            "aria-hidden": true,
-            style: {
-              ...css.tabGlow,
-              ...(glow ? { left: glow.left, top: glow.top, width: glow.width, height: glow.height } : { opacity: 0 }),
-            },
-          }),
-          TAB_IDS.map(tabButton)),
+        h("style", { "data-plugin-css": "dsh-ouk-core/settings.css" }, SETTINGS_CSS),
+        h("div", { className: "ouk-segmented", role: "tablist" }, TAB_IDS.map(tabButton)),
         note ? h("div", { style: css.muted }, note) : null,
         h("div", {
           key: tab,

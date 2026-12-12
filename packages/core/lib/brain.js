@@ -56,7 +56,7 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
     if (bridges.has(key)) return bridges.get(key)
     const agents = ctx ? serviceOf(ctx, 'agents') : null
     if (!agents) return null
-    const selection = core.selectionFor(person)
+    const selection = () => core.selectionFor(person)
     const bridge = new AgentBridge(ctx, {
       logger,
       selection,

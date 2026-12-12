@@ -37,7 +37,7 @@ export function apply(ctx, rawConfig = {}) {
   // spend its context rewriting its own memory.
   const agents = serviceOf(ctx, 'agents')
   const memoryAgent = agents
-    ? new AgentBridge(ctx, { logger: ctx.logger, systemPrompt: MEMORY_RULES, sessionPrefix: 'ouk-memory', grouped: true, permissions: 'read-only' })
+    ? new AgentBridge(ctx, { logger: ctx.logger, systemPrompt: MEMORY_RULES, sessionPrefix: 'ouk-memory', grouped: true, permissions: 'read-only', selection: () => core.utilityFor(core.defaultSelection()) })
     : null
   const memory = new MemoryKeeper({
     ask: memoryAgent ? (prompt) => memoryAgent.ask(prompt) : null,

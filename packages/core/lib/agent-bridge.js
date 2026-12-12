@@ -144,6 +144,12 @@ export class AgentBridge {
   }
 
   #selection() {
+    if (typeof this.selection === 'function') {
+      try {
+        const live = this.selection()
+        if (live && typeof live === 'object') return { ...live }
+      } catch {}
+    }
     if (this.selection && typeof this.selection === 'object') return { ...this.selection }
     try {
       const service = serviceOf(this.ctx, 'agentDefaultModel')

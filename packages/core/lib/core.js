@@ -739,6 +739,37 @@ export class OukCore {
     return { provider, model, ...(effort ? { reasoningEffort: effort } : {}) }
   }
 
+  /**
+   * Model for the plugin's own judgements (memory compression, titles, topic
+   * checks). Empty means "same as the chat model" — see `utilityFor`.
+   */
+  utilitySelection() {
+    const provider = String(this.setting('utilityProvider') || '').trim()
+    const model = String(this.setting('utilityModel') || '').trim()
+    if (!provider || !model) return null
+    const effort = String(this.setting('utilityEffort') || '').trim()
+    return { provider, model, ...(effort ? { reasoningEffort: effort } : {}) }
+  }
+
+  /** The judgement model, falling back to the chat model. */
+  utilityFor(chatSelection) {
+    return this.utilitySelection() || chatSelection || null
+  }
+
+  /** Pin (or clear) the judgement model; `null` falls back to the chat model. */
+  async setUtility(selection) {
+    const provider = String(selection?.provider || '').trim()
+    const model = String(selection?.model || '').trim()
+    if (provider && !model) throw new Error('模型不合法')
+    await this.saveSettings({
+      utilityProvider: provider,
+      utilityModel: model,
+      utilityEffort: String(selection?.reasoningEffort || ''),
+    })
+    this.audit('model.utility', { provider, model })
+    return this.utilitySelection()
+  }
+
   /** A person's own choice wins over the default. */
   selectionFor(person) {
     const own = person?.model
