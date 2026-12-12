@@ -72,6 +72,25 @@ const TAB_ICONS = {
     const TEXTS = {
       title: "Ouk core",
       intro: "Ouk 内核的设置：人、会话、记忆与提示词都在这里；各聊天适配器有自己的卡片。",
+      fold: { display: "flex", flexDirection: "column", gap: 8, minWidth: 0 },
+      foldHead: {
+        display: "flex",
+        alignItems: "center",
+        gap: 6,
+        width: "100%",
+        minWidth: 0,
+        padding: "8px 10px",
+        border: "1px solid var(--dsw-alias-border-l1)",
+        borderRadius: 10,
+        background: "var(--dsw-alias-bg-layer-3)",
+        color: "var(--dsw-alias-label-primary)",
+        font: "inherit",
+        fontSize: 13,
+        cursor: "pointer",
+        textAlign: "left",
+      },
+      chevron: { display: "inline-block", transition: "transform 160ms ease", color: "var(--dsw-alias-label-secondary)" },
+      foldBody: { minWidth: 0 },
       tabs: { core: "核心", people: "人", prompts: "提示词", memory: "记忆", time: "时间", adapters: "适配器" },
       peopleHint: "一个人可以有多个地址；合并后记忆和主人身份在所有适配器上通用。",
       setOwner: "设为主人",
@@ -189,24 +208,44 @@ const TAB_ICONS = {
     /**
  * Adapter cards live in a child slot the core declares on its own settings
  * section. The host injects `renderSlot` for each declared child, so the tab
- * simply asks it to draw the list; when it is missing (older host), fall back
- * to the raw entries.
+ * asks it to draw the list. The cards themselves are folded by default: the
+ * core page is where people look, and a closed fold keeps it short.
  */
     function AdapterTabs({ renderSlot }) {
-      if (typeof renderSlot === "function") {
-        try {
-          const tree = renderSlot("ouk.settings.tab")
-          if (tree) return tree
-        } catch {}
-      }
+      const [open, setOpen] = useState(false)
       let entries = []
+      let tree = null
       try {
         const slots = CLIENT_CTX?.slots
         entries = slots?.entriesOfSlot?.("ouk.settings.tab") || slots?.entries?.("ouk.settings.tab") || []
       } catch { entries = [] }
-      if (!entries.length) return h("div", { style: css.muted }, "还没有适配器")
-      return entries.map((entry, index) =>
-        entry?.Component ? h(entry.Component, { key: entry.options?.id || index, options: entry.options }) : null)
+      if (typeof renderSlot === "function") {
+        try { tree = renderSlot("ouk.settings.tab") } catch { tree = null }
+      }
+      if (!tree && entries.length) {
+        tree = entries.map((entry, index) =>
+          entry?.Component ? h(entry.Component, { key: entry.options?.id || index, options: entry.options }) : null)
+      }
+      if (!tree || (Array.isArray(tree) && tree.length === 0)) {
+        return h("div", { style: css.muted }, "还没有适配器")
+      }
+      const labels = entries
+        .map((entry) => {
+          const label = entry?.options?.label
+          try { return typeof label === "function" ? label() : label } catch { return null }
+        })
+        .filter(Boolean)
+      return h("div", { style: css.fold },
+        h("button", {
+          type: "button",
+          "aria-expanded": open,
+          style: css.foldHead,
+          onClick: () => setOpen(!open),
+        },
+          h("span", { style: { ...css.chevron, transform: open ? "rotate(90deg)" : "none" } }, "›"),
+          h("span", null, labels.join(" · ") || "适配器"),
+          h("span", { style: { ...css.muted, marginLeft: "auto" } }, open ? "收起" : "展开")),
+        h("div", { hidden: !open, style: css.foldBody }, tree))
     }
 
     function Section(sectionProps) {
