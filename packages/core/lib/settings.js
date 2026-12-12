@@ -17,6 +17,10 @@ export const CORE_SETTINGS = [
   // Off by default: memory is what the model chose to write with ouk_note, not
   // what a threshold decided to compress.
   { key: 'memoryAuto', label: '自动压缩旧对话进长期记忆', kind: 'bool', fallback: false },
+  // Friends never get the owner's full access unless this is raised explicitly;
+  // Android has no sandbox, so workspace-write there is danger-full-access or
+  // nothing.
+  { key: 'friendPermissions', label: '好友会话权限（read-only / workspace-write / danger-full-access）', kind: 'text', fallback: 'read-only' },
   { key: 'agentMaxTokens', label: '子智能体输出上限（token）', kind: 'number', fallback: 8000, min: 0, max: 200_000 },
   { key: 'agentTimeoutSeconds', label: '子智能体超时（秒）', kind: 'number', fallback: 600, min: 30, max: 7200 },
   { key: 'sessionTurns', label: '同一会话最多多少轮后换新', kind: 'number', fallback: 20, min: 2, max: 200 },

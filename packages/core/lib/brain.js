@@ -192,7 +192,7 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       selection,
       cwd: path.join(core.personDir(person?.id || conversation.personId), 'workspace'),
       sessionPrefix: 'ouk',
-      permissions: person?.isOwner ? 'danger-full-access' : 'read-only',
+      permissions: person?.isOwner ? 'danger-full-access' : friendPermissions(core),
       maxTokens: maxTokens(),
       sessionTurns: Number(core.setting('sessionTurns')) || 20,
       timeoutMs: timeoutMs(),
@@ -256,4 +256,14 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
     text = await finish(text, askMore)
     return parseReplyText(text).messages
   }
+}
+
+/**
+ * What a friend's session may do. `read-only` by default; on hosts without a
+ * working sandbox (Android, for one) `workspace-write` cannot be enforced, so
+ * the honest alternatives are `read-only` or `danger-full-access`.
+ */
+function friendPermissions(core) {
+  const value = String(core.setting('friendPermissions') || 'read-only')
+  return ['read-only', 'workspace-write', 'danger-full-access'].includes(value) ? value : 'read-only'
 }
