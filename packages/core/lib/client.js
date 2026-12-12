@@ -154,13 +154,14 @@ const TAB_ICONS = {
         padding: "0 12px",
       },
       memList: {
-        height: 380, maxHeight: "55vh", overflowY: "auto", overflowX: "hidden",
-        display: "flex", flexDirection: "column", gap: 10, minWidth: 0,
-        overscrollBehavior: "contain", WebkitOverflowScrolling: "touch",
-        scrollbarWidth: "thin",
+        display: "flex", flexDirection: "column", gap: 10,
+        minWidth: 0, maxWidth: "100%", boxSizing: "border-box", overflowX: "hidden",
       },
       memBody: { padding: "0 0 12px" },
-      memGrid: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, minWidth: 0, overflow: "hidden" },
+      memGrid: {
+        display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+        gap: 10, minWidth: 0, maxWidth: "100%", overflow: "hidden",
+      },
       memCard: {
         position: "relative", display: "flex", flexDirection: "column", gap: 8,
         height: 156, boxSizing: "border-box", padding: "10px 12px",
@@ -206,7 +207,7 @@ const TAB_ICONS = {
       },
       entryText: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
       error: { color: "var(--dsw-alias-state-error-primary, #c0392b)", fontSize: 12 },
-      wrap: { display: "flex", flexDirection: "column", gap: 14, height: "100%", minHeight: 0, minWidth: 0, width: "100%", boxSizing: "border-box", overflowY: "auto", paddingRight: 6 },
+      wrap: { display: "flex", flexDirection: "column", gap: 14, height: "100%", minHeight: 0, minWidth: 0, width: "100%", maxWidth: "100%", boxSizing: "border-box", overflowY: "auto", overflowX: "hidden", paddingRight: 6 },
       intro: { color: "var(--dsw-alias-label-tertiary)", fontSize: 13, lineHeight: 1.6 },
       tabs: {
         position: "relative",
@@ -645,9 +646,10 @@ const TAB_ICONS = {
       const [total, setTotal] = useState(0)
       const [loading, setLoading] = useState(false)
       const [failed, setFailed] = useState("")
-      const [scrollTop, setScrollTop] = useState(0)
-      const [height, setHeight] = useState(360)
+      const [range, setRange] = useState({ start: 0, end: 12 })
+      const listRef = useRef(null)
       const loadingRef = useRef(false)
+      const stateRef = useRef({ rows: 0, total: 0 })
 
       const fetchPage = useCallback(async (offset) => {
         if (loadingRef.current) return
@@ -659,7 +661,6 @@ const TAB_ICONS = {
           setItems((previous) => (offset === 0 ? data.items : [...previous, ...data.items]))
           setTotal(Number(data.total) || 0)
         } catch (error) {
-          // Without this the section simply looked empty; say what broke.
           setFailed(String(error?.message || error))
         } finally {
           loadingRef.current = false
@@ -667,26 +668,54 @@ const TAB_ICONS = {
         }
       }, [load])
 
+      // The list is in normal flow: the settings page itself scrolls. That is
+      // one scrollbar the whole app already understands, instead of a nested
+      // one that mobile WebViews refuse to hand gestures to.
+      const measure = useCallback(() => {
+        const node = listRef.current
+        if (!node) return
+        const rect = node.getBoundingClientRect()
+        const viewH = window.innerHeight || 800
+        const visibleTop = Math.max(0, -rect.top)
+        const visibleBottom = visibleTop + viewH
+        const rows = stateRef.current.rows
+        const start = Math.max(0, Math.floor(visibleTop / rowHeight) - 3)
+        const end = Math.min(rows, Math.ceil(visibleBottom / rowHeight) + 3)
+        setRange((previous) => (previous.start === start && previous.end === end ? previous : { start, end }))
+        if (visibleBottom > rows * rowHeight - 400 && stateRef.current.total > stateRef.current.loaded) fetchPage(stateRef.current.loaded)
+      }, [rowHeight, fetchPage])
+
       useEffect(() => {
         setItems([])
         setTotal(0)
-        setScrollTop(0)
+        setRange({ start: 0, end: 12 })
         fetchPage(0)
       }, [resetKey, fetchPage])
 
-      const onScroll = (event) => {
-        const node = event.currentTarget
-        setScrollTop(node.scrollTop)
-        setHeight(node.clientHeight || 360)
-        if (node.scrollTop + node.clientHeight > Math.ceil(items.length / columns) * rowHeight - 240 && items.length < total) fetchPage(items.length)
-      }
+      useEffect(() => {
+        stateRef.current = { rows: Math.ceil(items.length / columns), total, loaded: items.length }
+        measure()
+      }, [items, total, columns, measure])
+
+      useEffect(() => {
+        let frame = 0
+        const onScroll = () => {
+          cancelAnimationFrame(frame)
+          frame = requestAnimationFrame(measure)
+        }
+        window.addEventListener("scroll", onScroll, true)
+        window.addEventListener("resize", onScroll)
+        return () => {
+          cancelAnimationFrame(frame)
+          window.removeEventListener("scroll", onScroll, true)
+          window.removeEventListener("resize", onScroll)
+        }
+      }, [measure])
 
       const rows = Math.ceil(items.length / columns)
-      const start = Math.max(0, Math.floor(scrollTop / rowHeight) - 3)
-      const end = Math.min(rows, Math.ceil((scrollTop + height) / rowHeight) + 4)
       const blocks = []
       for (let row = 0; row < rows; row += 1) {
-        if (row < start || row >= end) {
+        if (row < range.start || row >= range.end) {
           blocks.push(h("div", { key: `gap-${row}`, style: { height: rowHeight } }))
           continue
         }
@@ -695,11 +724,11 @@ const TAB_ICONS = {
           cards.map((item, index) => renderCard(item, row * columns + index))))
       }
 
-      return h("div", { style: css.memList, onScroll },
+      return h("div", { ref: listRef, style: css.memList },
         failed ? h("div", { style: css.error }, failed) : null,
         !items.length && !failed ? h("div", { style: css.muted }, loading ? TEXTS.loading : TEXTS.emptyMemory) : null,
         blocks,
-        items.length < total ? h("div", { style: css.muted }, loading ? TEXTS.loading : "") : null)
+        items.length && items.length < total ? h("div", { style: css.muted }, loading ? TEXTS.loading : "") : null)
     }
 
     function Section(sectionProps) {
