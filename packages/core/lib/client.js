@@ -91,7 +91,6 @@ window.__ModuleLoader__.load({
         boxSizing: "border-box",
         minWidth: 0,
         display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(88px, 1fr))",
         gap: 4,
         padding: 4,
         borderRadius: 12,
@@ -179,7 +178,16 @@ window.__ModuleLoader__.load({
       const [tab, setTab] = useState("core")
       const [direction, setDirection] = useState(1)
       const [glow, setGlow] = useState(null)
+      const [cols, setCols] = useState(typeof window !== "undefined" && window.innerWidth < 380 ? 2 : 3)
       const tabsRef = React.useRef(null)
+
+      // Column count depends on the viewport, never on the content: a long
+      // path in one tab must not reflow the tab strip.
+      React.useEffect(() => {
+        const onResize = () => setCols(window.innerWidth < 380 ? 2 : 3)
+        window.addEventListener("resize", onResize)
+        return () => window.removeEventListener("resize", onResize)
+      }, [])
 
       React.useLayoutEffect(() => {
         const measure = () => {
@@ -375,7 +383,7 @@ window.__ModuleLoader__.load({
 
       return h("div", { style: css.wrap },
         h("div", null, h("div", { style: { fontSize: 16, fontWeight: 500 } }, TEXTS.title), h("div", { style: css.intro }, TEXTS.intro)),
-        h("div", { ref: tabsRef, style: css.tabs },
+        h("div", { ref: tabsRef, style: { ...css.tabs, gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } },
           h("div", {
             "aria-hidden": true,
             style: {
