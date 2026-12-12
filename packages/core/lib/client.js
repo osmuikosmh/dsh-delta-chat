@@ -560,10 +560,11 @@ const TAB_ICONS = {
           background: "var(--dsw-alias-bg-layer-1, #2a2b2e)",
           boxShadow: "0 8px 24px rgba(0,0,0,.35)", color: "inherit",
         })
-        // DIAGNOSTIC: pinned to the top-left while we confirm the menu opens
-        // at all; the mouse position comes back once that is verified.
-        box.style.left = "8px"
-        box.style.top = "8px"
+        const place = () => {
+          box.style.left = `${Math.max(8, Math.min(menu.x, window.innerWidth - 152))}px`
+          box.style.top = `${Math.max(8, Math.min(menu.y, window.innerHeight - 96))}px`
+        }
+        place()
         const entry = (label, danger, run) => {
           const button = document.createElement("button")
           button.type = "button"
@@ -575,10 +576,6 @@ const TAB_ICONS = {
           })
           return button
         }
-        const debug = document.createElement("div")
-        debug.style.cssText = "padding:2px 8px 4px;font-size:10px;opacity:.55"
-        debug.textContent = `x${Math.round(menu.x)} y${Math.round(menu.y)} · vw${window.innerWidth} vh${window.innerHeight}`
-        box.appendChild(debug)
         box.appendChild(entry(TEXTS.edit, false, () => { beginHistory(menu.entry); setMenu(null) }))
         box.appendChild(entry(menu.confirm ? TEXTS.confirmDelete : TEXTS.delete, true, () => {
           if (!menu.confirm) return setMenu({ ...menu, confirm: true })
@@ -591,7 +588,6 @@ const TAB_ICONS = {
           if (supportsPopover) box.showPopover()
           else if (box.tagName === "DIALOG") box.showModal()
         } catch {}
-        place()
         const close = () => setMenu(null)
         const onScroll = () => setMenu(null)
         const timer = setTimeout(() => {
