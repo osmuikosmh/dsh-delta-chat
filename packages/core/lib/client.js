@@ -210,20 +210,34 @@ const TAB_ICONS = {
       const [error, setError] = useState("")
       const [tab, setTab] = useState("core")
       const [direction, setDirection] = useState(1)
+      const [leaving, setLeaving] = useState(null)
       const selectTab = (id) => {
         const next = TAB_IDS.indexOf(id)
         const now = TAB_IDS.indexOf(tab)
         if (next === now) return
         setDirection(next > now ? 1 : -1)
+        // Keep the outgoing page painted for one short beat so it can blur
+        // away under the incoming one instead of blinking out.
+        setLeaving({ tab, seq: Date.now() })
         setTab(id)
       }
+
+      useEffect(() => {
+        if (!leaving) return undefined
+        const timer = setTimeout(() => setLeaving(null), 200)
+        return () => clearTimeout(timer)
+      }, [leaving])
 
       React.useEffect(() => {
         if (document.getElementById("ouk-tab-anim")) return
         const style = document.createElement("style")
         style.id = "ouk-tab-anim"
-        style.textContent = "@keyframes ouk-tab-in{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}"
-          + "@keyframes ouk-tab-in-back{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}"
+        // Same feel as the host's own page transitions: the decelerating slide
+        // plus a short focus-pull, so a tab change reads as one motion.
+        style.textContent = "@keyframes ouk-tab-in{0%{opacity:0;filter:blur(6px);transform:translateX(12px)}60%{opacity:1;filter:blur(2px)}100%{opacity:1;filter:blur(0);transform:none}}"
+          + "@keyframes ouk-tab-in-back{0%{opacity:0;filter:blur(6px);transform:translateX(-12px)}60%{opacity:1;filter:blur(2px)}100%{opacity:1;filter:blur(0);transform:none}}"
+          + "@keyframes ouk-tab-out{0%{opacity:1;filter:blur(0);transform:none}100%{opacity:0;filter:blur(6px);transform:translateX(-6px)}}"
+          + "@keyframes ouk-tab-out-back{0%{opacity:1;filter:blur(0);transform:none}100%{opacity:0;filter:blur(6px);transform:translateX(6px)}}"
         document.head.appendChild(style)
       }, [])
       const [persona, setPersona] = useState("")
@@ -449,15 +463,30 @@ const TAB_ICONS = {
         adapterList,
         h(AdapterTabs, null))
 
+      const contentFor = (id) => (id === "core" ? core : id === "people" ? peopleTab : id === "prompts" ? prompts : id === "memory" ? memory : id === "time" ? time : adaptersTab)
+
       return h("div", { style: css.wrap },
         h("div", null, h("div", { style: { fontSize: 16, fontWeight: 500 } }, TEXTS.title), h("div", { style: css.intro }, TEXTS.intro)),
         h("style", { "data-plugin-css": "dsh-ouk-core/settings.css" }, SETTINGS_CSS),
         h("div", { className: "ouk-segmented", role: "tablist" }, TAB_IDS.map(tabButton)),
         note ? h("div", { style: css.muted }, note) : null,
-        h("div", {
-          key: tab,
-          style: { animation: `ouk-tab-in${direction < 0 ? "-back" : ""} 220ms cubic-bezier(.22,.68,.25,1)` },
-        }, tab === "core" ? core : tab === "people" ? peopleTab : tab === "prompts" ? prompts : tab === "memory" ? memory : tab === "time" ? time : adaptersTab))
+        h("div", { style: { position: "relative", minWidth: 0 } },
+          leaving
+            ? h("div", {
+              key: `leave-${leaving.seq}`,
+              "aria-hidden": true,
+              style: {
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+                animation: `ouk-tab-out${direction < 0 ? "-back" : ""} 200ms cubic-bezier(.22,.68,.25,1) forwards`,
+              },
+            }, contentFor(leaving.tab))
+            : null,
+          h("div", {
+            key: tab,
+            style: { animation: `ouk-tab-in${direction < 0 ? "-back" : ""} 260ms cubic-bezier(.22,.68,.25,1)` },
+          }, contentFor(tab))))
     }
 
     function apply(ctx) {
