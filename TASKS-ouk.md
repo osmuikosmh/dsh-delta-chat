@@ -48,3 +48,15 @@
 - [x] `docs/ADAPTER-CONTRACT.md`
 - [x] README「移植对照」补适配器契约一节
 - [ ] e2e：两个适配器同时在线（loopback + delta 模拟），主人/好友权限、拆条、引用各跑一遍
+
+## 2.0 收尾（2026-12-12）
+
+- [x] 设置页六个 Tab 恢复并改名为「用户」；表头/边框/滚动条对齐 DSH
+- [x] 下拉改用宿主 `Menu`（模型、推理档位）
+- [x] 深色模式切 Tab 闪暗：离场快照取真实页面背景
+- [x] 切 Tab 抖动：滚动容器 `scrollbar-gutter: stable`
+- [x] 记忆按人显示（`ouk_note` 笔记 + 长期记忆），自动压缩默认关（`memoryAuto`）
+- [x] 好友会话权限可配（`friendPermissions`，默认 `read-only`）
+- [x] Delta 指纹：从 `get_contact_encryption_info` 解析，跨地址合并同一个人
+- [x] 适配器工具/命令下沉；`/relay /delete /move`、`ouk_chatlist/members/react`
+- [x] 文档：`docs/ARCHITECTURE.md`、`docs/ADAPTER-CONTRACT.md`、`docs/DEVELOPMENT.md`

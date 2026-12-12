@@ -2,6 +2,17 @@
 
 ## 2.0：内核 / 适配器（api 分支）
 
+### 文档
+
+| 文档 | 内容 |
+| --- | --- |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 2.0 架构：流水线、身份/权限、记忆、数据布局、设置页 |
+| [docs/ADAPTER-CONTRACT.md](docs/ADAPTER-CONTRACT.md) | 适配器契约：接口、工具、命令、配对、6 条硬规则 |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 开发文档：怎么跑、怎么测、加适配器/工具/设置、调试与踩坑 |
+| [TASKS-ouk.md](TASKS-ouk.md) | 2.0 任务清单 |
+
+
+
 2.0 把原来的单体插件拆成两层：
 
 | 包 | 角色 | 装法 |
