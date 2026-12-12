@@ -1105,7 +1105,7 @@ const TAB_ICONS = {
         people.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : people.map((person) => h("div", { key: person.id, style: css.card },
           h("div", { style: { ...css.row, borderBottom: "none" } },
             h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, person.name || person.id),
-            h("span", { style: css.muted }, `${person.memoryCount || 0} ${TEXTS.notes}`),
+            h("span", { style: css.muted }, `${person.memoryCount || 0} 条条目 · 长期 ${person.longMemoryChars || 0} 字`),
             h(Button, { variant: "outline", size: "sm", onClick: () => openEditor(person) }, TEXTS.edit)))))
 
       const time = h("div", { style: css.wrap }, h("div", { style: css.muted }, TEXTS.timeHint))
