@@ -18,16 +18,11 @@ window.__ModuleLoader__.load({
   const TAB_IDS = ["core", "people", "prompts", "memory", "time", "adapters"]
 
   /**
- * Settings controls follow the host's own look: the flat segmented control for
- * the tab strip and the subtle bordered field for selects/textareas. Classes
- * are prefixed so they can never collide with another plugin's stylesheet.
+ * The tab strip keeps its own pill look; the fields below follow the host's
+ * look (subtle border, layer-3 background). Classes are prefixed so they can
+ * never collide with another plugin's stylesheet.
  */
 const SETTINGS_CSS = `
-.ouk-segmented{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;width:100%;min-width:0;padding:2px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-interactive-bg-hover)}
-.ouk-segment{box-sizing:border-box;border:0;min-width:0;height:30px;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ouk-segment[aria-selected=true]{background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-soft);color:var(--dsw-alias-label-primary)}
-.ouk-segment:hover:not([aria-selected=true]){color:var(--dsw-alias-label-primary)}
-.ouk-segment:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
 .ouk-select,.ouk-textarea{box-sizing:border-box;width:100%;min-width:0;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;background:var(--dsw-alias-bg-layer-3);border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md);outline:none}
 .ouk-select{height:32px;padding:0 8px}
 .ouk-textarea{min-height:180px;padding:10px 12px;resize:vertical;line-height:1.6;font-family:var(--ds-font-family-code)}
@@ -211,6 +206,26 @@ const TAB_ICONS = {
       const [tab, setTab] = useState("core")
       const [direction, setDirection] = useState(1)
       const [leaving, setLeaving] = useState(null)
+      const [glow, setGlow] = useState(null)
+      const tabsRef = React.useRef(null)
+      React.useLayoutEffect(() => {
+        const measure = () => {
+          const container = tabsRef.current
+          if (!container) return
+          const node = container.querySelector(`[data-ouk-tab="${tab}"]`)
+          if (!node) return
+          setGlow({ left: node.offsetLeft, top: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight })
+        }
+        measure()
+        if (typeof ResizeObserver === "function" && tabsRef.current) {
+          const observer = new ResizeObserver(measure)
+          observer.observe(tabsRef.current)
+          return () => observer.disconnect()
+        }
+        window.addEventListener("resize", measure)
+        return () => window.removeEventListener("resize", measure)
+      }, [tab])
+
       const selectTab = (id) => {
         const next = TAB_IDS.indexOf(id)
         const now = TAB_IDS.indexOf(tab)
@@ -224,7 +239,7 @@ const TAB_ICONS = {
 
       useEffect(() => {
         if (!leaving) return undefined
-        const timer = setTimeout(() => setLeaving(null), 200)
+        const timer = setTimeout(() => setLeaving(null), 260)
         return () => clearTimeout(timer)
       }, [leaving])
 
@@ -236,8 +251,8 @@ const TAB_ICONS = {
         // plus a short focus-pull, so a tab change reads as one motion.
         style.textContent = "@keyframes ouk-tab-in{0%{opacity:0;filter:blur(6px);transform:translateX(12px)}60%{opacity:1;filter:blur(2px)}100%{opacity:1;filter:blur(0);transform:none}}"
           + "@keyframes ouk-tab-in-back{0%{opacity:0;filter:blur(6px);transform:translateX(-12px)}60%{opacity:1;filter:blur(2px)}100%{opacity:1;filter:blur(0);transform:none}}"
-          + "@keyframes ouk-tab-out{0%{opacity:1;filter:blur(0);transform:none}100%{opacity:0;filter:blur(6px);transform:translateX(-6px)}}"
-          + "@keyframes ouk-tab-out-back{0%{opacity:1;filter:blur(0);transform:none}100%{opacity:0;filter:blur(6px);transform:translateX(6px)}}"
+          + "@keyframes ouk-tab-out{0%{opacity:1;filter:blur(0);transform:none}45%{opacity:1;filter:blur(0)}100%{opacity:0;filter:blur(4px);transform:translateX(-8px)}}"
+          + "@keyframes ouk-tab-out-back{0%{opacity:1;filter:blur(0);transform:none}45%{opacity:1;filter:blur(0)}100%{opacity:0;filter:blur(4px);transform:translateX(8px)}}"
         document.head.appendChild(style)
       }, [])
       const [persona, setPersona] = useState("")
@@ -318,12 +333,10 @@ const TAB_ICONS = {
       const tabButton = (id) => h("button", {
         key: id,
         type: "button",
-        role: "tab",
-        "aria-selected": tab === id,
         "data-ouk-tab": id,
-        className: "ouk-segment",
+        style: { ...css.tab, ...(tab === id ? css.tabOn : {}) },
         onClick: () => selectTab(id),
-      }, tabIcon(id), h("span", { style: { overflow: "hidden", textOverflow: "ellipsis" } }, TEXTS.tabs[id]))
+      }, tabIcon(id), h("span", null, TEXTS.tabs[id]))
 
       const catalogModels = []
       for (const group of state?.catalog?.groups || []) {
@@ -468,7 +481,15 @@ const TAB_ICONS = {
       return h("div", { style: css.wrap },
         h("div", null, h("div", { style: { fontSize: 16, fontWeight: 500 } }, TEXTS.title), h("div", { style: css.intro }, TEXTS.intro)),
         h("style", { "data-plugin-css": "dsh-ouk-core/settings.css" }, SETTINGS_CSS),
-        h("div", { className: "ouk-segmented", role: "tablist" }, TAB_IDS.map(tabButton)),
+        h("div", { ref: tabsRef, style: css.tabs },
+          h("div", {
+            "aria-hidden": true,
+            style: {
+              ...css.tabGlow,
+              ...(glow ? { left: glow.left, top: glow.top, width: glow.width, height: glow.height } : { opacity: 0 }),
+            },
+          }),
+          TAB_IDS.map(tabButton)),
         note ? h("div", { style: css.muted }, note) : null,
         h("div", { style: { position: "relative", minWidth: 0 } },
           leaving
@@ -479,7 +500,9 @@ const TAB_ICONS = {
                 position: "absolute",
                 inset: 0,
                 pointerEvents: "none",
-                animation: `ouk-tab-out${direction < 0 ? "-back" : ""} 200ms cubic-bezier(.22,.68,.25,1) forwards`,
+                zIndex: 1,
+                background: "var(--dsw-alias-bg-layer-1)",
+                animation: `ouk-tab-out${direction < 0 ? "-back" : ""} 240ms cubic-bezier(.22,.68,.25,1) forwards`,
               },
             }, contentFor(leaving.tab))
             : null,
