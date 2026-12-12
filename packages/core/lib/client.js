@@ -451,18 +451,19 @@ const TAB_ICONS = {
         },
           h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, label),
           h("span", { style: css.dropdownChevron, "aria-hidden": true }, "▾"))
-        return h(React.Fragment, null,
+        // Menu renders the anchor itself; rendering it twice would put two
+        // identical triggers on screen and make a click on the copy Menu does
+        // not own look like "outside" (the menu closes under the cursor).
+        return h(UI.Menu, {
+          open,
+          onClose: () => setOpen(false),
+          items: options,
+          selectedId: current || "",
+          onSelect: (id) => { setOpen(false); onPick(id) },
+          align,
+          portal: true,
           anchor,
-          h(UI.Menu, {
-            open,
-            onClose: () => setOpen(false),
-            items: options,
-            selectedId: current || "",
-            onSelect: (id) => { setOpen(false); onPick(id) },
-            align,
-            portal: true,
-            anchor,
-          }))
+        })
       }
 
       const modelSelect = (current, onChange, includeDefault) => {
