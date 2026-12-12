@@ -250,10 +250,10 @@ const TAB_ICONS = {
         style.id = "ouk-tab-anim"
         // Same feel as the host's own page transitions: the decelerating slide
         // plus a short focus-pull, so a tab change reads as one motion.
-        style.textContent = "@keyframes ouk-tab-in{0%{opacity:0;filter:blur(6px);transform:translateX(12px)}60%{opacity:1;filter:blur(2px)}100%{opacity:1;filter:blur(0);transform:none}}"
-          + "@keyframes ouk-tab-in-back{0%{opacity:0;filter:blur(6px);transform:translateX(-12px)}60%{opacity:1;filter:blur(2px)}100%{opacity:1;filter:blur(0);transform:none}}"
-          + "@keyframes ouk-tab-out{0%{opacity:1;filter:blur(0);transform:none}45%{opacity:1;filter:blur(0)}100%{opacity:0;filter:blur(4px);transform:translateX(-8px)}}"
-          + "@keyframes ouk-tab-out-back{0%{opacity:1;filter:blur(0);transform:none}45%{opacity:1;filter:blur(0)}100%{opacity:0;filter:blur(4px);transform:translateX(8px)}}"
+        style.textContent = "@keyframes ouk-tab-in{0%{opacity:0;filter:blur(5px);transform:translateX(10px)}55%{opacity:.85;filter:blur(2px)}100%{opacity:1;filter:blur(0);transform:none}}"
+          + "@keyframes ouk-tab-in-back{0%{opacity:0;filter:blur(5px);transform:translateX(-10px)}55%{opacity:.85;filter:blur(2px)}100%{opacity:1;filter:blur(0);transform:none}}"
+          + "@keyframes ouk-tab-out{0%{opacity:1;filter:blur(0);transform:none}100%{opacity:0;filter:blur(5px);transform:translateX(-8px)}}"
+          + "@keyframes ouk-tab-out-back{0%{opacity:1;filter:blur(0);transform:none}100%{opacity:0;filter:blur(5px);transform:translateX(8px)}}"
         document.head.appendChild(style)
       }, [])
       const [persona, setPersona] = useState("")
@@ -503,13 +503,13 @@ const TAB_ICONS = {
                 pointerEvents: "none",
                 zIndex: 1,
                 background: "var(--dsw-alias-bg-layer-1)",
-                animation: `ouk-tab-out${direction < 0 ? "-back" : ""} 240ms cubic-bezier(.22,.68,.25,1) forwards`,
+                animation: `ouk-tab-out${direction < 0 ? "-back" : ""} 240ms cubic-bezier(.45,0,.55,1) forwards`,
               },
             }, contentFor(leaving.tab))
             : null,
           h("div", {
             key: tab,
-            style: { animation: `ouk-tab-in${direction < 0 ? "-back" : ""} 260ms cubic-bezier(.22,.68,.25,1)` },
+            style: { animation: `ouk-tab-in${direction < 0 ? "-back" : ""} 240ms cubic-bezier(.22,.68,.25,1) both` },
           }, contentFor(tab))))
     }
 
