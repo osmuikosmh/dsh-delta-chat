@@ -287,7 +287,7 @@ const TAB_ICONS = {
 
       useEffect(() => {
         if (!leaving) return undefined
-        const timer = setTimeout(() => setLeaving(null), 260)
+        const timer = setTimeout(() => setLeaving(null), 600)
         return () => clearTimeout(timer)
       }, [leaving])
 
@@ -544,19 +544,22 @@ const TAB_ICONS = {
             ? h("div", {
               key: `leave-${leaving.seq}`,
               "aria-hidden": true,
+              // Unmount exactly when the animation ends; the timer below only
+              // catches hosts where animation events never fire.
+              onAnimationEnd: () => setLeaving(null),
               style: {
                 position: "absolute",
                 inset: 0,
                 pointerEvents: "none",
                 zIndex: 1,
                 background: "var(--dsw-alias-bg-layer-1)",
-                animation: `ouk-tab-out${direction < 0 ? "-back" : ""} 240ms cubic-bezier(.45,0,.55,1) forwards`,
+                animation: `ouk-tab-out${direction < 0 ? "-back" : ""} 170ms cubic-bezier(.45,0,.55,1) forwards`,
               },
             }, contentFor(leaving.tab))
             : null,
           h("div", {
             key: tab,
-            style: { animation: `ouk-tab-in${direction < 0 ? "-back" : ""} 240ms cubic-bezier(.22,.68,.25,1) both` },
+            style: { animation: `ouk-tab-in${direction < 0 ? "-back" : ""} 180ms cubic-bezier(.22,.68,.25,1) both` },
           }, contentFor(tab))))
     }
 
