@@ -184,6 +184,8 @@ const TAB_ICONS = {
       card: { border: "1px solid var(--dsw-alias-border-l1)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 8, minWidth: 0 },
       label: { fontSize: 12, color: "var(--dsw-alias-label-tertiary)" },
       value: { fontSize: 14, color: "var(--dsw-alias-label-primary)", wordBreak: "break-all" },
+      dropdown: { display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%", padding: "4px 10px", borderRadius: 8, border: "1px solid var(--dsw-alias-border-l1)", background: "transparent", color: "inherit", font: "inherit", fontSize: 13, cursor: "pointer" },
+      dropdownChevron: { flex: "none", fontSize: 10, opacity: 0.6 },
       input: { width: 120, textAlign: "right", borderRadius: 8, border: "1px solid var(--dsw-alias-border-l1)", background: "transparent", color: "inherit", padding: "4px 8px", fontSize: 13 },
       textarea: { width: "100%", minHeight: 200, borderRadius: 10, border: "1px solid var(--dsw-alias-border-l1)", background: "transparent", color: "inherit", padding: 10, fontSize: 13, lineHeight: 1.6, fontFamily: "inherit" },
       btn: { alignSelf: "flex-start", border: "1px solid var(--dsw-alias-border-l2)", background: "transparent", color: "inherit", padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13 },
@@ -422,31 +424,81 @@ const TAB_ICONS = {
         for (const model of group.models || []) catalogModels.push({ ...model, provider: group.id, providerName: group.name })
       }
       const modelKey = (provider, model) => `${provider}::${model}`
-      const modelSelect = (current, onChange, includeDefault) => h("select", {
-        className: "ouk-select",
-        value: current?.provider && current?.model ? modelKey(current.provider, current.model) : "",
-        onChange: (event) => {
-          const value = event.target.value
-          if (!value) return onChange(null)
-          const [provider, model] = value.split("::")
-          const entry = catalogModels.find((item) => modelKey(item.provider, item.id) === value)
-          const effort = entry?.reasoning?.defaultEffort
-          onChange({ provider, model, ...(effort ? { reasoningEffort: effort } : {}) })
+      // The host's own Menu is the dropdown everywhere in DSH (same look,
+      // keyboard handling and portal); fall back to a native select only when
+      // the primitives module is missing (node tests).
+      const Dropdown = ({ current, options, placeholder, onPick, align = "start", testId }) => {
+        const [open, setOpen] = React.useState(false)
+        const selected = options.find((option) => option.id === current)
+        const label = selected ? selected.label : placeholder
+        if (!UI?.Menu) {
+          return h("select", {
+            className: "ouk-select", "data-ouk-dropdown": testId || "",
+            value: current || "",
+            onChange: (event) => onPick(event.target.value),
+          },
+            h("option", { value: "" }, placeholder),
+            options.map((option) => h("option", { key: option.id, value: option.id }, option.label)))
+        }
+        const anchor = h("button", {
+          type: "button",
+          className: "ouk-dropdown",
+          "data-ouk-dropdown": testId || "",
+          "aria-haspopup": "menu",
+          "aria-expanded": open,
+          style: css.dropdown,
+          onClick: () => setOpen((value) => !value),
         },
-      },
-        includeDefault ? h("option", { value: "" }, TEXTS.modelDefault) : null,
-        catalogModels.map((item) => h("option", { key: modelKey(item.provider, item.id), value: modelKey(item.provider, item.id) }, `${item.providerName} · ${item.name}`)))
+          h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, label),
+          h("span", { style: css.dropdownChevron, "aria-hidden": true }, "▾"))
+        return h(React.Fragment, null,
+          anchor,
+          h(UI.Menu, {
+            open,
+            onClose: () => setOpen(false),
+            items: options,
+            selectedId: current || "",
+            onSelect: (id) => { setOpen(false); onPick(id) },
+            align,
+            portal: true,
+            anchor,
+          }))
+      }
+
+      const modelSelect = (current, onChange, includeDefault) => {
+        const options = catalogModels.map((item) => ({
+          id: modelKey(item.provider, item.id),
+          label: `${item.providerName} · ${item.name}`,
+        }))
+        if (includeDefault) options.unshift({ id: "", label: TEXTS.modelDefault })
+        return h(Dropdown, {
+          testId: "model",
+          current: current?.provider && current?.model ? modelKey(current.provider, current.model) : "",
+          options,
+          placeholder: TEXTS.modelDefault,
+          align: "start",
+          onPick: (value) => {
+            if (!value) return onChange(null)
+            const [provider, model] = value.split("::")
+            const entry = catalogModels.find((item) => modelKey(item.provider, item.id) === value)
+            const effort = entry?.reasoning?.defaultEffort
+            onChange({ provider, model, ...(effort ? { reasoningEffort: effort } : {}) })
+          },
+        })
+      }
+
       const effortSelect = (current, onChange) => {
         const entry = catalogModels.find((item) => item.provider === current?.provider && item.id === current?.model)
         const efforts = entry?.reasoning?.efforts || []
         if (efforts.length === 0) return null
-        return h("select", {
-          className: "ouk-select",
-          value: current?.reasoningEffort || "",
-          onChange: (event) => onChange({ ...current, reasoningEffort: event.target.value }),
-        },
-          h("option", { value: "" }, TEXTS.effortDefault),
-          efforts.map((effort) => h("option", { key: effort.id, value: effort.id }, effort.name)))
+        return h(Dropdown, {
+          testId: "effort",
+          current: current?.reasoningEffort || "",
+          options: [{ id: "", label: TEXTS.effortDefault }, ...efforts.map((effort) => ({ id: effort.id, label: effort.name }))],
+          placeholder: TEXTS.effortDefault,
+          align: "end",
+          onPick: (value) => onChange({ ...current, reasoningEffort: value }),
+        })
       }
 
       const core = h("div", { style: css.wrap },
