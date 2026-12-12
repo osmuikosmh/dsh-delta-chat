@@ -119,10 +119,10 @@ export function splitLongMessage(text, max = 90) {
 }
 
 /** Blank lines separate bubbles; at most `limit` bubbles, the tail joins the last. */
-export function normalizeMessages(raw, limit = 4) {
+export function normalizeMessages(raw, limit = 4, { splitParagraphs = true } = {}) {
   let list = []
   if (Array.isArray(raw)) list = raw
-  else if (typeof raw === 'string' && raw.trim()) list = raw.split(/\n{2,}/)
+  else if (typeof raw === 'string' && raw.trim()) list = splitParagraphs ? raw.split(/\n{2,}/) : [raw]
   const cleaned = []
   for (let item of list) {
     if (item && typeof item === 'object') item = item.text ?? item.content ?? ''
@@ -148,10 +148,10 @@ export function normalizeMessages(raw, limit = 4) {
 }
 
 /** The brain's whole text answer -> the bubbles the transport should send. */
-export function parseReplyText(raw) {
+export function parseReplyText(raw, { splitParagraphs = true } = {}) {
   const reply = splitReply(raw)
   // A skip marker wins over any text: the bot chose not to answer this one.
-  const messages = reply.skip ? [] : normalizeMessages(reply.text)
+  const messages = reply.skip ? [] : normalizeMessages(reply.text, 4, { splitParagraphs })
   return { messages, files: reply.files, mood: reply.mood, memory: reply.memory, skip: reply.skip || (!messages.length && !reply.files.length) }
 }
 
@@ -230,7 +230,7 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
     return out
   }
 
-  return async function brain(message, { conversation, person }) {
+  return async function brain(message, { conversation, person, onChunk = null }) {
     const view = conversationView(conversation, person)
     const prompt = friendPrompt({
       chat: view,
@@ -249,12 +249,17 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       const bridge = bridgeFor(conversation, person)
       if (!bridge) return []
       bridge.__system = system
-      // The bridge hands back `{ text, tools, ... }`; older brains got a bare string.
+      // Speak each assistant message as it lands: text written before a tool
+      // call goes out immediately, and the final text is whatever follows.
+      bridge.onMidText = (chunk) => { try { onChunk?.(chunk) } catch {} }
       text = asText(await bridge.ask(prompt, { timeoutMs: timeoutMs() }))
       askMore = () => bridge.followup(core.setting('continueText'))
     }
     text = await finish(text, askMore)
-    return parseReplyText(text).messages
+    // With a real agent the paragraphs were already sent as separate assistant
+    // messages; only an explicit blank line in a single message means bubbles,
+    // and that path no longer applies here.
+    return parseReplyText(text, { splitParagraphs: Boolean(ask) }).messages
   }
 }
 

@@ -136,3 +136,9 @@ test('a four-bubble answer stays four bubbles; the fifth joins the fourth', asyn
   assert.deepEqual(replies, ['一', '二', '三', '四 五'])
   await core.stop()
 })
+
+test('without blank-line splitting one assistant message stays one bubble', async () => {
+  const { parseReplyText } = await import('../lib/brain.js')
+  assert.deepEqual(parseReplyText('在呢\n\n刚睡醒', { splitParagraphs: false }).messages, ['在呢\n\n刚睡醒'])
+  assert.deepEqual(parseReplyText('在呢\n\n刚睡醒').messages, ['在呢', '刚睡醒'])
+})

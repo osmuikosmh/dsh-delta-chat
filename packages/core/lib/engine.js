@@ -126,8 +126,22 @@ export class Engine {
     }
     this.turns += 1
     const started = Date.now()
-    const reply = await this.brain(message, { conversation, person, core: this.core, outbound: this.core.outbound })
-    const texts = normalizeReply(reply)
+    // With a real agent, text before a tool call is spoken as soon as it lands;
+    // the final reply only carries what came after the last tool call.
+    const streamed = []
+    const onChunk = async (chunk) => {
+      const clean = String(chunk || '').trim()
+      if (!clean || streamed.includes(clean)) return
+      streamed.push(clean)
+      await this.core.outbound.say(conversation, [clean]).catch(() => {})
+    }
+    const reply = await this.brain(message, { conversation, person, core: this.core, outbound: this.core.outbound, onChunk })
+    const texts = normalizeReply(reply).filter((text) => !streamed.includes(text.trim()))
+    if (!texts.length && streamed.length) {
+      this.core.audit('turn.streamed', { chatId: message.chat.id, lines: streamed.length })
+      await this.#absorbMemory(conversation, person)
+      return null
+    }
     if (!texts.length) {
       this.core.audit('turn.quiet', { chatId: message.chat.id, ms: Date.now() - started })
       // Staying silent is still a turn: memory must not stall on quiet chats.
