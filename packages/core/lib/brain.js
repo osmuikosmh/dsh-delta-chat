@@ -40,7 +40,9 @@ const FILE_LINE = /^\s*[\[【]\s*(?:附件|文件|图片|attachment|file|image)\
 
 /** Strip provider tool-call scaffolding before anything reaches the chat. */
 export function sanitizeOutgoing(raw) {
-  let text = String(raw ?? '')
+  // Paragraph separators from the model are not newlines for Delta Chat: they
+  // render as nothing, so convert them before anything else looks at lines.
+  let text = String(raw ?? '').replace(/[\u2028\u2029]/g, '\n')
   text = text.replace(/<\/?(?:tool_call|tool_calls|arg_value|invoke|parameter|function_call)s?\b[^>]*>/gi, '')
   text = text.replace(/<\|?\|?(?:tool_call|arg_value)[^>]*>/gi, '')
   text = text.replace(/\n{3,}/g, '\n\n')

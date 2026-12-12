@@ -34,6 +34,9 @@ function textBlocks(message) {
     .filter((block) => block && block.type === 'text' && typeof block.text === 'string')
     .map((block) => block.text)
     .join('\n')
+    // The model writes paragraphs with U+2028/U+2029; Delta Chat renders those
+    // as nothing, so a multi-paragraph reply would look like one long line.
+    .replace(/[\u2028\u2029]/g, '\n')
     .trim()
 }
 

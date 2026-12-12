@@ -149,3 +149,11 @@ test('agent replies keep blank lines in one bubble, length does not split them',
   const long = `${'第一段'.repeat(20)}\n\n${'第二段'.repeat(20)}`
   assert.deepEqual(parseReplyText(long, { splitParagraphs: false, splitLong: false }).messages, [long])
 })
+
+test('U+2028 paragraph separators become real newlines and stay one bubble', async () => {
+  const { sanitizeOutgoing, parseReplyText } = await import('../lib/brain.js')
+  assert.equal(sanitizeOutgoing('第一段\u2028第二段').includes('\n'), true)
+  const text = 'a\u2028b\u2028c\u2028d'
+  const messages = parseReplyText(sanitizeOutgoing(text), { splitParagraphs: false, splitLong: false }).messages
+  assert.deepEqual(messages, ['a\nb\nc\nd'])
+})
