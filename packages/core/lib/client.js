@@ -232,8 +232,8 @@ const TAB_ICONS = {
         const now = TAB_IDS.indexOf(tab)
         if (next === now) return
         setDirection(next > now ? 1 : -1)
-        // Keep the outgoing page painted for one short beat so it can blur
-        // away under the incoming one instead of blinking out.
+        // Keep the outgoing page painted for the same 240ms as the incoming
+        // one: both dissolve together, so the change reads as a crossfade.
         setLeaving({ tab, seq: Date.now() })
         setTab(id)
       }
