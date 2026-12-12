@@ -46,6 +46,8 @@ function emptyState() {
   return {
     version: STATE_VERSION,
     adapterIds: [],
+    /** Adapter id → false when the user switched it off from the core card. */
+    adapterEnabled: {},
     people: {},
     conversations: {},
     seen: [],
@@ -147,6 +149,7 @@ export class OukCore {
       state.version = STATE_VERSION
       state.seen = Array.isArray(state.seen) ? state.seen : []
       state.schedules = Array.isArray(state.schedules) ? state.schedules : []
+      state.adapterEnabled ||= {}
       // Transcripts written before `seq` existed get numbered once, so the
       // memory keeper knows where to resume without re-reading everything.
       for (const conversation of Object.values(state.conversations)) {
@@ -227,9 +230,20 @@ export class OukCore {
       this.state.adapterIds.push(id)
       await this.save()
     }
-    this.audit('adapter.attach', { adapterId: id })
     record.retries = 0
+    // The core owns the on/off switch: an adapter switched off stays registered
+    // (so its card keeps showing) but is never started until switched on.
+    const enabled = this.isAdapterEnabled(id)
+    record.status.enabled = enabled
+    this.audit('adapter.attach', { adapterId: id, enabled })
+    if (!enabled) {
+      record.state = 'disabled'
+      record.status.state = 'disabled'
+      record.adapter.setEnabled?.({ core: this, enabled: false })
+      return record.status
+    }
     const ok = await this.#tryStart(record)
+    record.adapter.setEnabled?.({ core: this, enabled: true })
     if (!ok) this.#scheduleRetry(record)
     return record.status
   }
@@ -251,6 +265,46 @@ export class OukCore {
       this.logger?.warn?.(`[ouk:${record.id}] start failed: ${record.error}`)
       return false
     }
+  }
+
+  isAdapterEnabled(id) {
+    return this.state.adapterEnabled?.[id] !== false
+  }
+
+  /**
+   * Switch an attached adapter on or off. Off stops the transport without
+   * forgetting it; on starts it again. The preference survives restarts.
+   */
+  async setAdapterEnabled(id, enabled = true) {
+    const key = checkAdapterId(id)
+    const on = Boolean(enabled)
+    this.state.adapterEnabled ||= {}
+    if (on) delete this.state.adapterEnabled[key]
+    else this.state.adapterEnabled[key] = false
+    await this.save()
+    const record = this.adapters.get(key)
+    if (!record) return { id: key, enabled: on, state: 'absent' }
+    record.status.enabled = on
+    if (record.retryTimer) clearTimeout(record.retryTimer)
+    record.retryTimer = null
+    if (!on) {
+      try {
+        await record.adapter.stop?.()
+      } catch (error) {
+        this.logger?.warn?.(`[ouk:${key}] stop failed: ${error?.message || error}`)
+      }
+      record.state = 'disabled'
+      record.status.state = 'disabled'
+      delete record.status.error
+    } else {
+      record.state = 'starting'
+      record.status.state = 'starting'
+      const ok = await this.#tryStart(record)
+      if (!ok) this.#scheduleRetry(record)
+    }
+    record.adapter.setEnabled?.({ core: this, enabled: on })
+    this.audit('adapter.enabled', { adapterId: key, enabled: on })
+    return record.status
   }
 
   /** Retry a down adapter now (the timer calls this too). */

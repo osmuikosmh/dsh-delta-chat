@@ -132,6 +132,10 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
             const values = await core.saveSettings(body.values || {})
             return reply(res, 200, { ok: true, values, state: await state() })
           }
+          if (body.action === 'setAdapterEnabled') {
+            const status = await core.setAdapterEnabled(body.id, body.enabled !== false)
+            return reply(res, 200, { ok: true, adapter: status, state: await state() })
+          }
           if (body.action === 'migrate') {
             const report = await core.migrate({ dryRun: body.dryRun !== false })
             return reply(res, 200, { ok: true, report })

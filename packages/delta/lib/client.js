@@ -6,6 +6,12 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const API = "/dsh-ouk-delta/api"
 
+    const UI = (() => {
+      try { return require("@deepseek-ai/dsh-client-ui-primitives") } catch { return null }
+    })()
+    const Button = (props) => (UI?.Button ? h(UI.Button, props) : h("button", { type: "button", ...props }))
+    const TextField = (props) => (UI?.Input ? h(UI.Input, props) : h("input", props))
+
     const T = {
       title: "Delta Chat 适配器",
       intro: "这个卡片只管传输：账号、连接、邀请链接。人和记忆都在 Ouk core 卡片里。",
@@ -121,23 +127,22 @@ window.__ModuleLoader__.load({
             : h("div", { style: css.muted }, "—"),
           h("div", { style: css.label }, T.invite),
           h("div", { style: css.value }, state?.invite || T.none),
-          state?.invite ? h("button", { type: "button", style: css.btn, onClick: copy }, copied ? T.copied : T.copy) : null),
+          state?.invite ? h(Button, { variant: "outline", size: "sm", onClick: copy }, copied ? T.copied : T.copy) : null),
         h("div", { style: css.card },
           h("div", { style: css.label }, "适配器设置"),
           (state?.schema || []).map((field) => h("div", { key: field.key, style: css.row },
             h("span", { style: css.label }, field.label),
-            h("input", {
+            h(TextField, {
               type: field.kind === "number" ? "number" : "text",
-              style: css.input,
               min: field.min,
               max: field.max,
               value: draft[field.key] ?? "",
               onChange: (event) => setDraft({ ...draft, [field.key]: event.target.value }),
             }))),
-          h("button", { type: "button", style: css.btn, disabled: busy === "settings", onClick: saveSettings }, busy === "settings" ? T.busy : "保存")),
+          h(Button, { variant: "primary", size: "sm", disabled: busy === "settings", onClick: saveSettings }, busy === "settings" ? T.busy : "保存")),
         h("div", { style: css.actions },
-          h("button", { type: "button", style: css.btn, disabled: Boolean(busy), onClick: () => run("restart") }, busy === "restart" ? T.busy : T.restart),
-          h("button", { type: "button", style: css.btn, disabled: Boolean(busy), onClick: () => run("stop") }, busy === "stop" ? T.busy : T.stop)))
+          h(Button, { variant: "outline", size: "sm", disabled: Boolean(busy), onClick: () => run("restart") }, busy === "restart" ? T.busy : T.restart),
+          h(Button, { variant: "outline", size: "sm", disabled: Boolean(busy), onClick: () => run("stop") }, busy === "stop" ? T.busy : T.stop)))
     }
 
     function apply(ctx) {
