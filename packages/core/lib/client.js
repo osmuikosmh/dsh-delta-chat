@@ -278,9 +278,9 @@ const TAB_ICONS = {
         boxSizing: "border-box",
         minWidth: 0,
         display: "flex",
-        // One row, always: the active pill is drawn by the glow overlay, so a
-        // selected tab must never change the layout enough to wrap.
-        flexWrap: "nowrap",
+        // Wrap instead of shrinking: on a phone a single row truncated the
+        // labels ("核…"). The glow overlay tracks offsetTop, so rows are fine.
+        flexWrap: "wrap",
         gap: 4,
         padding: 4,
         borderRadius: 12,
@@ -302,7 +302,8 @@ const TAB_ICONS = {
       tab: {
         position: "relative",
         zIndex: 1,
-        flex: "1 1 0",
+        flex: "0 0 auto",
+        whiteSpace: "nowrap",
         minWidth: 0,
         display: "inline-flex",
         alignItems: "center",
