@@ -15,10 +15,10 @@
 
 - [x] `adapter.tools()` 挂载机制 + owner 闸门 + detach 卸载（`packages/core/lib/adapter-tools.js`）
 - [x] Delta：`ouk_contacts`（`get_contacts` 翻译成一行一人）
-- [ ] Delta：`ouk_relay`（add/list/set/remove/login，移植 1.x `service.js` 的 relay 段）
+- [x] Delta：`ouk_relay`（add/list/set/remove/login，`packages/delta/lib/tools.js`）
 - [ ] Delta：`ouk_welcome`（邀请链接、配对码）
-- [ ] Delta：`ouk_send_file` 指令式发图（1.x `[附件] path` 已由内核解析，但 2.0 还应允许工具直接发）
-- [ ] Delta：`ouk_delete` / `ouk_move`（删除自己聊天里的消息、把消息移到 DeltaChat 文件夹）
+- [x] Delta：`ouk_send_file` 指令式发图（校验存在/≤50MB）
+- [x] Delta：`ouk_delete` + `/delete`、`/move`（换新朋友入口，非邮箱搬家）
 - [ ] 把 `ouk_rpc` 从内核移到 Delta（内核只保留 `adapter-tools` 挂载）
 - [ ] QQ/微信：空骨架包（`packages/qq`），只实现 `send`/`receiveMessage`，证明契约通用
 
@@ -33,8 +33,8 @@
 
 ## D. 命令与配对
 
-- [ ] 斜杠命令：内核 `commands` Map 目前只注册不调用；实现 `receiveMessage` 里的 `/` 前缀分发（`/start`、`/stop`、`/pair`、适配器注册自己的）
-- [ ] 配对：`core.pairingCode()` / `core.bindOwnerByFingerprint()`，Delta 用 `contacts()` 校验指纹
+- [x] 斜杠命令：内核 `/` 前缀分发（`/help`、`/pair` + 适配器 `commands()`）
+- [x] 配对：`/pair 六位码`（5 次锁定），指纹仍在 `person.fingerprints`
 - [ ] 主人转移/解绑命令 + 设置页按钮
 
 ## E. 设置页
@@ -46,5 +46,5 @@
 ## F. 文档与验证
 
 - [x] `docs/ADAPTER-CONTRACT.md`
-- [ ] README「移植对照」补适配器工具一节
+- [x] README「移植对照」补适配器契约一节
 - [ ] e2e：两个适配器同时在线（loopback + delta 模拟），主人/好友权限、拆条、引用各跑一遍
