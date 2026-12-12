@@ -522,7 +522,12 @@ const TAB_ICONS = {
         try {
         // A modal <dialog> lives in the browser's top layer: the settings
         // panel is a modal dialog too, so no z-index on <body> can cover it.
-        const box = document.createElement(document.body.showModal === undefined ? "div" : "dialog")
+        const supportsPopover = typeof HTMLElement !== "undefined" && "showPopover" in HTMLElement.prototype
+        const box = document.createElement(supportsPopover || document.body.showModal === undefined ? "div" : "dialog")
+        if (supportsPopover) {
+          box.setAttribute("popover", "manual")
+          Object.assign(box.style, { border: "none", padding: "4px", margin: 0, background: "transparent" })
+        }
         if (box.tagName === "DIALOG") {
           if (!document.getElementById("ouk-menu-css")) {
             const css = document.createElement("style")
@@ -568,7 +573,10 @@ const TAB_ICONS = {
           setMenu(null)
         }))
         document.body.appendChild(box)
-        try { if (box.tagName === "DIALOG") box.showModal() } catch {}
+        try {
+          if (supportsPopover) box.showPopover()
+          else if (box.tagName === "DIALOG") box.showModal()
+        } catch {}
         place()
         const close = () => setMenu(null)
         const onScroll = () => setMenu(null)
@@ -578,7 +586,10 @@ const TAB_ICONS = {
           clearTimeout(timer)
           document.removeEventListener("click", close)
           window.removeEventListener("scroll", onScroll, true)
-          try { if (box.tagName === "DIALOG") box.close() } catch {}
+          try {
+            if (supportsPopover) box.hidePopover()
+            else if (box.tagName === "DIALOG") box.close()
+          } catch {}
           box.remove()
         }
         } catch (error) {
@@ -1011,6 +1022,11 @@ const TAB_ICONS = {
       useEffect(() => {
         const node = listRef.current
         if (!node || !onMenu) return undefined
+        let last = { x: 0, y: 0 }
+        const remember = (event) => {
+          const point = event.touches?.[0] || event.changedTouches?.[0] || event
+          if (Number.isFinite(point?.clientX) && Number.isFinite(point?.clientY)) last = { x: point.clientX, y: point.clientY }
+        }
         const handler = (event) => {
           const target = event.target
           if (!target || typeof target.closest !== "function") return
@@ -1021,7 +1037,10 @@ const TAB_ICONS = {
           if (!entry) return
           event.preventDefault()
           event.stopPropagation()
-          onMenu(entry, event.clientX, event.clientY)
+          // Long-press on touch devices often reports 0,0 for contextmenu.
+          const x = event.clientX || last.x
+          const y = event.clientY || last.y
+          onMenu(entry, x, y)
         }
         // Capture phase on the document: a host-level handler that calls
         // stopPropagation would otherwise hide the event from this node.
@@ -1030,7 +1049,13 @@ const TAB_ICONS = {
           handler(event)
         }
         document.addEventListener("contextmenu", capture, true)
-        return () => document.removeEventListener("contextmenu", capture, true)
+        node.addEventListener("pointerdown", remember, true)
+        node.addEventListener("touchstart", remember, { capture: true, passive: true })
+        return () => {
+          document.removeEventListener("contextmenu", capture, true)
+          node.removeEventListener("pointerdown", remember, true)
+          node.removeEventListener("touchstart", remember, true)
+        }
       }, [items, onMenu])
 
       const attachment = (file, mine) => {
