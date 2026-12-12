@@ -130,7 +130,20 @@ export function createDeltaTools({ adapter }) {
     },
   }
 
-  return [relay, contacts, sendFile, remove]
+  const chatList = {
+    name: 'ouk_chatlist',
+    description: 'List recent chats on this transport (id, name, group?, unread count, last message preview).',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: { schema: OUTPUT, render },
+    async execute() {
+      const chats = await adapter.chatList()
+      if (!chats.length) return { ok: true, text: '还没有对话' }
+      const lines = chats.map((chat) => `${chat.chatId}\t${chat.name || '(no name)'}${chat.isGroup ? ' [群]' : ''}${chat.unread ? ` (${chat.unread} 条未读)` : ''}${chat.preview ? ` — ${chat.preview}` : ''}`)
+      return { ok: true, text: `${chats.length} 个对话\n${lines.join('\n')}` }
+    },
+  }
+
+  return [relay, contacts, sendFile, remove, chatList]
 }
 
 /**

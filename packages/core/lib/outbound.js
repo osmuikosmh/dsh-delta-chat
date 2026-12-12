@@ -36,6 +36,11 @@ export class Outbound {
     throw lastError
   }
 
+  /** One line, no splitting: commands answer with exactly one message. */
+  async sayText(conversation, text) {
+    return this.say(conversation, [String(text ?? '')])
+  }
+
   async typing(conversation, on = true) {
     const record = this.core.adapters.get(conversation.adapterId)
     if (!record?.capabilities.typing) return false

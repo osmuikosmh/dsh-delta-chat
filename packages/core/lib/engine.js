@@ -1,4 +1,5 @@
 import { appendIncoming } from './history.js'
+import { runCommand } from './commands.js'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -106,6 +107,11 @@ export class Engine {
     const person = this.core.person(message.personId)
     if (message.message.attachments?.length) {
       message.message.attachments = await this.core.landAttachments(message.message, message.personId)
+    }
+    const handled = await runCommand(this.core, { conversation, person, text: message.message.text })
+    if (handled) {
+      this.core.audit('turn.command', { chatId: message.chat.id, name: String(message.message.text || '').slice(0, 40) })
+      return null
     }
     appendIncoming(conversation, message.message, person)
     if (message.message.id !== null && message.message.id !== undefined) {

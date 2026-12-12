@@ -5,6 +5,7 @@ import path from 'node:path'
 import { AdapterSettings } from './settings.js'
 import { DeltaRpc } from './rpc.js'
 import { createDeltaTools } from './tools.js'
+import { createDeltaCommands } from './commands.js'
 import { resolveBinary } from './rpc-binary.js'
 
 const sleep = (ms, signal) => new Promise((resolve) => {
@@ -82,6 +83,9 @@ export class DeltaChatAdapter {
 
     /** Tools this transport contributes (see ./tools.js). */
     this.tools = () => createDeltaTools({ adapter: this })
+
+    /** Slash commands only this transport understands (see ./commands.js). */
+    this.commands = () => createDeltaCommands({ adapter: this })
 
     this.rpc = null
     this.accountId = null
@@ -271,6 +275,21 @@ export class DeltaChatAdapter {
     await this.rpc.call('delete_transport', [this.accountId, hit.addr], { timeoutMs: 60_000 })
     this.core.audit('adapter.delta.relay_remove', { addr: hit.addr })
     return hit.addr
+  }
+
+  /** Recent chats, normalised: what a model needs to pick one, nothing more. */
+  async chatList(limit = 30) {
+    if (!this.accountId) return []
+    let list = []
+    try { list = await this.rpc.call('get_chatlist', [this.accountId], { timeoutMs: 20_000 }) } catch { return [] }
+    const items = Array.isArray(list) ? list : []
+    return items.slice(0, Math.max(1, Number(limit) || 30)).map((chat) => ({
+      chatId: String(chat?.id ?? chat?.chatId ?? ''),
+      name: String(chat?.name || ''),
+      isGroup: Boolean(chat?.isGroup || chat?.chatType === 'Group'),
+      unread: Number(chat?.unreadCount || chat?.unread || chat?.freshMessageCount || 0) || 0,
+      preview: String(chat?.summaryPreview?.text || chat?.summaryPreview || chat?.preview || '').slice(0, 80),
+    })).filter((chat) => chat.chatId)
   }
 
   /** The conversation a tool call belongs to (core maps agent session -> chat). */
