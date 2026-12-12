@@ -588,7 +588,12 @@ const TAB_ICONS = {
           if (supportsPopover) box.showPopover()
           else if (box.tagName === "DIALOG") box.showModal()
         } catch {}
-        const close = () => setMenu(null)
+        // Clicks inside the menu must not count as "clicked elsewhere": the
+        // pointerdown would otherwise remove the box before click lands on it.
+        const close = (event) => {
+          if (event?.target && box.contains(event.target)) return
+          setMenu(null)
+        }
         const onScroll = () => setMenu(null)
         const timer = setTimeout(() => {
           document.addEventListener("click", close)
