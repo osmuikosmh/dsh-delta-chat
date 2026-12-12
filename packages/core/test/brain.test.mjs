@@ -143,3 +143,9 @@ test('without blank-line splitting one assistant message stays one bubble', asyn
   assert.deepEqual(parseReplyText('在呢\n\n刚睡醒', { splitParagraphs: false }).messages, ['在呢\n\n刚睡醒'])
   assert.deepEqual(parseReplyText('在呢\n\n刚睡醒').messages, ['在呢', '刚睡醒'])
 })
+
+test('agent replies keep blank lines in one bubble, length does not split them', async () => {
+  const { parseReplyText } = await import('../lib/brain.js')
+  const long = `${'第一段'.repeat(20)}\n\n${'第二段'.repeat(20)}`
+  assert.deepEqual(parseReplyText(long, { splitParagraphs: false, splitLong: false }).messages, [long])
+})

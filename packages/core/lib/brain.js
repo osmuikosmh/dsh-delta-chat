@@ -119,7 +119,7 @@ export function splitLongMessage(text, max = 90) {
 }
 
 /** Blank lines separate bubbles; at most `limit` bubbles, the tail joins the last. */
-export function normalizeMessages(raw, limit = 4, { splitParagraphs = true } = {}) {
+export function normalizeMessages(raw, limit = 4, { splitParagraphs = true, splitLong = true } = {}) {
   let list = []
   if (Array.isArray(raw)) list = raw
   else if (typeof raw === 'string' && raw.trim()) list = splitParagraphs ? raw.split(/\n{2,}/) : [raw]
@@ -137,6 +137,7 @@ export function normalizeMessages(raw, limit = 4, { splitParagraphs = true } = {
       .replace(/\u200b/g, '')
       .trim()
     if (!text) continue
+    if (!splitLong) { cleaned.push(text); continue }
     for (const part of splitLongMessage(text)) cleaned.push(part)
   }
   if (cleaned.length > limit) {
@@ -148,10 +149,10 @@ export function normalizeMessages(raw, limit = 4, { splitParagraphs = true } = {
 }
 
 /** The brain's whole text answer -> the bubbles the transport should send. */
-export function parseReplyText(raw, { splitParagraphs = true } = {}) {
+export function parseReplyText(raw, { splitParagraphs = true, splitLong = true } = {}) {
   const reply = splitReply(raw)
   // A skip marker wins over any text: the bot chose not to answer this one.
-  const messages = reply.skip ? [] : normalizeMessages(reply.text, 4, { splitParagraphs })
+  const messages = reply.skip ? [] : normalizeMessages(reply.text, 4, { splitParagraphs, splitLong })
   return { messages, files: reply.files, mood: reply.mood, memory: reply.memory, skip: reply.skip || (!messages.length && !reply.files.length) }
 }
 
@@ -256,10 +257,11 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       askMore = () => bridge.followup(core.setting('continueText'))
     }
     text = await finish(text, askMore)
-    // With a real agent the paragraphs were already sent as separate assistant
-    // messages; only an explicit blank line in a single message means bubbles,
-    // and that path no longer applies here.
-    return parseReplyText(text, { splitParagraphs: Boolean(ask) }).messages
+    // With a real agent, one assistant message is one bubble: newlines and
+    // blank lines inside it are the model's formatting, not a request to send
+    // several messages. Tool boundaries are what split a reply.
+    if (!ask) return parseReplyText(text, { splitParagraphs: false, splitLong: false }).messages
+    return parseReplyText(text).messages
   }
 }
 
