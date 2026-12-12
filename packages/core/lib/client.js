@@ -149,12 +149,17 @@ const TAB_ICONS = {
         border: "1px solid var(--dsw-alias-border-l4)",
         borderRadius: "var(--dsw-radius-md)",
         background: "var(--dsw-alias-bg-layer-1)",
-        padding: "4px 12px",
+        // Collapsed and expanded cards must line up the same: the header owns
+        // the vertical rhythm, the body only adds its own bottom padding.
+        padding: "0 12px",
       },
       memList: {
-        maxHeight: 380, overflowY: "auto", overflowX: "hidden",
+        height: 380, maxHeight: "55vh", overflowY: "auto", overflowX: "hidden",
         display: "flex", flexDirection: "column", gap: 10, minWidth: 0,
+        overscrollBehavior: "contain", WebkitOverflowScrolling: "touch",
+        scrollbarWidth: "thin",
       },
+      memBody: { padding: "0 0 12px" },
       memGrid: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, minWidth: 0, overflow: "hidden" },
       memCard: {
         position: "relative", display: "flex", flexDirection: "column", gap: 8,
@@ -185,9 +190,9 @@ const TAB_ICONS = {
       },
       chevron: { display: "inline-flex", transition: "transform 160ms" },
       sectionHead: {
-        display: "flex", alignItems: "center", gap: 8, width: "100%",
-        padding: "6px 0", border: "none", background: "none", cursor: "pointer",
-        color: "inherit", font: "inherit", textAlign: "left",
+        display: "flex", alignItems: "center", gap: 10, width: "100%",
+        height: 46, padding: 0, border: "none", background: "none", cursor: "pointer",
+        color: "inherit", font: "inherit", textAlign: "left", boxSizing: "border-box",
       },
       entryList: {
         maxHeight: 340, overflowY: "auto", overflowX: "hidden",
@@ -535,7 +540,7 @@ const TAB_ICONS = {
           h("span", { style: css.muted }, count),
           h("span", { style: { ...css.chevron, transform: open === id ? "rotate(180deg)" : "none" } }, icon("M6 9l6 6 6-6"))))
 
-      const longBodies = open === "long" ? h("div", { style: { paddingTop: 10 } },
+      const longBodies = open === "long" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
         longMemory === null
           ? h("div", { style: css.muted }, TEXTS.loading)
           : h("div", { style: { display: "flex", flexDirection: "column", gap: 10 } },
@@ -605,7 +610,7 @@ const TAB_ICONS = {
 
         h("div", { style: css.memSection },
           section("items", TEXTS.memoryItems, `${stats.items} 条`),
-          open === "items" ? h("div", { style: { paddingTop: 10 } },
+          open === "items" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
             editForm,
             h(VirtualGrid, {
               resetKey: `items-${reload}`,
@@ -621,7 +626,7 @@ const TAB_ICONS = {
 
         h("div", { style: css.memSection },
           section("history", TEXTS.history, `${stats.history} 条`),
-          open === "history" ? h("div", { style: { paddingTop: 10 } },
+          open === "history" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
             editForm,
             h(VirtualGrid, {
               resetKey: `history-${reload}`,
