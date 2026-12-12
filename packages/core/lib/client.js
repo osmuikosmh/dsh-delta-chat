@@ -67,6 +67,13 @@ const TAB_ICONS = {
     }, parts.map(([tag, props], index) => h(tag, { key: index, ...props })))
   }
 
+    const adapterStateText = (state) => ({
+      up: "运行中",
+      down: "已停止",
+      starting: "启动中",
+      absent: "未接入",
+    }[state] || state || "—")
+
     let CLIENT_CTX = null
 
     const TEXTS = {
@@ -89,8 +96,6 @@ const TAB_ICONS = {
       foldClose: "收起",
       modelDefault: "默认（用上面的默认对话模型）",
       effortDefault: "模型默认",
-      foldOpen: "Expand",
-      foldClose: "Collapse",
       unbound: "未绑定",
       people: "人",
       conversations: "会话",
@@ -501,7 +506,7 @@ const TAB_ICONS = {
             h("div", { style: { ...css.row, borderBottom: "none", alignItems: "center" } },
               h("span", { style: css.value }, adapter.id),
               h("span", { style: { display: "flex", gap: 8, alignItems: "center" } },
-                h("span", { style: css.muted }, adapter.state),
+                h("span", { style: css.muted }, adapterStateText(adapter.state)),
                 h(Toggle, {
                   checked: adapter.enabled !== false,
                   disabled: busy === `adapter:${adapter.id}`,
