@@ -186,13 +186,19 @@ const TAB_ICONS = {
     }
 
     /** Rendered entries of the slot adapters register their own tab into. */
-    function AdapterTabs() {
-      const [, setVersion] = useState(0)
-      useEffect(() => {
-        const slots = CLIENT_CTX?.slots
-        if (!slots?.subscribe) return
-        try { return slots.subscribe("ouk.settings.tab", () => setVersion((value) => value + 1)) } catch { return }
-      }, [])
+    /**
+ * Adapter cards live in a child slot the core declares on its own settings
+ * section. The host injects `renderSlot` for each declared child, so the tab
+ * simply asks it to draw the list; when it is missing (older host), fall back
+ * to the raw entries.
+ */
+    function AdapterTabs({ renderSlot }) {
+      if (typeof renderSlot === "function") {
+        try {
+          const tree = renderSlot("ouk.settings.tab")
+          if (tree) return tree
+        } catch {}
+      }
       let entries = []
       try {
         const slots = CLIENT_CTX?.slots
@@ -200,11 +206,10 @@ const TAB_ICONS = {
       } catch { entries = [] }
       if (!entries.length) return h("div", { style: css.muted }, "还没有适配器")
       return entries.map((entry, index) =>
-        h("div", { key: entry.options?.id || index, style: css.entryScroll },
-          h(entry.Component, { options: entry.options })))
+        entry?.Component ? h(entry.Component, { key: entry.options?.id || index, options: entry.options }) : null)
     }
 
-    function Section() {
+    function Section(sectionProps) {
       const [state, setState] = useState(null)
       const [error, setError] = useState("")
       const [tab, setTab] = useState("core")
@@ -478,7 +483,7 @@ const TAB_ICONS = {
       const adaptersTab = h("div", { style: css.wrap },
         h("div", { style: css.muted }, TEXTS.adaptersHint),
         adapterList,
-        h(AdapterTabs, null))
+        h(AdapterTabs, { renderSlot: sectionProps?.renderSlot }))
 
       const contentFor = (id) => (id === "core" ? core : id === "people" ? peopleTab : id === "prompts" ? prompts : id === "memory" ? memory : id === "time" ? time : adaptersTab)
 
