@@ -519,6 +519,7 @@ const TAB_ICONS = {
       // works when react-dom is not requireable.
       useEffect(() => {
         if (!menu) return undefined
+        try {
         const box = document.createElement("div")
         Object.assign(box.style, {
           position: "fixed", zIndex: 600, display: "flex", flexDirection: "column",
@@ -561,6 +562,11 @@ const TAB_ICONS = {
           window.removeEventListener("scroll", onScroll, true)
           box.remove()
         }
+        } catch (error) {
+          // Never let a menu failure take the whole page down.
+          console.warn("[ouk] context menu:", error)
+        }
+        return undefined
       }, [menu])
 
       const refreshStats = useCallback(async () => {
@@ -981,6 +987,25 @@ const TAB_ICONS = {
         }
       }, [items.length, total, fetchPage])
 
+      // A native listener: some host builds swallow the React contextmenu
+      // event (right-click did nothing at all before this).
+      useEffect(() => {
+        const node = listRef.current
+        if (!node || !onMenu) return undefined
+        const handler = (event) => {
+          const hit = event.target instanceof Element ? event.target.closest("[data-ouk-entry]") : null
+          if (!hit) return
+          const seq = hit.getAttribute("data-ouk-entry")
+          const entry = items.find((item) => String(item.seq) === seq)
+          if (!entry) return
+          event.preventDefault()
+          event.stopPropagation()
+          onMenu(entry, event.clientX, event.clientY)
+        }
+        node.addEventListener("contextmenu", handler)
+        return () => node.removeEventListener("contextmenu", handler)
+      }, [items, onMenu])
+
       const attachment = (file, mine) => {
         const downloadUrl = `${file.url}${file.url.includes("?") ? "&" : "?"}download=1`
         const gone = file.exists === false || expired.has(file.name)
@@ -1027,6 +1052,7 @@ const TAB_ICONS = {
         const mine = entry.role === "me"
         return h("div", {
           key: entry.seq,
+          "data-ouk-entry": String(entry.seq),
           style: { display: "flex", justifyContent: mine ? "flex-start" : "flex-end", marginBottom: 10 },
         },
           h("div", { style: { maxWidth: "80%", display: "flex", flexDirection: "column", gap: 6, alignItems: mine ? "flex-start" : "flex-end", minWidth: 0 } },
