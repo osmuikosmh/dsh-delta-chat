@@ -523,6 +523,19 @@ const TAB_ICONS = {
         // A modal <dialog> lives in the browser's top layer: the settings
         // panel is a modal dialog too, so no z-index on <body> can cover it.
         const supportsPopover = typeof HTMLElement !== "undefined" && "showPopover" in HTMLElement.prototype
+        if (!document.getElementById("ouk-menu-css")) {
+          const style = document.createElement("style")
+          style.id = "ouk-menu-css"
+          style.textContent = [
+            "dialog.ouk-context::backdrop{background:transparent}",
+            ".ouk-menu-item{text-align:left;padding:7px 10px;border:none;border-radius:6px;background:none;font:inherit;cursor:pointer;color:inherit}",
+            ".ouk-menu-item:hover{background:var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.18))}",
+            ".ouk-menu-item.danger{color:var(--dsw-alias-state-error-primary,#c0392b)}",
+          ].join("")
+          document.head.appendChild(style)
+        }
+        try { activeMenuBox?.remove?.() } catch {}
+        activeMenuBox = null
         const box = document.createElement(supportsPopover || document.body.showModal === undefined ? "div" : "dialog")
         if (supportsPopover) {
           box.setAttribute("popover", "manual")
@@ -555,17 +568,17 @@ const TAB_ICONS = {
           const button = document.createElement("button")
           button.type = "button"
           button.textContent = label
-          Object.assign(button.style, {
-            textAlign: "left", padding: "7px 10px", border: "none", borderRadius: "6px",
-            background: "none", font: "inherit", cursor: "pointer",
-            color: danger ? "var(--dsw-alias-state-error-primary, #c0392b)" : "inherit",
-          })
+          button.className = danger ? "ouk-menu-item danger" : "ouk-menu-item"
           button.addEventListener("click", (event) => {
             event.stopPropagation()
             run()
           })
           return button
         }
+        const debug = document.createElement("div")
+        debug.style.cssText = "padding:2px 8px 4px;font-size:10px;opacity:.55"
+        debug.textContent = `x${Math.round(menu.x)} y${Math.round(menu.y)} · vw${window.innerWidth} vh${window.innerHeight}`
+        box.appendChild(debug)
         box.appendChild(entry(TEXTS.edit, false, () => { beginHistory(menu.entry); setMenu(null) }))
         box.appendChild(entry(menu.confirm ? TEXTS.confirmDelete : TEXTS.delete, true, () => {
           if (!menu.confirm) return setMenu({ ...menu, confirm: true })
@@ -573,6 +586,7 @@ const TAB_ICONS = {
           setMenu(null)
         }))
         document.body.appendChild(box)
+        activeMenuBox = box
         try {
           if (supportsPopover) box.showPopover()
           else if (box.tagName === "DIALOG") box.showModal()
@@ -580,17 +594,22 @@ const TAB_ICONS = {
         place()
         const close = () => setMenu(null)
         const onScroll = () => setMenu(null)
-        const timer = setTimeout(() => document.addEventListener("click", close), 0)
+        const timer = setTimeout(() => {
+          document.addEventListener("click", close)
+          document.addEventListener("pointerdown", close)
+        }, 0)
         window.addEventListener("scroll", onScroll, true)
         return () => {
           clearTimeout(timer)
           document.removeEventListener("click", close)
+          document.removeEventListener("pointerdown", close)
           window.removeEventListener("scroll", onScroll, true)
           try {
             if (supportsPopover) box.hidePopover()
             else if (box.tagName === "DIALOG") box.close()
           } catch {}
           box.remove()
+          if (activeMenuBox === box) activeMenuBox = null
         }
         } catch (error) {
           // Never let a menu failure take the whole page down.
@@ -965,6 +984,9 @@ const TAB_ICONS = {
      * Bubbles are variable height, so this list pages by scroll instead of
      * virtualising by row height.
      */
+    /** Only one context menu may exist at a time. */
+    let activeMenuBox = null
+
     function ChatList({ load, resetKey = "", initial = null, onMenu }) {
       const [items, setItems] = useState(initial?.items || [])
       const [total, setTotal] = useState(Number(initial?.total) || 0)
