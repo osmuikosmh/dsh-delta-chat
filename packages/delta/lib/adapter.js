@@ -48,7 +48,21 @@ export class DeltaChatAdapter {
     this.createRpc = createRpc
     this.id = 'delta-chat'
     this.displayName = 'Delta Chat'
-    this.capabilities = { files: true, typing: true, readReceipts: true, groups: true, contacts: true }
+    this.capabilities = { files: true, typing: true, readReceipts: true, groups: true, contacts: true, rpc: true }
+    this.rpcHelp = [
+      'Delta Chat JSON-RPC: every call takes [accountId, ...args]. Examples:',
+      '  get_config(accountId, "displayname") - one config key',
+      '  set_config(accountId, "displayname", value)',
+      '  get_full_chat_by_id(accountId, chatId) - chat type, member ids, name',
+      '  get_contacts(accountId, flags) - address book',
+      '  send_msg(accountId, chatId, { text, quote: { messageId } })',
+      '  misc_send_text_message(accountId, chatId, text)',
+      '  misc_send_msg(accountId, chatId, { file, text })',
+      '  get_message_files(accountId, messageId), download_full(accountId, messageId)',
+      '  markseen_msgs(accountId, [messageId]), delete_messages(accountId, [messageId])',
+      '  get_chatlist(accountId) - recent chats; message ids are local to this account',
+    ].join('\n')
+    this.rpcCall = (method, params) => this.rpc.call(method, params)
     this.rpc = null
     this.accountId = null
     this.addr = null
@@ -58,6 +72,7 @@ export class DeltaChatAdapter {
     this.abort = null
     this.pollTimer = null
     this.seen = new Set()
+    this.selfContactId = null
   }
 
   // ── lifecycle ───────────────────────────────────────────────────────────
@@ -315,7 +330,9 @@ export class DeltaChatAdapter {
     const attachments = await this.#receiveAttachments(messageId, isGroup ? '' : sender)
     const text = this.#describe(message, attachments)
     if (!text) return null
-    if (isGroup && !this.#addressedToMe(text, message, fullChat)) return null
+    const quote = this.#quoteOf(message)
+    const mentions = this.#mentionsOf(message)
+    if (isGroup && !(await this.#addressedToMe(text, message, fullChat, quote, mentions))) return null
 
     await this.#markSeenRemote(messageId).catch(() => {})
     this.core.audit('adapter.delta.message_in', { chatId, messageId, isGroup, chars: text.length })
@@ -338,7 +355,10 @@ export class DeltaChatAdapter {
         text,
         at: Number(message.timestamp) * 1000 || Date.now(),
         attachments,
-        quote: message.quote?.text || '',
+        quote,
+        mentions,
+        sticker: String(message.viewType || '').toLowerCase() === 'sticker',
+        viewType: message.viewType ? String(message.viewType) : null,
       },
     })
   }
@@ -346,7 +366,9 @@ export class DeltaChatAdapter {
   #describe(message, attachments) {
     const parts = []
     const text = String(message.text || '').trim()
+    const viewType = String(message.viewType || '').toLowerCase()
     if (text) parts.push(text)
+    if (viewType === 'sticker') parts.push('[贴纸]')
     if (message.fileName || message.file) parts.push(`[文件] ${message.fileName || message.file || ''}`.trim())
     if (message.isVideo) parts.push('[视频]')
     if (message.isImage && !attachments.length) parts.push('[图片]')
@@ -355,10 +377,49 @@ export class DeltaChatAdapter {
     return parts.join('\n').trim()
   }
 
-  #addressedToMe(text, message, chat) {
+  async #addressedToMe(text, message, chat, quote, mentions) {
     if (!chat || chat.chatType !== 'Group') return true
-    if (message.quote?.text) return true
-    return /@(?:大肥鱼|ouk|深酱)/i.test(text)
+    const selfId = await this.#selfId()
+    if (selfId !== null) {
+      if (mentions.includes(selfId)) return true
+      if (quote?.authorId === selfId) return true
+      // a quote of somebody else is not a summons; fall through to the name
+    } else if (quote || mentions.length) {
+      // cores that do not expose a self contact id cannot tell who was
+      // mentioned, and dropping a real summons is worse than one extra reply
+      return true
+    }
+    const name = String(this.core.displayName?.() || 'ouk').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`@\\s*${name}`, 'i').test(text) || /@(?:大肥鱼|ouk|深酱)/i.test(text)
+  }
+
+  async #selfId() {
+    if (this.selfContactId !== null) return this.selfContactId
+    for (const method of ['lookup_contact_id_by_addr', 'lookup_contact_id']) {
+      try {
+        const id = await this.rpc.call(method, [this.accountId, this.addr], { timeoutMs: 10_000 })
+        if (typeof id === 'number') { this.selfContactId = id; return id }
+      } catch { /* older cores use the other name */ }
+    }
+    return null
+  }
+
+  #quoteOf(message) {
+    const raw = message?.quote
+    if (!raw || typeof raw !== 'object') return null
+    const text = String(raw.text || '').trim()
+    if (!text) return null
+    return {
+      text: text.slice(0, 400),
+      messageId: raw.messageId ?? null,
+      authorId: raw.authorId ?? raw.senderId ?? null,
+      author: raw.authorDisplayName ? String(raw.authorDisplayName) : '',
+    }
+  }
+
+  #mentionsOf(message) {
+    const raw = message?.mentionedContactIds ?? message?.mentionIds ?? message?.mentions
+    return Array.isArray(raw) ? raw.filter((id) => typeof id === 'number') : []
   }
 
   async #receiveAttachments(messageId, address) {

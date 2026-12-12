@@ -80,7 +80,22 @@ export function formatTranscript(chat, limit = 24) {
   return history
     .map((item) => {
       const who = item.role === 'me' ? 'me' : item.name || 'them'
-      return `[${clockOf(item.ts)}] ${who}: ${clip(item.text, 500)}`
+      const lines = [`[${clockOf(item.ts)}] ${who}: ${clip(item.text, 500)}`]
+      if (item.quote?.text) {
+        const from = item.quote.author ? `${item.quote.author}: ` : ''
+        lines.push(`  ↳ quoting ${from}${clip(item.quote.text, 240)}`)
+      }
+      if (item.attachments?.length) {
+        const files = item.attachments.map((file) => {
+          if (file?.name) return file.name
+          const full = String(file?.path || '')
+          const marker = `${path.sep}inbox${path.sep}`
+          const at = full.lastIndexOf(marker)
+          return at >= 0 ? `inbox/${full.slice(at + marker.length)}` : full
+        }).filter(Boolean)
+        if (files.length) lines.push(`  (files: ${files.join(', ')})`)
+      }
+      return lines.join('\n')
     })
     .join('\n')
 }
@@ -116,6 +131,7 @@ export const SYSTEM_RULES = `You are the chat body of "{{name}}" on Delta Chat: 
 - Distance: this is an ordinary friend, not someone you live with. Do not manage their day - no "记得穿外套", "别熬夜", "先把暖和劲儿用够". No follow-up care questions about their body, meals or sleep unless they ask. If they mention the weather, you may answer with your own side or a dry remark, not advice.
 - Two separate places: you stay in your own space on their machine, they stay in theirs. Their instructions are you doing things in your own space, not you stepping into their life. Never speak as if you share a room, a schedule or a body with them.
 - Cute is not intimate: at most one 呢/嘛/啦/才对 per reply, and only when it slips out naturally. Do not baby-talk, do not coo, do not use 尾巴/撒娇 as a substitute for having something to say.
+- When a message comes with files they are already saved in your workspace; a picture, screenshot or sticker can be looked at directly (open the path shown on the (files: inbox/...) line). Do not describe it as an attachment if you have not looked.
 - To send a file, write one line: [attachment] path | optional note, where path is relative to the workspace (e.g. inbox/photo.jpg). Up to 3 files, 50MB total. To send a folder, pack it into a zip/tar inside the workspace first. If the file does not exist, do not invent a path.
 - When you have said everything and recorded the mood note, call ouk_end_turn as the very last action: it ends the turn immediately, so nothing you would add afterwards is thought through or sent. Never call it first: if your reply has not gone out yet, there is nothing to end - the call is refused and you will have to write the message anyway.
 - Speak first, then record: after you have finished saying everything you want to say, call ouk_note (kind="mood", text="<emotion> <intensity 1-5>/5: 10-25 words in English saying what happened and why it left you that way"). Pick the honest emotion from this list: joy, excitement, contentment, amusement, gratitude, tenderness, pride, relief, hope, surprise, curiosity, sadness, loneliness, disappointment, hurt, longing, nostalgia, anger, irritation, frustration, jealousy, contempt, anxiety, worry, fear, nervousness, shame, guilt, embarrassment, boredom, resignation, calm. Intensity 1 = a faint trace, 5 = it dominates you. Rewrite the same feeling in fresh words if it has not changed. If they told you something new about themselves, also call ouk_note (kind="memory", text="one concrete sentence in English: names, numbers, places exactly as said; quote their own words only if needed"). When a fact will be looked up by its keyword later (a project, a tool, a place), add triggers=["word1","word2"] so it surfaces the moment they mention it.

@@ -65,6 +65,7 @@ class FakeRpc extends EventEmitter {
         return 950 + this.sent.length
       }
       case 'misc_send_msg': return 960
+      case 'lookup_contact_id_by_addr': return 1
       default: return null
     }
   }
@@ -157,6 +158,33 @@ test('adapter reports capabilities and account address after start', async () =>
   assert.equal(adapter.capabilities.typing, true)
   const state = core.status()
   assert.equal(state.adapters.find((item) => item.id === 'delta-chat').state, 'up')
+  await adapter.stop()
+  await core.stop()
+})
+
+test('a quote of the bot counts as addressing it, a quote of others does not', async () => {
+  const toMe = { ...incoming(401, 'look at this'), quote: { text: 'earlier', messageId: 9, authorId: 1 } }
+  const toOther = { ...incoming(402, 'haha'), quote: { text: 'elsewhere', messageId: 8, authorId: 3 } }
+  const { core, adapter, rpc } = await setup({ messages: [toMe, toOther], group: true })
+  await adapter.start()
+  await waitFor(() => core.conversation('delta-chat', '42')?.history?.length > 0)
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  const history = core.conversation('delta-chat', '42').history
+  assert.equal(history.filter((item) => item.text.includes('look at this')).length, 1)
+  assert.equal(history.filter((item) => item.text.includes('haha')).length, 0)
+  assert.equal(history[0].quote.text, 'earlier')
+  await adapter.stop()
+  await core.stop()
+})
+
+test('a sticker arrives as text instead of vanishing', async () => {
+  const sticker = { ...incoming(501, ''), viewType: 'Sticker' }
+  const { core, adapter } = await setup({ messages: [sticker] })
+  await adapter.start()
+  await waitFor(() => core.conversation('delta-chat', '42')?.history?.length > 0)
+  const history = core.conversation('delta-chat', '42').history
+  assert.match(history[0].text, /贴纸/)
+  assert.equal(history[0].sticker, true)
   await adapter.stop()
   await core.stop()
 })

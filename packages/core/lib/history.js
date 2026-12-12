@@ -16,6 +16,10 @@ export function appendHistory(conversation, entry = {}, { limit = DEFAULT_LIMIT 
   if (entry.name) item.name = String(entry.name)
   if (entry.messageId !== undefined && entry.messageId !== null) item.messageId = entry.messageId
   if (entry.personId) item.personId = entry.personId
+  if (entry.quote?.text) item.quote = entry.quote
+  if (entry.attachments?.length) item.attachments = entry.attachments
+  if (entry.sticker) item.sticker = true
+  if (entry.viewType) item.viewType = String(entry.viewType)
   conversation.history ||= []
   // A monotonically increasing seq survives trimming: memory uses it to know
   // exactly how far into the transcript it has already read.
@@ -33,6 +37,10 @@ export function appendIncoming(conversation, message = {}, person = null) {
     text: message.text,
     ts: (Number(message.at) || Date.now()) / 1000,
     messageId: message.id,
+    quote: message.quote || null,
+    attachments: message.attachments || [],
+    sticker: Boolean(message.sticker),
+    viewType: message.viewType || null,
     name: person?.name || conversation.name || '',
     personId: person?.id || null,
   })

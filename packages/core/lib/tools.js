@@ -338,6 +338,68 @@ export function registerCoreTools(ctx, core, { book = null, config = {} } = {}) 
     },
   })
 
+  // ── adapter RPC ─────────────────────────────────────────────────────────
+  // Every adapter explains its own native namespace; the tool description is
+  // built from that text, and rebuilt whenever an adapter comes up.
+  const READ_ONLY_RPC = new Set([
+    'get_config', 'get_full_chat_by_id', 'get_contacts', 'get_chatlist', 'get_chat',
+    'get_message', 'get_message_files', 'get_fresh_msgs', 'get_chat_msgs', 'get_contact',
+  ])
+  let rpcHandle = null
+  const registerRpc = () => {
+    const adapters = core.rpcAdapters()
+    const help = adapters.length
+      ? adapters.map((adapter) => `${adapter.displayName} (${adapter.id}):\n${adapter.help}`).join('\n\n')
+      : '(no adapter is attached yet)'
+    if (typeof rpcHandle === 'function') {
+      try { rpcHandle() } catch {}
+    }
+    rpcHandle = registerTool(ctx, {
+      name: 'ouk_rpc',
+      description:
+        `Call the native RPC of a chat adapter, for things no other tool covers. ` +
+        `Arguments: method (snake_case name) and params (array, passed in order). ` +
+        `For adapters that need the account id first, pass it as the first param. ` +
+        `Reads are always allowed; writes and messages are owner-only.\n\n${help}`,
+      parameters: {
+        type: 'object',
+        properties: {
+          adapter: { type: 'string', description: 'Adapter id; defaults to the adapter of this conversation' },
+          method: { type: 'string', description: 'RPC method, e.g. get_config' },
+          params: { type: 'array', description: 'Arguments in order', items: {} },
+        },
+        required: ['method'],
+        additionalProperties: false,
+      },
+      output: { schema: OUTPUT_SCHEMA, render },
+      async execute(args = {}, exec) {
+        const conversation = target(args, exec)
+        const person = conversation?.personId ? core.person(conversation.personId) : null
+        const rpcAdapters = core.rpcAdapters()
+        const own = conversation?.adapterId && rpcAdapters.some((item) => item.id === conversation.adapterId)
+          ? conversation.adapterId
+          : rpcAdapters[0]?.id
+        const adapterId = String(args.adapter || own || '')
+        if (!adapterId) return { ok: false, text: 'No adapter is attached, so there is no RPC to call.' }
+        const method = String(args.method || '').trim()
+        if (!READ_ONLY_RPC.has(method) && !person?.isOwner) {
+          return { ok: false, text: `${method} is a write or a global call; only the owner may do that.` }
+        }
+        try {
+          const value = await core.rpc(adapterId, method, Array.isArray(args.params) ? args.params : [])
+          const text = typeof value === 'string' ? value : JSON.stringify(value ?? null)
+          return { ok: true, text: text.length > 4000 ? `${text.slice(0, 4000)}…` : text }
+        } catch (error) {
+          return { ok: false, text: `${adapterId}.${method}: ${error?.message || error}` }
+        }
+      },
+    }, { legacy: config.legacyToolNames !== false })
+    if (typeof rpcHandle === 'function') disposers.push(rpcHandle)
+  }
+  registerRpc()
+  const offAdapters = core.onAdapterAttach(() => registerRpc())
+  disposers.push(offAdapters)
+
   register({
     name: 'ouk_prompt',
     description: 'Show the system prompt a chat subagent receives: the hardcoded rules plus the persona file. Use to verify a prompt change.',

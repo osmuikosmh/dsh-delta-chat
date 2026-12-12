@@ -87,6 +87,8 @@ export class OukCore {
     this.commands = new Map()
     /** @type {Set<Function>} */
     this.messageHandlers = new Set()
+    /** @type {Set<Function>} */
+    this.adapterListeners = new Set()
     this.state = emptyState()
     /** Message ids this core sent; the transport echoing them back is not news. */
     this.sentIds = new Set()
@@ -240,10 +242,12 @@ export class OukCore {
       record.state = 'disabled'
       record.status.state = 'disabled'
       record.adapter.setEnabled?.({ core: this, enabled: false })
+      this.#announceAdapter(record)
       return record.status
     }
     const ok = await this.#tryStart(record)
     record.adapter.setEnabled?.({ core: this, enabled: true })
+    this.#announceAdapter(record)
     if (!ok) this.#scheduleRetry(record)
     return record.status
   }
@@ -265,6 +269,43 @@ export class OukCore {
       this.logger?.warn?.(`[ouk:${record.id}] start failed: ${record.error}`)
       return false
     }
+  }
+
+  /** Listen for adapters coming up (the RPC tool rebuilds its description). */
+  onAdapterAttach(fn) {
+    if (typeof fn !== 'function') return () => {}
+    this.adapterListeners.add(fn)
+    return () => this.adapterListeners.delete(fn)
+  }
+
+  #announceAdapter(record) {
+    for (const fn of this.adapterListeners) {
+      try { fn(record) } catch {}
+    }
+  }
+
+  /** Adapters that can explain their own low-level RPC to the model. */
+  rpcAdapters() {
+    return [...this.adapters.values()]
+      .filter((record) => record.capabilities?.rpc && typeof record.adapter.rpcCall === 'function')
+      .map((record) => ({
+        id: record.id,
+        displayName: record.adapter.displayName || record.id,
+        help: String(record.adapter.rpcHelp || '').trim(),
+      }))
+  }
+
+  /** Call one adapter's native RPC. Only the adapter knows its namespace. */
+  async rpc(adapterId, method, params = []) {
+    const record = this.adapters.get(checkAdapterId(adapterId))
+    if (!record) throw new Error(`no adapter ${adapterId}`)
+    if (!record.capabilities?.rpc || typeof record.adapter.rpcCall !== 'function') {
+      throw new Error(`adapter ${adapterId} does not expose RPC`)
+    }
+    const name = String(method || '').trim()
+    if (!/^[a-z0-9_]{2,64}$/i.test(name)) throw new Error('method must look like snake_case')
+    if (!Array.isArray(params)) throw new Error('params must be an array')
+    return record.adapter.rpcCall(name, params)
   }
 
   isAdapterEnabled(id) {
@@ -414,7 +455,18 @@ export class OukCore {
         text: String(event.message?.text ?? ''),
         at: Number(event.message?.at) || Date.now(),
         attachments: Array.isArray(event.message?.attachments) ? event.message.attachments : [],
-        quotedId: event.message?.quotedId ?? null,
+        quote: event.message?.quote && typeof event.message.quote === 'object'
+          ? {
+            text: String(event.message.quote.text || ''),
+            messageId: event.message.quote.messageId ?? null,
+            authorId: event.message.quote.authorId ?? null,
+            author: String(event.message.quote.author || ''),
+          }
+          : null,
+        quotedId: event.message?.quotedId ?? event.message?.quote?.messageId ?? null,
+        mentions: Array.isArray(event.message?.mentions) ? event.message.mentions : [],
+        sticker: Boolean(event.message?.sticker),
+        viewType: event.message?.viewType ? String(event.message.viewType) : null,
       },
       raw: event.raw ?? null,
       receivedAt: Date.now(),

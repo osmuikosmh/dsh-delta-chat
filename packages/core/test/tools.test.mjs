@@ -75,3 +75,40 @@ test('tools refuse when the session belongs to no conversation', async () => {
   assert.equal(result.ok, false)
   await core.stop()
 })
+
+test('ouk_rpc is described by the adapter and lets a friend read but not write', async () => {
+  const { core, ctx, exec } = await setup()
+  await core.attachAdapter({
+    id: 'fake',
+    displayName: 'Fake',
+    capabilities: { rpc: true },
+    rpcHelp: 'get_config(key) -> value',
+    rpcCall: async (method, params) => ({ method, params }),
+  })
+  const tool = ctx.toolsMap.get('ouk_rpc')
+  assert.ok(tool)
+  assert.match(tool.description, /get_config\(key\) -> value/)
+  assert.match(tool.description, /Fake \(fake\)/)
+
+  const read = await tool.execute({ method: 'get_config', params: ['displayname'] }, exec)
+  assert.equal(read.ok, true)
+  assert.match(read.text, /get_config/)
+  assert.match(read.text, /displayname/)
+
+  const write = await tool.execute({ method: 'send_msg', params: [1, 2, 'hi'] }, exec)
+  assert.equal(write.ok, false)
+  assert.match(write.text, /only the owner/)
+  await core.stop()
+})
+
+test('transcripts show a quote and the files that came with a message', async () => {
+  const { formatTranscript } = await import('../lib/persona.js')
+  const chat = {
+    history: [
+      { role: 'friend', ts: 1700000000, name: '小明', text: '看这个', quote: { text: '昨天的图', author: '我' }, attachments: [{ path: '/w/inbox/cat.jpg', name: 'cat.jpg' }] },
+    ],
+  }
+  const text = formatTranscript(chat)
+  assert.match(text, /quoting 我: 昨天的图/)
+  assert.match(text, /files: cat\.jpg/)
+})

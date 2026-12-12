@@ -32,12 +32,13 @@ pnpm dsh plugin add /data/data/com.termux/files/home/dsh_ext/packages/delta
 | 1.x（`delta_chat_*`） | 2.0（`ouk_*`） | 归属 |
 |---|---|---|
 | start / status / stop | 同 2.0 由插件生命周期管；`ouk_status` 查状态 | core |
-| note / recall / say / end_turn / prompt | 同名 `ouk_*` | core（`lib/tools.js`） |
+| note / recall / say / end_turn / prompt / rpc | 同名 `ouk_*` | core（`lib/tools.js`） |
 | schedule / schedules / schedule_cancel / wakeup | 同名 `ouk_*` | core（`lib/schedule.js`） |
 | session_search / self / evolve | 同名 `ouk_*` | core |
 | memory（`ouk_memory`） | 记忆由 `MemoryKeeper` 自动压缩，读用 `ouk_recall` | core |
+| — | 引用、@、贴纸随消息进入转写；附件落到 `inbox/` | 适配器 + core |
 | relay / send_file / owner / delete / move / contacts | 同名 `ouk_*` | delta 适配器 |
-| rpc | 不再暴露给模型 | — |
+| rpc / `ouk_rpc` | `ouk_rpc`：调用适配器原生 RPC，描述由适配器提供；好友只读 | 各适配器 |
 | send_file | `ouk_send_file`（默认发主人最近会话） | delta 适配器 |
 
 2.0 里旧名同样注册为别名（描述前标「（旧名，等价于 ouk_xxx）」），`legacyToolNames: false` 关掉。
