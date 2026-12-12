@@ -236,6 +236,48 @@ const TAB_ICONS = {
  * inside, so the fold control sits in the card's bottom-left corner and the
  * card only takes space when opened.
  */
+    // The host's own Menu is the dropdown everywhere in DSH (same look,
+    // keyboard handling and portal); fall back to a native select only when
+    // the primitives module is missing (node tests).
+    const Dropdown = ({ current, options, placeholder, onPick, align = "start", testId }) => {
+      const [open, setOpen] = React.useState(false)
+      const selected = options.find((option) => option.id === current)
+      const label = selected ? selected.label : placeholder
+      if (!UI?.Menu) {
+        return h("select", {
+          className: "ouk-select", "data-ouk-dropdown": testId || "",
+          value: current || "",
+          onChange: (event) => onPick(event.target.value),
+        },
+          h("option", { value: "" }, placeholder),
+          options.map((option) => h("option", { key: option.id, value: option.id }, option.label)))
+      }
+      const anchor = h("button", {
+        type: "button",
+        className: "ouk-dropdown",
+        "data-ouk-dropdown": testId || "",
+        "aria-haspopup": "menu",
+        "aria-expanded": open,
+        style: css.dropdown,
+        onClick: () => setOpen((value) => !value),
+      },
+        h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, label),
+        h("span", { style: css.dropdownChevron, "aria-hidden": true }, "▾"))
+      // Menu renders the anchor itself; rendering it twice would put two
+      // identical triggers on screen and make a click on the copy Menu does
+      // not own look like "outside" (the menu closes under the cursor).
+      return h(UI.Menu, {
+        open,
+        onClose: () => setOpen(false),
+        items: options,
+        selectedId: current || "",
+        onSelect: (id) => { setOpen(false); onPick(id) },
+        align,
+        portal: true,
+        anchor,
+      })
+    }
+
     function Section(sectionProps) {
       const [state, setState] = useState(null)
       const [error, setError] = useState("")
@@ -424,48 +466,6 @@ const TAB_ICONS = {
         for (const model of group.models || []) catalogModels.push({ ...model, provider: group.id, providerName: group.name })
       }
       const modelKey = (provider, model) => `${provider}::${model}`
-      // The host's own Menu is the dropdown everywhere in DSH (same look,
-      // keyboard handling and portal); fall back to a native select only when
-      // the primitives module is missing (node tests).
-      const Dropdown = ({ current, options, placeholder, onPick, align = "start", testId }) => {
-        const [open, setOpen] = React.useState(false)
-        const selected = options.find((option) => option.id === current)
-        const label = selected ? selected.label : placeholder
-        if (!UI?.Menu) {
-          return h("select", {
-            className: "ouk-select", "data-ouk-dropdown": testId || "",
-            value: current || "",
-            onChange: (event) => onPick(event.target.value),
-          },
-            h("option", { value: "" }, placeholder),
-            options.map((option) => h("option", { key: option.id, value: option.id }, option.label)))
-        }
-        const anchor = h("button", {
-          type: "button",
-          className: "ouk-dropdown",
-          "data-ouk-dropdown": testId || "",
-          "aria-haspopup": "menu",
-          "aria-expanded": open,
-          style: css.dropdown,
-          onClick: () => setOpen((value) => !value),
-        },
-          h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, label),
-          h("span", { style: css.dropdownChevron, "aria-hidden": true }, "▾"))
-        // Menu renders the anchor itself; rendering it twice would put two
-        // identical triggers on screen and make a click on the copy Menu does
-        // not own look like "outside" (the menu closes under the cursor).
-        return h(UI.Menu, {
-          open,
-          onClose: () => setOpen(false),
-          items: options,
-          selectedId: current || "",
-          onSelect: (id) => { setOpen(false); onPick(id) },
-          align,
-          portal: true,
-          anchor,
-        })
-      }
-
       const modelSelect = (current, onChange, includeDefault) => {
         const options = catalogModels.map((item) => ({
           id: modelKey(item.provider, item.id),
