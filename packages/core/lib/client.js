@@ -73,34 +73,31 @@ const TAB_ICONS = {
       title: "Ouk core",
       intro: "Ouk 内核的设置：人、会话、记忆与提示词都在这里；各聊天适配器有自己的卡片。",
       fold: { display: "flex", flexDirection: "column", gap: 8, minWidth: 0 },
-      foldHead: {
+      adapterCard: {
         display: "flex",
-        alignItems: "center",
-        gap: 8,
-        width: "100%",
+        flexDirection: "column",
+        gap: 2,
         minWidth: 0,
-        padding: "10px 12px",
+        padding: "10px 12px 8px",
         border: "0.5px solid var(--dsw-alias-border-l1)",
         borderRadius: "var(--dsw-radius-md, 10px)",
         background: "var(--dsw-alias-bg-layer-3)",
-        color: "var(--dsw-alias-label-primary)",
-        font: "inherit",
-        cursor: "pointer",
-        textAlign: "left",
-        transition: "background 140ms ease, border-color 140ms ease",
       },
-      foldTitle: { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 13, fontWeight: 500 },
-      foldBadge: {
-        flex: "0 0 auto",
-        minWidth: 18,
-        height: 18,
-        padding: "0 6px",
-        borderRadius: 9,
-        background: "var(--dsw-alias-bg-layer-2)",
+      foldGrid: { display: "grid", minWidth: 0, transition: "grid-template-rows 220ms cubic-bezier(.22,.68,.25,1)" },
+      foldToggle: {
+        alignSelf: "flex-start",
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 4,
+        margin: 0,
+        padding: "2px 0",
+        border: 0,
+        background: "none",
         color: "var(--dsw-alias-label-secondary)",
-        fontSize: 11,
-        lineHeight: "18px",
-        textAlign: "center",
+        font: "inherit",
+        fontSize: 12,
+        lineHeight: "16px",
+        cursor: "pointer",
       },
       chevron: {
         flex: "0 0 auto",
@@ -229,12 +226,12 @@ const TAB_ICONS = {
     /** Rendered entries of the slot adapters register their own tab into. */
     /**
  * Adapter cards live in a child slot the core declares on its own settings
- * section. The host injects `renderSlot` for each declared child, so the tab
- * asks it to draw the list. The cards themselves are folded by default: the
- * core page is where people look, and a closed fold keeps it short.
+ * section. The tab draws the card frame itself and asks `renderSlot` for the
+ * inside, so the fold control sits in the card's bottom-left corner and the
+ * card only takes space when opened.
  */
     function AdapterTabs({ renderSlot }) {
-      const [open, setOpen] = useState(false)
+      const [openIds, setOpenIds] = useState({})
       let entries = []
       let tree = null
       try {
@@ -257,24 +254,24 @@ const TAB_ICONS = {
           try { return typeof label === "function" ? label() : label } catch { return null }
         })
         .filter(Boolean)
-      return h("div", { style: css.fold },
+      const cardKey = labels.join(" · ") || "适配器"
+      const open = Boolean(openIds[cardKey])
+      return h("div", { style: css.adapterCard },
+        h("div", { style: { ...css.foldGrid, gridTemplateRows: open ? "1fr" : "0fr" } },
+          h("div", { style: { minHeight: 0, overflow: "hidden" } }, tree)),
         h("button", {
           type: "button",
           "aria-expanded": open,
-          style: css.foldHead,
-          onMouseEnter: (event) => { event.currentTarget.style.background = "var(--dsw-alias-interactive-bg-hover)" },
-          onMouseLeave: (event) => { event.currentTarget.style.background = "var(--dsw-alias-bg-layer-3)" },
-          onClick: () => setOpen(!open),
+          style: css.foldToggle,
+          onClick: () => setOpenIds({ ...openIds, [cardKey]: !open }),
         },
           h("span", { style: { ...css.chevron, transform: open ? "rotate(90deg)" : "none" } },
             h("svg", {
               width: 12, height: 12, viewBox: "0 0 24 24", fill: "none",
               stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round",
               "aria-hidden": true,
-            }, h("path", { d: "M9 6l6 6-6 6" }))),
-          h("span", { style: css.foldTitle }, labels.join(" · ") || "适配器"),
-          h("span", { style: css.foldBadge }, String(labels.length || entries.length || 1))),
-        h("div", { hidden: !open, style: css.foldBody }, tree))
+            }, h("path", { d: "M6 9l6 6 6-6" }))),
+          h("span", null, open ? "收起" : "展开")))
     }
 
     function Section(sectionProps) {
@@ -284,7 +281,7 @@ const TAB_ICONS = {
       const [direction, setDirection] = useState(1)
       const [leaving, setLeaving] = useState(null)
       const [glow, setGlow] = useState(null)
-      const [box, setBox] = useState(null)
+      const [leaveHeight, setLeaveHeight] = useState(0)
       const tabsRef = React.useRef(null)
       const contentRef = React.useRef(null)
       React.useLayoutEffect(() => {
@@ -310,22 +307,17 @@ const TAB_ICONS = {
         const now = TAB_IDS.indexOf(tab)
         if (next === now) return
         setDirection(next > now ? 1 : -1)
-        // Freeze the old height first, then let the frame animate down to the
-        // new page's height: otherwise a taller page is clipped on the spot.
-        setBox({ from: contentRef.current?.offsetHeight || 0, to: null, seq: Date.now() })
+        // The outgoing page keeps the height it had while it fades. The frame
+        // itself stays in normal flow, so a taller incoming page is never
+        // clipped by an animated (shorter) height.
+        setLeaveHeight(contentRef.current?.offsetHeight || 0)
         setLeaving({ tab, seq: Date.now() })
         setTab(id)
       }
 
-      React.useLayoutEffect(() => {
-        if (!box || box.to !== null) return
-        const height = contentRef.current?.offsetHeight
-        if (Number.isFinite(height)) setBox((current) => (current ? { ...current, to: height } : current))
-      }, [tab, box])
-
       useEffect(() => {
         if (!leaving) return undefined
-        const timer = setTimeout(() => { setLeaving(null); setBox(null) }, 600)
+        const timer = setTimeout(() => setLeaving(null), 600)
         return () => clearTimeout(timer)
       }, [leaving])
 
@@ -579,17 +571,7 @@ const TAB_ICONS = {
         note ? h("div", { style: css.muted }, note) : null,
         h("div", {
           ref: contentRef,
-          style: {
-            position: "relative",
-            minWidth: 0,
-            ...(box
-              ? {
-                height: box.to ?? box.from,
-                overflow: "hidden",
-                transition: "height 200ms cubic-bezier(.22,.68,.25,1)",
-              }
-              : { height: "auto" }),
-          },
+          style: { position: "relative", minWidth: 0 },
         },
           leaving
             ? h("div", {
@@ -597,13 +579,13 @@ const TAB_ICONS = {
               "aria-hidden": true,
               // Unmount exactly when the animation ends; the timer below only
               // catches hosts where animation events never fire.
-              onAnimationEnd: () => { setLeaving(null); setBox(null) },
+              onAnimationEnd: () => setLeaving(null),
               style: {
                 position: "absolute",
                 top: 0,
                 left: 0,
                 right: 0,
-                height: box?.from,
+                height: leaveHeight || undefined,
                 pointerEvents: "none",
                 zIndex: 1,
                 background: "var(--dsw-alias-bg-layer-1)",
