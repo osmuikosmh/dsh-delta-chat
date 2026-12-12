@@ -66,7 +66,7 @@ export class MemoryKeeper {
       chat.memoryUpto = upto
       return true
     } catch (error) {
-      this.logger?.warn?.(`[delta-chat] 记忆压缩失败：${error?.message || error}`)
+      this.logger?.warn?.(`[ouk] 记忆压缩失败：${error?.message || error}`)
       return false
     } finally {
       this.busy.delete(key)

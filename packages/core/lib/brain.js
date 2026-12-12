@@ -170,9 +170,15 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
 
   const style = async () => core.readPrompt('persona').catch(() => '')
 
-  const systemFor = async (person) => {
+  const systemFor = async (person, conversation = null) => {
     const persona = await style()
-    return composeSystemPrompt(persona, '', person?.isOwner ? '你正在和主人说话。' : '', core.displayName())
+    return composeSystemPrompt(
+      persona,
+      '',
+      person?.isOwner ? '你正在和主人说话。' : '',
+      core.displayName(),
+      core.transportBrief(conversation?.adapterId || null),
+    )
   }
 
   function bridgeFor(conversation, person) {
@@ -231,7 +237,7 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       items: [{ text: message.message.text, name: view.name }],
       now: nowParts(),
     })
-    const system = await systemFor(person)
+    const system = await systemFor(person, conversation)
     let text = ''
     let askMore = null
     const asText = (answer) => (typeof answer === 'string' ? answer : String(answer?.text ?? ''))

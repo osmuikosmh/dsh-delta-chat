@@ -134,7 +134,7 @@ export class EvolveBook {
         try { fs.unlinkSync(path.join(dir, old)) } catch {}
       }
     } catch (error) {
-      this.logger?.warn?.(`[delta-chat] evolve snapshot failed: ${error?.message || error}`)
+      this.logger?.warn?.(`[ouk] evolve snapshot failed: ${error?.message || error}`)
     }
   }
 

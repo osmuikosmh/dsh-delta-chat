@@ -6,6 +6,7 @@ import path from 'node:path'
 import { migrateLegacy } from './migrate.js'
 import { seedSettingsFromLegacy } from './legacy-settings.js'
 import { Outbound } from './outbound.js'
+import { mountAdapterTools, unmountAdapterTools } from './adapter-tools.js'
 import { CORE_SETTINGS, SettingsFile } from './settings.js'
 
 /** @typedef {{ files?: boolean, typing?: boolean, readReceipts?: boolean, groups?: boolean, contacts?: boolean, relay?: boolean, reactions?: boolean }} Capabilities */
@@ -250,6 +251,7 @@ export class OukCore {
     const ok = await this.#tryStart(record)
     record.adapter.setEnabled?.({ core: this, enabled: true })
     this.#announceAdapter(record)
+    mountAdapterTools(this, record)
     if (!ok) this.#scheduleRetry(record)
     return record.status
   }
@@ -408,6 +410,7 @@ export class OukCore {
     } catch (error) {
       this.logger?.warn?.(`[ouk:${key}] stop failed: ${error?.message || error}`)
     }
+    unmountAdapterTools(record)
     this.audit('adapter.detach', { adapterId: key })
     return true
   }
@@ -572,6 +575,29 @@ export class OukCore {
   }
 
   /** Which conversation the agent session belongs to (tool calls arrive this way). */
+  /**
+   * What the model needs to know about the transport(s) in use. Adapters own
+   * this text: the core never names a product in its own prompt.
+   */
+  transportBrief(adapterId = null) {
+    const records = adapterId
+      ? [this.adapters.get(adapterId)].filter(Boolean)
+      : [...this.adapters.values()]
+    const labels = records.map((record) => record.status.displayName || record.id).filter(Boolean)
+    const notes = records.map((record) => String(record.adapter.brief?.() || '').trim()).filter(Boolean)
+    return {
+      label: labels.length ? labels.join('、') : '聊天软件',
+      notes: notes.join('\n'),
+    }
+  }
+
+  /** True when the session running this tool call belongs to the owner's chat. */
+  isOwnerExecution(exec) {
+    const session = String(exec?.agent?.session?.id || exec?.agent?.id || exec?.session?.id || '')
+    const conversation = this.conversationForSession(session)
+    return Boolean(conversation && this.person(conversation.personId)?.isOwner)
+  }
+
   conversationForSession(sessionId) {
     const wanted = String(sessionId || '')
     if (!wanted) return null
@@ -721,8 +747,11 @@ export class OukCore {
    * Bind a human as the owner: the transport gave us an address (and maybe a
    * fingerprint); whoever matches is promoted, everyone else stays a friend.
    */
-  bindOwner({ adapterId = 'delta-chat', address = '', fingerprint = null, name = '' } = {}) {
-    const id = checkAdapterId(adapterId)
+  bindOwner({ adapterId = null, address = '', fingerprint = null, name = '' } = {}) {
+    // Never default to one transport by name: the first attached adapter is as
+    // good an answer as any, and a deployment with two transports must say.
+    const first = this.adapters.keys().next().value
+    const id = checkAdapterId(adapterId || first)
     const addr = String(address || '').trim().toLowerCase()
     const fp = canonicalFingerprint(fingerprint)
     let person = null

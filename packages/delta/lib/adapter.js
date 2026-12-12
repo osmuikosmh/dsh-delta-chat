@@ -63,6 +63,40 @@ export class DeltaChatAdapter {
       '  get_chatlist(accountId) - recent chats; message ids are local to this account',
     ].join('\n')
     this.rpcCall = (method, params) => this.rpc.call(method, params)
+    // Reads a friend may do on their own; everything else stays owner-only.
+    this.rpcReadOnly = [
+      'get_config', 'get_full_chat_by_id', 'get_contacts', 'get_chatlist', 'get_chat',
+      'get_message', 'get_message_files', 'get_fresh_msgs', 'get_chat_msgs', 'get_contact',
+    ]
+    /**
+     * What the model should know about this transport, in its own words. The
+     * core pastes this into [Transport] and names no product itself.
+     */
+    this.brief = () => [
+      '- It is an end-to-end encrypted messenger; each chat has a numeric chat id and each message a numeric id.',
+      '- ouk_rpc reaches this transport directly (method + params array). Reads are open to everyone; writes and global call settings are owner-only; [Transport] cannot see other transports\' RPC.',
+      '- Files and pictures: the transport stores them and the core copies them into the workspace; never guess an attachment you have not opened.',
+    ].join('\n')
+
+    /**
+     * Tools this transport contributes. Each one is registered by the core
+     * with the owner gate applied (see `defaults.js` in DSH: tools without
+     * `access` are owner-only).
+     */
+    this.tools = () => [
+      {
+        name: 'ouk_contacts',
+        description: 'List the contacts known to this transport (id, name, address, whether the chat is verified/keyed).',
+        parameters: { type: 'object', properties: {}, additionalProperties: false },
+        output: { schema: { type: 'object', additionalProperties: false, required: ['ok', 'text'], properties: { ok: { type: 'boolean' }, text: { type: 'string' } } }, render: (_a, v) => [{ type: 'text', text: String(v?.text || '') }] },
+        async execute() {
+          if (!this.running) return { ok: false, text: 'transport is not running' }
+          const contacts = await this.rpc.call('get_contacts', [this.accountId], { timeoutMs: 20_000 })
+          return { ok: true, text: describeContacts(contacts) }
+        },
+      },
+    ]
+
     this.rpc = null
     this.accountId = null
     this.addr = null
@@ -551,4 +585,21 @@ export class DeltaChatAdapter {
       name: String(item.displayName || item.name || ''),
     }))
   }
+}
+
+/**
+ * One line per contact, grouped: the owner needs "who can I write to", not a
+ * raw JSON dump.
+ */
+export function describeContacts(raw) {
+  const list = Array.isArray(raw) ? raw : Array.isArray(raw?.contacts) ? raw.contacts : []
+  const lines = list
+    .map((item) => {
+      const name = String(item?.name || item?.displayName || '').trim()
+      const addr = String(item?.address || item?.addr || '').trim()
+      if (!addr && !name) return ''
+      return `${item?.id ?? '?'}\t${name || '(no name)'}\t${addr || '(no address)'}`
+    })
+    .filter(Boolean)
+  return lines.length ? `${lines.length} contacts\nid\tname\taddress\n${lines.join('\n')}` : 'no contacts yet'
 }

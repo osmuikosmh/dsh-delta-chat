@@ -339,12 +339,10 @@ export function registerCoreTools(ctx, core, { book = null, config = {} } = {}) 
   })
 
   // ── adapter RPC ─────────────────────────────────────────────────────────
-  // Every adapter explains its own native namespace; the tool description is
-  // built from that text, and rebuilt whenever an adapter comes up.
-  const READ_ONLY_RPC = new Set([
-    'get_config', 'get_full_chat_by_id', 'get_contacts', 'get_chatlist', 'get_chat',
-    'get_message', 'get_message_files', 'get_fresh_msgs', 'get_chat_msgs', 'get_contact',
-  ])
+  // Every adapter explains its own native namespace and which of its methods
+  // are reads; the tool description is built from that text and rebuilt
+  // whenever an adapter comes up. The core itself has no method names.
+  const FALLBACK_READS = new Set(['get_config', 'get_contacts'])
   let rpcHandle = null
   const registerRpc = () => {
     const adapters = core.rpcAdapters()
@@ -382,7 +380,9 @@ export function registerCoreTools(ctx, core, { book = null, config = {} } = {}) 
         const adapterId = String(args.adapter || own || '')
         if (!adapterId) return { ok: false, text: 'No adapter is attached, so there is no RPC to call.' }
         const method = String(args.method || '').trim()
-        if (!READ_ONLY_RPC.has(method) && !person?.isOwner) {
+        const record = core.adapters.get(adapterId)
+        const reads = new Set(Array.isArray(record?.adapter?.rpcReadOnly) ? record.adapter.rpcReadOnly : FALLBACK_READS)
+        if (!reads.has(method) && !person?.isOwner) {
           return { ok: false, text: `${method} is a write or a global call; only the owner may do that.` }
         }
         try {
@@ -415,9 +415,10 @@ export function registerCoreTools(ctx, core, { book = null, config = {} } = {}) 
     async execute(args = {}, exec) {
       const name = core.displayName()
       const persona = await core.readPrompt('persona')
+      const brief = core.transportBrief()
       const text = args.kind === 'owner'
-        ? ownerSystemPrompt(persona, '', '你正在和主人说话。', name)
-        : composeSystemPrompt(persona, '', '', name)
+        ? ownerSystemPrompt(persona, '', '你正在和主人说话。', name, brief)
+        : composeSystemPrompt(persona, '', '', name, brief)
       const conversation = target(args, exec)
       const tail = conversation
         ? `\n\n[memory]\n${conversation.memory || '(空)'}\n[mood] ${conversation.mood || '(无)'}\n[recent] ${(conversation.history || []).length} 条`

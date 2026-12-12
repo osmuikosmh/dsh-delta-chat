@@ -210,7 +210,7 @@ export class AgentBridge {
       await presets.mount(agentCtx, resolved.id)
       return resolved.id
     } catch (error) {
-      this.logger?.warn?.(`[delta-chat] ${this.sessionPrefix} preset mount failed: ${error?.message || error}`)
+      this.logger?.warn?.(`[ouk] ${this.sessionPrefix} preset mount failed: ${error?.message || error}`)
       return undefined
     }
   }
@@ -225,7 +225,7 @@ export class AgentBridge {
       if (actual !== undefined && actual !== name) throw new Error(`session reports preset "${actual}"`)
     } catch (error) {
       const message = error?.message || String(error)
-      this.logger?.warn?.(`[delta-chat] ${this.sessionPrefix} permissions: ${message}`)
+      this.logger?.warn?.(`[ouk] ${this.sessionPrefix} permissions: ${message}`)
       // Fail closed: a friend session that cannot be pinned to read-only must
       // not run with broader sandbox or approval rights.
       if (name !== 'danger-full-access') throw new Error(`无法把会话权限锁定为 ${name}：${message}`)
@@ -285,7 +285,7 @@ export class AgentBridge {
       // start a fresh agent instead of letting context pile up.
       if (this.turns >= this.sessionTurns || fresh !== this.systemTextSnapshot) await this.dispose()
       else if (this.autoRotate && (await this.#topicIsNew(topic))) {
-        this.logger?.info?.(`[delta-chat] ${this.sessionPrefix} 新话题与上文无关，换新会话`)
+        this.logger?.info?.(`[ouk] ${this.sessionPrefix} 新话题与上文无关，换新会话`)
         await this.dispose()
       } else return this.agent
     }
@@ -316,7 +316,7 @@ export class AgentBridge {
         const resolved = await presets.resolve(this.preset || undefined)
         meta.agentPreset = resolved.id
       } catch (error) {
-        this.logger?.warn?.(`[delta-chat] ${this.sessionPrefix} preset resolve failed: ${error?.message || error}`)
+        this.logger?.warn?.(`[ouk] ${this.sessionPrefix} preset resolve failed: ${error?.message || error}`)
       }
     }
     const setup = async (agentCtx, agent) => {
@@ -332,7 +332,7 @@ export class AgentBridge {
     }
     const handle = await agents.create({ sessionId, meta, agentOptions, setup })
     this.#bind(handle)
-    this.logger?.info?.(`[delta-chat] ${this.sessionPrefix} agent ready: ${sessionId}`)
+    this.logger?.info?.(`[ouk] ${this.sessionPrefix} agent ready: ${sessionId}`)
     return this.agent
   }
 
@@ -344,7 +344,7 @@ export class AgentBridge {
   endTurn(reason = 'done') {
     this.turnEnded = true
     this.cancelled = true
-    this.logger?.info?.(`[delta-chat] ${this.sessionPrefix} turn ended by model (${reason})`)
+    this.logger?.info?.(`[ouk] ${this.sessionPrefix} turn ended by model (${reason})`)
     try { this.agent?.cancel?.({ kind: 'user' }) } catch {}
   }
 
@@ -359,7 +359,7 @@ export class AgentBridge {
         try { archived = Boolean(registry.archivedSessionIds?.includes?.(sessionId)) } catch {}
         if (archived) {
           await registry.unarchiveSession(sessionId)
-          this.logger?.info?.(`[delta-chat] ${this.sessionPrefix} 取消归档 ${sessionId} 后继续`)
+          this.logger?.info?.(`[ouk] ${this.sessionPrefix} 取消归档 ${sessionId} 后继续`)
         }
       }
       const selection = this.#selection()
@@ -384,11 +384,11 @@ export class AgentBridge {
       })
       this.#bind(handle)
       this.turns = this.resumeTurns
-      this.logger?.info?.(`[delta-chat] ${this.sessionPrefix} resumed: ${sessionId} (turns ${this.turns})`)
+      this.logger?.info?.(`[ouk] ${this.sessionPrefix} resumed: ${sessionId} (turns ${this.turns})`)
       try { this.onResume?.({ ok: true, id: sessionId, turns: this.turns }) } catch {}
       return true
     } catch (error) {
-      this.logger?.warn?.(`[delta-chat] ${this.sessionPrefix} resume failed: ${error?.message || error}`)
+      this.logger?.warn?.(`[ouk] ${this.sessionPrefix} resume failed: ${error?.message || error}`)
       try { this.onResume?.({ ok: false, id: sessionId, error: String(error?.message || error) }) } catch {}
       return false
     }
@@ -478,7 +478,7 @@ export class AgentBridge {
     if (this.breakerReason) return
     this.breakerReason = reason
     this.cancelled = true
-    this.logger?.warn?.(`[delta-chat] ${this.sessionPrefix} breaker tripped: ${reason}`)
+    this.logger?.warn?.(`[ouk] ${this.sessionPrefix} breaker tripped: ${reason}`)
     try { this.agent?.cancel?.({ kind: 'user' }) } catch {}
   }
 
@@ -497,7 +497,7 @@ export class AgentBridge {
       agent.steer(userMessage(prompt))
       return true
     } catch (error) {
-      this.logger?.warn?.(`[delta-chat] ${this.sessionPrefix} steer failed: ${error?.message || error}`)
+      this.logger?.warn?.(`[ouk] ${this.sessionPrefix} steer failed: ${error?.message || error}`)
       return false
     }
   }
@@ -572,7 +572,7 @@ export class AgentBridge {
     this.sessionId = null
     if (handle) {
       await handle.dispose().catch((error) => {
-        this.logger?.warn?.(`[delta-chat] ${this.sessionPrefix} agent dispose: ${error?.message || error}`)
+        this.logger?.warn?.(`[ouk] ${this.sessionPrefix} agent dispose: ${error?.message || error}`)
       })
     }
     // Rotating to a fresh session: the old one has done its job, put it in
@@ -580,7 +580,7 @@ export class AgentBridge {
     // its own batch elsewhere (the callback checks that flag).
     if (sessionId && this.onRotate) {
       try { await this.onRotate(sessionId) } catch (error) {
-        this.logger?.warn?.(`[delta-chat] ${this.sessionPrefix} archive on rotate: ${error?.message || error}`)
+        this.logger?.warn?.(`[ouk] ${this.sessionPrefix} archive on rotate: ${error?.message || error}`)
       }
     }
   }
