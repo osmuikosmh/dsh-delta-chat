@@ -22,7 +22,7 @@ function load(filePath) {
   return { ...definition.factory((name) => react), bundleId: definition.id }
 }
 
-test('delta client registers its settings section and the core adapter tab', () => {
+test('delta client registers only the core adapter tab', () => {
   const mod = load(file)
   assert.equal(mod.bundleId, 'dsh-ouk-delta-chat', 'bundle id must match the package name')
   assert.deepEqual(mod.inject, ['slots'])
@@ -31,7 +31,7 @@ test('delta client registers its settings section and the core adapter tab', () 
   let injections = 0
   const ctx = {
     slots: {
-      inject: (name, run) => { injections += 1; assert.ok(['settings.section', 'ouk.settings.tab'].includes(name), name); run() },
+      inject: (name, run) => { injections += 1; assert.equal(name, 'ouk.settings.tab'); run() },
       register: (declaration, Component) => {
         if (declaration.name === 'settings.section') sections.push({ id: declaration.id, label: declaration.label?.(), Component })
         else tabs.push({ slot: declaration.name, id: declaration.id, Component })
@@ -39,10 +39,8 @@ test('delta client registers its settings section and the core adapter tab', () 
     },
   }
   mod.apply(ctx)
-  assert.equal(injections, 2, 'one inject for the section, one for the adapter tab')
-  assert.equal(sections.length, 1)
-  assert.equal(sections[0].id, 'ouk-delta-chat')
-  assert.equal(sections[0].label, 'Delta Chat 适配器')
+  assert.equal(injections, 1)
+  assert.equal(sections.length, 0, 'no standalone settings section any more')
   assert.equal(tabs.length, 1)
   assert.equal(tabs[0].slot, 'ouk.settings.tab')
   assert.equal(tabs[0].id, 'delta-chat')

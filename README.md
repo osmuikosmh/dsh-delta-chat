@@ -49,7 +49,7 @@ pnpm dsh plugin add /data/data/com.termux/files/home/dsh_ext/packages/delta
 dsh --profile ouk-web        # 需要先给 ouk-web 配好端口
 ```
 
-设置页应出现 `Ouk core`（状态/提示词/记忆/时间/适配器五个 Tab）和 `Delta Chat 适配器` 卡片；换成没有 delta 的 profile 时，适配器 Tab 显示「还没有适配器」。
+设置页只应有 `Ouk core`（状态/提示词/记忆/时间/适配器五个 Tab）；适配器卡片嵌在「适配器」Tab 里，默认收起。换成没有 delta 的 profile 时，该 Tab 显示「还没有适配器」。
 
 ### 冒烟/端到端
 
@@ -69,7 +69,7 @@ dsh --profile ouk-e2e "只回复 boot-check"   # 启动日志里不应有 “did
 1. 停掉旧的：`/delta_chat_stop`（1.x 命令）
 2. 把 profile 的依赖从 `link:.../dsh_ext` 换成 `link:.../dsh_ext/packages/core` + `link:.../dsh_ext/packages/delta`
 3. 重启 DSH；首次启动自动迁移，`~/.dsh/delta-chat` 原样保留
-4. 设置页会看到 `Ouk core`（五个 Tab）和 `Delta Chat 适配器` 两张卡
+4. 设置页会看到 `Ouk core`（五个 Tab），Delta Chat 的卡片在「适配器」Tab 里（默认收起）
 
 1.x 的说明留作参考（工具名均为旧名）：
 

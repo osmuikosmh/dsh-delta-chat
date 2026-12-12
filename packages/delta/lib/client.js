@@ -22,8 +22,6 @@ window.__ModuleLoader__.load({
       account: "accountId",
       invite: "邀请链接",
       none: "（还没有账号，点“重启”会申请一个）",
-      restart: "重启",
-      stop: "停止",
       busy: "处理中…",
       copy: "复制",
       copied: "已复制",
@@ -139,22 +137,13 @@ window.__ModuleLoader__.load({
               value: draft[field.key] ?? "",
               onChange: (event) => setDraft({ ...draft, [field.key]: event.target.value }),
             }))),
-          h(Button, { variant: "primary", size: "sm", disabled: busy === "settings", onClick: saveSettings }, busy === "settings" ? T.busy : "保存")),
-        h("div", { style: css.actions },
-          h(Button, { variant: "outline", size: "sm", disabled: Boolean(busy), onClick: () => run("restart") }, busy === "restart" ? T.busy : T.restart),
-          h(Button, { variant: "outline", size: "sm", disabled: Boolean(busy), onClick: () => run("stop") }, busy === "stop" ? T.busy : T.stop)))
+          h(Button, { variant: "primary", size: "sm", disabled: busy === "settings", onClick: saveSettings }, busy === "settings" ? T.busy : "保存")))
     }
 
     function apply(ctx) {
-      ctx.slots.inject("settings.section", () => ctx.slots.register({
-        name: "settings.section",
-        id: "ouk-delta-chat",
-        order: 10,
-        label: () => "Delta Chat 适配器",
-      }, Section))
-      // Also appear inside the core's own 「适配器」 tab, next to any other
-      // transport. Warp it in `inject` so the card appears even when the core
-      // section registers after this plugin.
+      // The adapter card lives inside Ouk core's 「适配器」 tab; there is no
+      // separate settings section of its own. Wrap the registration in
+      // `inject` so it lands even when the core section registers later.
       ctx.slots.inject("ouk.settings.tab", () => ctx.slots.register({
         name: "ouk.settings.tab",
         id: "delta-chat",
