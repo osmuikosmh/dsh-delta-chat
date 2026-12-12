@@ -106,7 +106,12 @@ const TAB_ICONS = {
       saved: "已保存",
       settings: "内核设置",
       settingsHint: "这些是内核的旋钮：节奏、记忆上限、子智能体限制。适配器的设置在各适配器卡片里。",
-      memoryHint: "每个会话的长期记忆由子智能体自己压缩；这里只读，用来确认它记得住什么。",
+      memoryHint: "每个会话的长期记忆由子智能体自己压缩；点右侧「编辑」可查看、修改记忆与原文。",
+      edit: "编辑",
+      cancel: "取消",
+      memoryLabel: "记忆（压缩后）",
+      transcriptLabel: "原文（一行一条，我: / 对方:）",
+      memorySaved: "记忆已保存",
       turns: "条原文",
       memoryChars: "字记忆",
       noMemory: "还没有压缩记忆",
@@ -296,6 +301,7 @@ const TAB_ICONS = {
       const [persona, setPersona] = useState("")
       const [style, setStyle] = useState("")
       const [busy, setBusy] = useState("")
+      const [memoryEdit, setMemoryEdit] = useState(null)
       const [note, setNote] = useState("")
       const [draft, setDraft] = useState({})
       const [merge, setMerge] = useState({})
@@ -458,12 +464,44 @@ const TAB_ICONS = {
 
       const memory = h("div", { style: css.wrap },
         h("div", { style: css.muted }, TEXTS.memoryHint),
-        conversations.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : conversations.map((conversation) => h("div", { key: conversation.key, style: css.card },
-          h("div", { style: { ...css.row, borderBottom: "none" } },
-            h("span", { style: css.value }, `${conversation.name || conversation.key}${conversation.isGroup ? "（群）" : ""}`),
-            h("span", { style: css.muted }, `${conversation.turns} ${TEXTS.turns} · ${conversation.memoryChars} ${TEXTS.memoryChars}`)),
-          h("div", { style: css.muted }, conversation.mood ? `${conversation.mood}` : "")
-        )))
+        conversations.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : conversations.map((conversation) => {
+          const open = memoryEdit?.key === conversation.key
+          return h("div", { key: conversation.key, style: css.card },
+            h("div", { style: { ...css.row, borderBottom: "none" } },
+              h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, `${conversation.name || conversation.key}${conversation.isGroup ? "（群）" : ""}`),
+              h("span", { style: css.muted }, `${conversation.turns} ${TEXTS.turns} · ${conversation.memoryChars} ${TEXTS.memoryChars}`),
+              h(Button, {
+                variant: "outline", size: "sm",
+                onClick: () => setMemoryEdit(open ? null : {
+                  key: conversation.key,
+                  memory: conversation.memory || "",
+                  transcript: conversation.transcript || "",
+                }),
+              }, open ? TEXTS.cancel : TEXTS.edit)),
+            open ? h("div", { style: { ...css.wrap, marginTop: 8 } },
+              h("div", { style: css.label }, TEXTS.memoryLabel),
+              h("textarea", {
+                className: "ouk-textarea", spellCheck: false,
+                value: memoryEdit.memory,
+                onChange: (event) => setMemoryEdit({ ...memoryEdit, memory: event.target.value }),
+              }),
+              h("div", { style: css.label }, TEXTS.transcriptLabel),
+              h("textarea", {
+                className: "ouk-textarea", style: { minHeight: 160 }, spellCheck: false,
+                value: memoryEdit.transcript,
+                onChange: (event) => setMemoryEdit({ ...memoryEdit, transcript: event.target.value }),
+              }),
+              h(Button, {
+                variant: "primary", size: "sm", disabled: busy === "saveMemory",
+                onClick: async () => {
+                  await runAction("saveMemory", { key: memoryEdit.key, memory: memoryEdit.memory, transcript: memoryEdit.transcript })
+                  setMemoryEdit(null)
+                },
+              }, busy === "saveMemory" ? TEXTS.saving : TEXTS.save))
+              : null,
+            h("div", { style: css.muted }, conversation.mood ? `${conversation.mood}` : "")
+          )
+        }))
 
       const time = h("div", { style: css.wrap }, h("div", { style: css.muted }, TEXTS.timeHint))
 

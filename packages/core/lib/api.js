@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { CORE_SETTINGS } from './settings.js'
+import { formatTranscript, replaceTranscript } from './history.js'
 
 const API_PATH = '/dsh-ouk/api'
 
@@ -94,8 +95,11 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
       isGroup: Boolean(conversation.isGroup),
       personId: conversation.personId,
       turns: (conversation.history || []).length,
+      memory: String(conversation.memory || ''),
       memoryChars: String(conversation.memory || '').length,
-      memories: Object.keys(conversation.memories || {}).length,
+      memories: { ...(conversation.memories || {}) },
+      memoryCount: Object.keys(conversation.memories || {}).length,
+      transcript: formatTranscript(conversation, { limit: 400 }),
       mood: conversation.mood || '',
       lastIncomingAt: conversation.lastIncomingAt || 0,
     })),
@@ -124,6 +128,23 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
           if (body.action === 'saveStyle') {
             await fs.writeFile(styleFile, String(body.text ?? ''))
             core.audit('settings.style', { chars: String(body.text ?? '').length })
+            return reply(res, 200, { ok: true, state: await state() })
+          }
+          if (body.action === 'saveMemory') {
+            const conversation = core.state.conversations[String(body.key || '')]
+            if (!conversation) return reply(res, 404, { ok: false, error: '没有这个会话' })
+            if (typeof body.memory === 'string') conversation.memory = body.memory
+            if (typeof body.transcript === 'string') replaceTranscript(conversation, body.transcript)
+            await core.save()
+            core.audit('memory.edit', { key: conversation.key, chars: String(conversation.memory || '').length })
+            return reply(res, 200, { ok: true, state: await state() })
+          }
+          if (body.action === 'setPersonLongMemory') {
+            const person = core.person(body.personId)
+            if (!person) return reply(res, 404, { ok: false, error: '没有这个人' })
+            person.longMemory = String(body.text ?? '')
+            await core.save()
+            core.audit('memory.person', { personId: person.id, chars: person.longMemory.length })
             return reply(res, 200, { ok: true, state: await state() })
           }
           if (body.action === 'setOwner') {

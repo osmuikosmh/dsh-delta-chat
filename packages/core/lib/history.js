@@ -61,3 +61,33 @@ export function lastIncoming(conversation) {
 export function countSince(conversation, ts) {
   return (conversation?.history || []).filter((item) => Number(item.ts) >= ts).length
 }
+
+/** The transcript as the settings page shows it: one line per message. */
+export function formatTranscript(conversation, { limit = 400 } = {}) {
+  const history = conversation?.history || []
+  const tail = history.slice(-limit)
+  return tail
+    .map((item) => `${item.role === 'me' ? '我' : item.role === 'system' ? '系统' : '对方'}: ${String(item.text || '').replace(/\n/g, ' ')}`)
+    .join('\n')
+}
+
+/**
+ * Replace a transcript from the settings page. Lines are "我: …" / "对方: …";
+ * anything else counts as the other side speaking. Timestamps are renumbered
+ * so the order stays consistent; `historySeq` keeps growing (memory uses it).
+ */
+export function replaceTranscript(conversation, text) {
+  if (!conversation) return 0
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n').map((line) => line.trim()).filter(Boolean)
+  const now = Date.now() / 1000
+  conversation.history = lines.map((line, index) => {
+    const match = /^(我|对方|他|她|系统)[:：]\s*(.*)$/.exec(line)
+    const role = match ? (match[1] === '我' ? 'me' : match[1] === '系统' ? 'system' : 'friend') : 'friend'
+    const body = match ? match[2] : line
+    conversation.historySeq = (Number(conversation.historySeq) || 0) + 1
+    return { role, text: body, ts: now - (lines.length - index) / 1000, seq: conversation.historySeq }
+  })
+  // Memory already read up to here; do not re-summarise the edited lines.
+  conversation.memoryUpto = conversation.historySeq
+  return conversation.history.length
+}
