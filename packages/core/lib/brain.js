@@ -110,14 +110,16 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
     const system = await systemFor(person)
     let text = ''
     let askMore = null
+    const asText = (answer) => (typeof answer === 'string' ? answer : String(answer?.text ?? ''))
     if (ask) {
-      text = await ask({ prompt, system, conversation, person })
-      askMore = () => ask({ prompt: core.setting('continueText'), system, conversation, person })
+      text = asText(await ask({ prompt, system, conversation, person }))
+      askMore = async () => asText(await ask({ prompt: core.setting('continueText'), system, conversation, person }))
     } else {
       const bridge = bridgeFor(conversation, person)
       if (!bridge) return []
       bridge.__system = system
-      text = await bridge.ask(prompt, { timeoutMs: timeoutMs() })
+      // The bridge hands back `{ text, tools, ... }`; older brains got a bare string.
+      text = asText(await bridge.ask(prompt, { timeoutMs: timeoutMs() }))
       askMore = () => bridge.followup(core.setting('continueText'))
     }
     text = await finish(text, askMore)

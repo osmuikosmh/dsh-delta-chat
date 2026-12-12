@@ -98,3 +98,21 @@ test('engine + brain + loopback adapter: a full turn writes history and sends', 
   assert.equal(core.conversation('loopback', 'c3').history.length, 2)
   await core.stop()
 })
+
+test('a brain answer shaped as an object still sends its text', async () => {
+  const { core } = await setup()
+  // Mirror what AgentBridge.ask returns; the old code stringified the whole
+  // object and Delta Chat showed "[object Object]".
+  const brain = createBrain(core, { ask: async () => ({ text: '在的', tools: [], interrupted: false }) })
+  const replies = await brain({ message: { text: '在吗' }, chat: { id: 't' } }, {
+    conversation: { key: 'loopback:t', history: [], memory: '' },
+    person: null,
+  })
+  assert.deepEqual(replies, ['在的'])
+  await core.stop()
+})
+
+test('normalizeReply unwraps objects inside arrays and keeps strings', async () => {
+  const { normalizeReply } = await import('../lib/engine.js')
+  assert.deepEqual(normalizeReply([{ text: '一' }, '二', { nope: true }]), ['一', '二'])
+})

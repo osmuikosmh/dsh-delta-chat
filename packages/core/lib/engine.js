@@ -163,7 +163,11 @@ export class Engine {
 export function normalizeReply(reply) {
   if (reply === null || reply === undefined) return []
   if (typeof reply === 'string') return reply.trim() ? [reply.trim()] : []
-  if (Array.isArray(reply)) return reply.map((item) => String(item ?? '').trim()).filter(Boolean)
+  if (Array.isArray(reply)) {
+    return reply
+      .map((item) => (item && typeof item === 'object' ? String(item.text ?? '') : String(item ?? '')).trim())
+      .filter(Boolean)
+  }
   if (Array.isArray(reply.texts)) return normalizeReply(reply.texts)
   if (typeof reply.text === 'string') return normalizeReply(reply.text)
   return []
