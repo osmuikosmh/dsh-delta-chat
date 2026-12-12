@@ -127,6 +127,15 @@ export class OukCore {
       this.settings.load()
     }
     this.state = await this.#loadState()
+    // From here on saves are allowed: before this point `state` is the empty
+    // skeleton, and an adapter that attached during plugin load would have
+    // written it over the real file.
+    this.loaded = true
+    this.audit('core.state_loaded', {
+      people: Object.keys(this.state.people || {}).length,
+      conversations: Object.keys(this.state.conversations || {}).length,
+      version: this.state.version,
+    })
     // A code to hand the first person who should own this bot.
     ensurePairCode(this)
     this.running = true
@@ -200,6 +209,14 @@ export class OukCore {
 
   /** Serialized: many small writes (dedupe, people) queue instead of racing. */
   save() {
+    if (!this.loaded) return Promise.resolve()
+    const people = Object.keys(this.state.people || {}).length
+    const conversations = Object.keys(this.state.conversations || {}).length
+    if (people === 0 && conversations === 0 && (this._lastPeople || 0) > 0) {
+      this.audit('core.save_emptied', { was: this._lastPeople })
+      this.logger?.warn?.('[ouk] state 从非空被写成了空，已记录 core.save_emptied')
+    }
+    this._lastPeople = people
     const dir = this.root
     const target = this.stateFile
     const body = () => JSON.stringify(this.state, null, 2)

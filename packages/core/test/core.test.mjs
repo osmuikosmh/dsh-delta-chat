@@ -131,3 +131,21 @@ test('a corrupt state.json is backed up and refuses to start empty', async () =>
   assert.ok(files.some((name) => name.startsWith('state.json.corrupt-')), 'backup kept')
   assert.equal(fs.readFileSync(path.join(root, 'state.json'), 'utf8'), '{"people": {oops', 'original untouched')
 })
+
+test('an adapter attaching before start does not overwrite the saved state', async () => {
+  const home = tempDir('ouk-preload-')
+  const root = path.join(home, 'ouk')
+  fs.mkdirSync(root, { recursive: true })
+  const saved = { version: 3, people: { p1: { id: 'p1', name: '小明', identities: [] } }, conversations: {} }
+  fs.writeFileSync(path.join(root, 'state.json'), JSON.stringify(saved))
+  process.env.DSH_HOME = home
+  const { loopbackAdapter } = await import('./adapters/loopback.mjs')
+  const core = new OukCore({ logger: { warn() {} } })
+  // The delta plugin attaches its adapter while the plugin loads, i.e. before start().
+  await core.attachAdapter(loopbackAdapter())
+  await core.start()
+  assert.equal(Object.keys(core.state.people).length, 1)
+  const onDisk = JSON.parse(fs.readFileSync(path.join(root, 'state.json'), 'utf8'))
+  assert.equal(Object.keys(onDisk.people).length, 1)
+  await core.stop()
+})
