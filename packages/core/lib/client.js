@@ -113,8 +113,8 @@ window.__ModuleLoader__.load({
       tab: {
         position: "relative",
         zIndex: 1,
-        flex: "0 0 86px",
-        width: 86,
+        flex: "1 1 86px",
+        minWidth: 86,
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
