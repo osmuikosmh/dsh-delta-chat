@@ -3,7 +3,7 @@ import { Engine } from './lib/engine.js'
 import { Outbound } from './lib/outbound.js'
 import { registerCoreApi } from './lib/api.js'
 import { createBrain } from './lib/brain.js'
-import { AgentBridge } from './lib/agent-bridge.js'
+import { AgentBridge, serviceOf } from './lib/agent-bridge.js'
 import { MemoryKeeper } from './lib/memory.js'
 import { fadeMood } from './lib/mood.js'
 import { MEMORY_RULES } from './lib/persona.js'
@@ -12,7 +12,7 @@ import { registerTool as registerAliased } from './lib/aliases.js'
 import { ScheduleBook } from './lib/schedule.js'
 
 export const name = 'dsh-ouk-core'
-export const inject = ['tools']
+export const inject = ['tools', 'agents']
 
 const OUTPUT_SCHEMA = {
   type: 'object',
@@ -35,7 +35,7 @@ export function apply(ctx, rawConfig = {}) {
   ctx.provide('oukCore', core)
   // Memory compression runs in its own tiny agent: the chat agent must never
   // spend its context rewriting its own memory.
-  const agents = typeof ctx.get === 'function' ? ctx.get('agents') : null
+  const agents = serviceOf(ctx, 'agents')
   const memoryAgent = agents
     ? new AgentBridge(ctx, { logger: ctx.logger, systemPrompt: MEMORY_RULES, sessionPrefix: 'ouk-memory', grouped: true, permissions: 'read-only' })
     : null

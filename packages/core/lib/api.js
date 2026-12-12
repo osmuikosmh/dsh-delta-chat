@@ -78,8 +78,12 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
       name: person.name,
       isOwner: Boolean(person.isOwner),
       identities: person.identities || [],
+      model: person.model || null,
     })),
+    defaults: { model: core.defaultSelection() },
+    catalog: await core.modelCatalog(),
     conversations: Object.values(core.state.conversations).map((conversation) => ({
+      sessionId: conversation.sessionId || null,
       key: conversation.key,
       adapterId: conversation.adapterId,
       chatId: conversation.chatId,
@@ -131,6 +135,10 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
           if (body.action === 'saveConfig') {
             const values = await core.saveSettings(body.values || {})
             return reply(res, 200, { ok: true, values, state: await state() })
+          }
+          if (body.action === 'setPersonModel') {
+            const model = await core.setPersonModel(body.personId, body.selection || null)
+            return reply(res, 200, { ok: true, model, state: await state() })
           }
           if (body.action === 'setAdapterEnabled') {
             const status = await core.setAdapterEnabled(body.id, body.enabled !== false)

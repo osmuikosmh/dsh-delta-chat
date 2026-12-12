@@ -730,6 +730,80 @@ export class OukCore {
 
   // ── status ───────────────────────────────────────────────────────────────
 
+  /** Default chat model for everyone; empty means the deployment default. */
+  defaultSelection() {
+    const provider = String(this.setting('chatProvider') || '').trim()
+    const model = String(this.setting('chatModel') || '').trim()
+    if (!provider || !model) return null
+    const effort = String(this.setting('chatEffort') || '').trim()
+    return { provider, model, ...(effort ? { reasoningEffort: effort } : {}) }
+  }
+
+  /** A person's own choice wins over the default. */
+  selectionFor(person) {
+    const own = person?.model
+    if (own?.provider && own?.model) {
+      return { provider: own.provider, model: own.model, ...(own.reasoningEffort ? { reasoningEffort: String(own.reasoningEffort) } : {}) }
+    }
+    return this.defaultSelection()
+  }
+
+  /** Pin (or clear) one person's chat model; `null` falls back to the default. */
+  async setPersonModel(personId, selection) {
+    const person = this.person(personId)
+    if (!person) throw new Error(`没有这个用户：${personId}`)
+    const provider = String(selection?.provider || '').trim()
+    const model = String(selection?.model || '').trim()
+    if (!provider || !model) {
+      delete person.model
+    } else {
+      const effort = String(selection?.reasoningEffort || '').trim()
+      person.model = { provider, model, ...(effort ? { reasoningEffort: effort } : {}) }
+    }
+    person.updatedAt = Date.now()
+    await this.save()
+    this.audit('person.model', { personId: person.id, model: person.model || null })
+    return person.model || null
+  }
+
+  /** Provider/model/effort catalog from the Host LLM registry (30s cache). */
+  async modelCatalog() {
+    const now = Date.now()
+    if (this._catalog && now - this._catalog.at < 30_000) return this._catalog.value
+    const { serviceOf } = await import('./agent-bridge.js')
+    const value = { groups: [], failures: [] }
+    try {
+      const llm = serviceOf(this.ctx, 'llm')
+      if (!llm?.listProviders) throw new Error('llm 服务不可用')
+      for (const provider of llm.listProviders()) {
+        try {
+          const models = await llm.listModels(provider.id)
+          const entries = []
+          for (const model of models) {
+            let reasoning
+            try {
+              const info = await llm.resolveModelInfo(provider.id, model.id)
+              if (info?.reasoning) {
+                reasoning = {
+                  efforts: (info.reasoning.efforts || []).map((effort) => ({ id: effort.id, name: effort.name })),
+                  ...(info.reasoning.defaultEffort ? { defaultEffort: info.reasoning.defaultEffort } : {}),
+                }
+              }
+            } catch {}
+            entries.push({ id: model.id, name: model.name, ...(reasoning ? { reasoning } : {}) })
+          }
+          if (entries.length) value.groups.push({ id: provider.id, name: provider.name || provider.id, models: entries })
+        } catch (error) {
+          value.failures.push({ id: provider.id, message: String(error?.message || error) })
+        }
+      }
+    } catch (error) {
+      value.failures.push({ id: 'llm', message: String(error?.message || error) })
+    }
+    this._catalog = { at: now, value }
+    return value
+  }
+
   status() {
     return {
       running: this.running,

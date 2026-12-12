@@ -71,6 +71,10 @@ window.__ModuleLoader__.load({
       stopped: "已停止",
       dataDir: "数据目录",
       owner: "主人",
+      model: "对话模型",
+      effort: "思考等级",
+      modelDefault: "默认（用上面的默认对话模型）",
+      effortDefault: "模型默认",
       unbound: "未绑定",
       people: "人",
       conversations: "会话",
@@ -315,6 +319,15 @@ window.__ModuleLoader__.load({
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.owner), h("span", { style: css.value }, owner ? `${owner.name || owner.id} · ${(owner.identities || []).map((item) => item.address).join(" / ")}` : TEXTS.unbound)),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.people), h("span", { style: css.value }, String(people.length))),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.conversations), h("span", { style: css.value }, String(conversations.length)))),
+        h("div", { style: css.card },
+          h("div", { style: css.label }, TEXTS.model),
+          h("div", { style: { display: "flex", gap: 8, minWidth: 0 } },
+            modelSelect(state?.defaults?.model, (next) => runAction("saveConfig", {
+              values: { chatProvider: next?.provider || "", chatModel: next?.model || "", chatEffort: next?.reasoningEffort || "" },
+            }), true),
+            effortSelect(state?.defaults?.model, (next) => runAction("saveConfig", {
+              values: { chatProvider: next?.provider || "", chatModel: next?.model || "", chatEffort: next?.reasoningEffort || "" },
+            })))),
         h("div", { style: css.label }, TEXTS.settings),
         h("div", { style: css.muted }, TEXTS.settingsHint),
         (state?.settings || []).map((field) => h("div", { key: field.key, style: css.row },
@@ -350,6 +363,38 @@ window.__ModuleLoader__.load({
 
       const time = h("div", { style: css.wrap }, h("div", { style: css.muted }, TEXTS.timeHint))
 
+      const catalogModels = []
+      for (const group of state?.catalog?.groups || []) {
+        for (const model of group.models || []) catalogModels.push({ ...model, provider: group.id, providerName: group.name })
+      }
+      const modelKey = (provider, model) => `${provider}::${model}`
+      const modelSelect = (current, onChange, includeDefault) => h("select", {
+        style: css.input,
+        value: current?.provider && current?.model ? modelKey(current.provider, current.model) : "",
+        onChange: (event) => {
+          const value = event.target.value
+          if (!value) return onChange(null)
+          const [provider, model] = value.split("::")
+          const entry = catalogModels.find((item) => modelKey(item.provider, item.id) === value)
+          const effort = entry?.reasoning?.defaultEffort
+          onChange({ provider, model, ...(effort ? { reasoningEffort: effort } : {}) })
+        },
+      },
+        includeDefault ? h("option", { value: "" }, TEXTS.modelDefault) : null,
+        catalogModels.map((item) => h("option", { key: modelKey(item.provider, item.id), value: modelKey(item.provider, item.id) }, `${item.providerName} · ${item.name}`)))
+      const effortSelect = (current, onChange) => {
+        const entry = catalogModels.find((item) => item.provider === current?.provider && item.id === current?.model)
+        const efforts = entry?.reasoning?.efforts || []
+        if (efforts.length === 0) return null
+        return h("select", {
+          style: css.input,
+          value: current?.reasoningEffort || "",
+          onChange: (event) => onChange({ ...current, reasoningEffort: event.target.value }),
+        },
+          h("option", { value: "" }, TEXTS.effortDefault),
+          efforts.map((effort) => h("option", { key: effort.id, value: effort.id }, effort.name)))
+      }
+
       const peopleTab = h("div", { style: css.wrap },
         h("div", { style: css.muted }, TEXTS.peopleHint),
         people.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : people.map((person) => {
@@ -362,6 +407,15 @@ window.__ModuleLoader__.load({
                 onClick: () => runAction("setOwner", { personId: person.id }),
               }, TEXTS.setOwner)),
             (person.identities || []).map((identity) => h("div", { key: `${identity.adapterId}:${identity.address}`, style: css.muted }, `${identity.adapterId} · ${identity.address}`)),
+            h("div", { style: { ...css.row, gap: 8, alignItems: "center" } },
+              h("span", { style: css.label }, TEXTS.model),
+              h("span", { style: { display: "flex", gap: 8, flex: 1, minWidth: 0 } },
+                modelSelect(person.model, (next) => runAction("setPersonModel", { personId: person.id, selection: next }), true),
+                effortSelect(person.model, (next) => runAction("setPersonModel", { personId: person.id, selection: next })))),
+            (conversations.filter((item) => item.personId === person.id).length
+              ? h("div", { style: css.muted }, conversations.filter((item) => item.personId === person.id)
+                .map((item) => `${item.sessionId ? "会话 " + String(item.sessionId).slice(0, 8) : "还没有会话"} · ${item.turns} ${TEXTS.turns}`).join(" / "))
+              : null),
             h("div", { style: css.muted }, TEXTS.merge),
             h("div", { style: { display: "flex", gap: 6, alignItems: "center" } },
               h(TextField, { placeholder: TEXTS.adapterId, value: form.adapterId, onChange: (event) => setMerge({ ...merge, [person.id]: { ...form, adapterId: event.target.value } }) }),

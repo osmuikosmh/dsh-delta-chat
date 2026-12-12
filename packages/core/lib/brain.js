@@ -1,6 +1,6 @@
 import path from 'node:path'
 
-import { AgentBridge } from './agent-bridge.js'
+import { AgentBridge, serviceOf } from './agent-bridge.js'
 import { composeSystemPrompt, friendPrompt, nowParts } from './persona.js'
 
 /** person + conversation in the shape the prompt builders expect. */
@@ -54,10 +54,12 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
   function bridgeFor(conversation, person) {
     const key = conversation.key
     if (bridges.has(key)) return bridges.get(key)
-    const agents = ctx && typeof ctx.get === 'function' ? ctx.get('agents') : null
+    const agents = ctx ? serviceOf(ctx, 'agents') : null
     if (!agents) return null
+    const selection = core.selectionFor(person)
     const bridge = new AgentBridge(ctx, {
       logger,
+      selection,
       cwd: path.join(core.personDir(person?.id || conversation.personId), 'workspace'),
       sessionPrefix: 'ouk',
       permissions: person?.isOwner ? 'danger-full-access' : 'read-only',

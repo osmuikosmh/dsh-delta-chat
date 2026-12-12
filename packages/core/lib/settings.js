@@ -23,6 +23,9 @@ export const CORE_SETTINGS = [
   { key: 'quietEnd', label: '免打扰结束（HH:MM，空=关）', kind: 'text', fallback: '' },
   { key: 'retryEveryMinutes', label: '适配器重试间隔（分钟）', kind: 'number', fallback: 30, min: 1, max: 1440 },
   { key: 'retryMax', label: '适配器最多重试几次', kind: 'number', fallback: 8, min: 0, max: 100 },
+  { key: 'chatProvider', label: '默认对话模型 · provider', kind: 'text', fallback: '' },
+  { key: 'chatModel', label: '默认对话模型 · model', kind: 'text', fallback: '' },
+  { key: 'chatEffort', label: '默认思考等级（空=模型默认）', kind: 'text', fallback: '' },
 ]
 
 const BY_KEY = new Map(CORE_SETTINGS.map((item) => [item.key, item]))
