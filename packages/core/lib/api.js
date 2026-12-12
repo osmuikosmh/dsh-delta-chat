@@ -44,6 +44,30 @@ function forbidden(ctx, req) {
   }
 }
 
+/** Person memories live as `{ version, items }`; older shapes are tolerated. */
+function memoryItems(person) {
+  const memories = person?.memories
+  if (Array.isArray(memories)) return memories
+  if (Array.isArray(memories?.items)) return memories.items
+  return []
+}
+
+function setMemoryItems(person, items) {
+  if (Array.isArray(person.memories)) person.memories = items
+  else {
+    person.memories = person.memories || { version: 2 }
+    person.memories.items = items
+  }
+}
+
+/** The conversation an editor should show: the person's most recent one. */
+function memoryConversation(core, person) {
+  const list = Object.values(core.state.conversations || {})
+    .filter((conversation) => conversation.personId === person.id || conversation.address === person.address)
+    .sort((a, b) => (b.lastIncomingAt || b.createdAt || 0) - (a.lastIncomingAt || a.createdAt || 0))
+  return list[0] || null
+}
+
 /**
  * The settings page talks to the core through this one route. It is the only
  * place the browser half can read files or write prompts; everything it returns
@@ -109,7 +133,7 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
       model: person.model || null,
       // Memory is not shipped with the status payload: the page asks for it
       // only when someone opens the editor (see `readMemory`).
-      memoryCount: Object.keys(person.memories || {}).length,
+      memoryCount: memoryItems(person).length,
     })),
     defaults: { model: core.defaultSelection(), utility: core.utilitySelection() },
     catalog: await core.modelCatalog(),
@@ -163,11 +187,95 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
           if (body.action === 'readMemory') {
             const person = body.personId ? core.person(body.personId) : null
             if (!person) return reply(res, 404, { ok: false, error: '没有这个人' })
+            const section = String(body.section || 'all')
+            const offset = Math.max(0, Number(body.offset) || 0)
+            const limit = Math.min(50, Math.max(1, Number(body.limit) || 8))
+            if (section === 'items') {
+              const items = memoryItems(person)
+              return reply(res, 200, { ok: true, total: items.length, offset, items: items.slice(offset, offset + limit) })
+            }
+            if (section === 'long') {
+              return reply(res, 200, { ok: true, longMemory: String(person.longMemory || '') })
+            }
+            if (section === 'history') {
+              const conversation = memoryConversation(core, person)
+              if (!conversation) return reply(res, 200, { ok: true, total: 0, items: [], conversationKey: null })
+              const all = [...(conversation.history || [])].reverse()
+              return reply(res, 200, {
+                ok: true,
+                conversationKey: conversation.key,
+                total: all.length,
+                offset,
+                items: all.slice(offset, offset + limit).map((entry) => ({
+                  seq: entry.seq ?? null,
+                  role: entry.role,
+                  text: String(entry.text || ''),
+                  ts: entry.ts || 0,
+                })),
+              })
+            }
             return reply(res, 200, {
               ok: true,
-              memories: { ...(person.memories || {}) },
+              total: memoryItems(person).length,
               longMemory: String(person.longMemory || ''),
             })
+          }
+          if (body.action === 'saveMemoryItem') {
+            const person = core.person(body.personId)
+            if (!person) return reply(res, 404, { ok: false, error: '没有这个人' })
+            const items = memoryItems(person)
+            const item = items.find((entry) => entry.id === body.id) || null
+            const text = String(body.text ?? '').trim()
+            if (!item && !text) return reply(res, 400, { ok: false, error: '内容不能为空' })
+            const target = item || { id: `m${Date.now().toString(36)}`, created: Date.now(), uses: 0 }
+            target.text = text || target.text
+            if (body.level !== undefined) target.level = Math.max(1, Math.min(3, Number(body.level) || 1))
+            if (body.weight !== undefined) target.weight = Math.max(0, Math.min(1000, Number(body.weight) || 0))
+            if (Array.isArray(body.triggers)) target.triggers = body.triggers.map((word) => String(word)).filter(Boolean).slice(0, 8)
+            if (!item) {
+              items.push(target)
+              // `memoryItems` hands back a fresh array when the person has none
+              // yet, so write the container back explicitly.
+              setMemoryItems(person, items)
+            }
+            await core.save()
+            core.audit('memory.item_save', { personId: person.id, id: target.id })
+            return reply(res, 200, { ok: true, item: { ...target } })
+          }
+          if (body.action === 'deleteMemoryItem') {
+            const person = core.person(body.personId)
+            if (!person) return reply(res, 404, { ok: false, error: '没有这个人' })
+            const before = memoryItems(person)
+            const after = before.filter((entry) => entry.id !== body.id)
+            if (after.length === before.length) return reply(res, 404, { ok: false, error: '没有这条记忆' })
+            setMemoryItems(person, after)
+            await core.save()
+            core.audit('memory.item_delete', { personId: person.id, id: body.id })
+            return reply(res, 200, { ok: true })
+          }
+          if (body.action === 'editHistoryEntry') {
+            const person = core.person(body.personId)
+            if (!person) return reply(res, 404, { ok: false, error: '没有这个人' })
+            const conversation = memoryConversation(core, person)
+            if (!conversation) return reply(res, 404, { ok: false, error: '这个人还没有会话' })
+            const entry = (conversation.history || []).find((row) => row.seq === body.seq || row.id === body.seq)
+            if (!entry) return reply(res, 404, { ok: false, error: '没有这条原文' })
+            if (typeof body.text === 'string') entry.text = body.text
+            await core.save()
+            core.audit('memory.history_edit', { key: conversation.key, seq: entry.seq })
+            return reply(res, 200, { ok: true })
+          }
+          if (body.action === 'deleteHistoryEntry') {
+            const person = core.person(body.personId)
+            if (!person) return reply(res, 404, { ok: false, error: '没有这个人' })
+            const conversation = memoryConversation(core, person)
+            if (!conversation) return reply(res, 404, { ok: false, error: '这个人还没有会话' })
+            const before = conversation.history.length
+            conversation.history = conversation.history.filter((row) => row.seq !== body.seq && row.id !== body.seq)
+            if (conversation.history.length === before) return reply(res, 404, { ok: false, error: '没有这条原文' })
+            await core.save()
+            core.audit('memory.history_delete', { key: conversation.key, seq: body.seq })
+            return reply(res, 200, { ok: true })
           }
           if (body.action === 'saveMemory') {
             const conversation = core.state.conversations[String(body.key || '')]

@@ -180,3 +180,46 @@ test('the API can flip the master switch and reports it', async () => {
   assert.equal(state.body.enabled, false)
   await core.stop()
 })
+
+test('memory sections are paged and editable', async () => {
+  const home = tempDir('ouk-api-mem2-')
+  process.env.DSH_HOME = home
+  const { appendHistory } = await import('../lib/history.js')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  await core.attachAdapter(loopbackAdapter())
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'a@b', name: '小明' })
+  const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'c1', name: '小明' })
+  conversation.personId = person.personId
+  appendHistory(conversation, { role: 'friend', text: '第一句', ts: 1 })
+  appendHistory(conversation, { role: 'me', text: '第二句', ts: 2 })
+
+  const page = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'readMemory', personId: person.personId, section: 'items', offset: 0, limit: 8 } })
+  assert.equal(page.code, 200)
+  assert.equal(Array.isArray(page.body.items), true)
+
+  const saved = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST',
+    body: { action: 'saveMemoryItem', personId: person.personId, text: '喜欢猫', level: 2, weight: 300, triggers: ['猫'] },
+  })
+  assert.equal(saved.code, 200)
+  assert.equal(saved.body.item.weight, 300)
+  assert.deepEqual(saved.body.item.triggers, ['猫'])
+
+  const history = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'readMemory', personId: person.personId, section: 'history', offset: 0, limit: 10 } })
+  assert.equal(history.body.total, 2)
+  assert.equal(history.body.items[0].text, '第二句')
+
+  const edited = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST',
+    body: { action: 'editHistoryEntry', personId: person.personId, seq: history.body.items[0].seq, text: '改过了' },
+  })
+  assert.equal(edited.code, 200, JSON.stringify(edited.body))
+  assert.equal(core.conversation('loopback', 'c1').history.at(-1).text, '改过了')
+
+  const removed = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'deleteMemoryItem', personId: person.personId, id: saved.body.item.id } })
+  assert.equal(removed.code, 200)
+  await core.stop()
+})

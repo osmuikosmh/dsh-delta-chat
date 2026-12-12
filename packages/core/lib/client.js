@@ -115,6 +115,18 @@ const TAB_ICONS = {
       transcriptLabel: "原文（一行一条，我: / 对方:）",
       memorySaved: "记忆已保存",
       notes: "条笔记",
+      back: "返回",
+      memoryOf: "记忆 ·",
+      longMemory: "长期记忆",
+      memoryItems: "记忆条目",
+      history: "原文记录",
+      editMemoryItem: "编辑记忆条目",
+      editHistoryEntry: "编辑原文",
+      triggers: "触发词（逗号分隔）",
+      loading: "加载中…",
+      listEnd: "没有更多了",
+      delete: "删除",
+      deleting: "删除中…",
       masterSwitch: "总开关",
       masterSwitchHint: "关掉后内核完全静默：适配器停用、不再收消息、定时器暂停，数据不会动。",
       emptyMemory: "还没记下什么",
@@ -128,6 +140,23 @@ const TAB_ICONS = {
     }
 
     const css = {
+      sectionHead: {
+        display: "flex", alignItems: "center", gap: 8, width: "100%",
+        padding: "6px 0", border: "none", background: "none", cursor: "pointer",
+        color: "inherit", font: "inherit", textAlign: "left",
+      },
+      entryList: {
+        maxHeight: 340, overflowY: "auto", overflowX: "hidden",
+        display: "flex", flexDirection: "column", minWidth: 0,
+      },
+      entryRow: {
+        display: "flex", alignItems: "center", gap: 8, width: "100%", height: 46,
+        flex: "none", padding: "0 4px", border: "none", borderRadius: 8,
+        background: "none", color: "inherit", font: "inherit", cursor: "pointer",
+        textAlign: "left", overflow: "hidden",
+      },
+      entryText: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+      error: { color: "var(--dsw-alias-state-error-primary, #c0392b)", fontSize: 12 },
       wrap: { display: "flex", flexDirection: "column", gap: 14, height: "100%", minHeight: 0, minWidth: 0, width: "100%", boxSizing: "border-box", overflowY: "auto", paddingRight: 6 },
       intro: { color: "var(--dsw-alias-label-tertiary)", fontSize: 13, lineHeight: 1.6 },
       tabs: {
@@ -293,6 +322,251 @@ const TAB_ICONS = {
       return "var(--dsw-alias-bg-base)"
     }
 
+
+    /**
+     * Full memory editor. It is a page of its own: opening it clears the tab
+     * selection, and every section stays collapsed until clicked so the page
+     * never loads more than the part being looked at.
+     */
+    function MemoryEditor({ person, onClose }) {
+      const [open, setOpen] = useState(null)
+      const [longMemory, setLongMemory] = useState(null)
+      const [editing, setEditing] = useState(null)
+      const [draft, setDraft] = useState({ text: "", level: 1, weight: 100, triggers: "" })
+      const [busy, setBusy] = useState("")
+      const [error, setError] = useState("")
+      const [reload, setReload] = useState(0)
+
+      const openSection = async (id) => {
+        if (open === id) return setOpen(null)
+        setOpen(id)
+        setEditing(null)
+        if (id === "long" && longMemory === null) {
+          const data = await call("readMemory", { personId: person.id, section: "long" })
+          setLongMemory(data.ok ? String(data.longMemory || "") : "")
+        }
+      }
+
+      const loadItems = useCallback(async (offset) => {
+        const data = await call("readMemory", { personId: person.id, section: "items", offset, limit: 8 })
+        if (!data.ok) throw new Error(data.error || "读取失败")
+        return data
+      }, [person.id, reload])
+
+      const loadHistory = useCallback(async (offset) => {
+        const data = await call("readMemory", { personId: person.id, section: "history", offset, limit: 12 })
+        if (!data.ok) throw new Error(data.error || "读取失败")
+        return data
+      }, [person.id, reload])
+
+      const beginItem = (item) => {
+        setEditing({ kind: "item", id: item.id })
+        setDraft({
+          text: String(item.text || ""),
+          level: Number(item.level) || 1,
+          weight: Number(item.weight) || 0,
+          triggers: (item.triggers || []).join(", "),
+        })
+      }
+
+      const beginHistory = (entry) => {
+        setEditing({ kind: "history", seq: entry.seq })
+        setDraft({ text: String(entry.text || ""), level: 1, weight: 0, triggers: "" })
+      }
+
+      const save = async () => {
+        setBusy("save")
+        setError("")
+        try {
+          const result = editing?.kind === "item"
+            ? await call("saveMemoryItem", {
+              personId: person.id,
+              id: editing.id,
+              text: draft.text,
+              level: draft.level,
+              weight: draft.weight,
+              triggers: draft.triggers.split(",").map((word) => word.trim()).filter(Boolean),
+            })
+            : await call("editHistoryEntry", { personId: person.id, seq: editing.seq, text: draft.text })
+          if (!result.ok) throw new Error(result.error || "保存失败")
+          setEditing(null)
+          setReload((value) => value + 1)
+        } catch (err) {
+          setError(String(err?.message || err))
+        } finally {
+          setBusy("")
+        }
+      }
+
+      const remove = async () => {
+        setBusy("delete")
+        setError("")
+        try {
+          const action = editing?.kind === "item" ? "deleteMemoryItem" : "deleteHistoryEntry"
+          const result = await call(action, { personId: person.id, id: editing.id, seq: editing.seq })
+          if (!result.ok) throw new Error(result.error || "删除失败")
+          setEditing(null)
+          setReload((value) => value + 1)
+        } catch (err) {
+          setError(String(err?.message || err))
+        } finally {
+          setBusy("")
+        }
+      }
+
+      const saveLong = async () => {
+        setBusy("long")
+        try {
+          await call("setPersonLongMemory", { personId: person.id, text: longMemory || "" })
+        } finally {
+          setBusy("")
+        }
+      }
+
+      const row = (id, title, hint) => h("button", {
+        type: "button",
+        style: css.sectionHead,
+        "aria-expanded": open === id,
+        onClick: () => openSection(id),
+      },
+        h("span", { style: { ...css.value, flex: 1, textAlign: "left" } }, title),
+        h("span", { style: css.muted }, hint || ""),
+        h("svg", {
+          width: 14, height: 14, viewBox: "0 0 24 24", fill: "none",
+          style: { transform: open === id ? "rotate(180deg)" : "none", transition: "transform 160ms" },
+        }, h("path", { d: "M6 9l6 6 6-6", stroke: "currentColor", strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round" })))
+
+      const editorCard = editing ? h("div", { style: { ...css.card, marginBottom: 8 } },
+        h("div", { style: css.label }, editing.kind === "item" ? TEXTS.editMemoryItem : TEXTS.editHistoryEntry),
+        h("textarea", {
+          className: "ouk-textarea", spellCheck: false,
+          value: draft.text,
+          onChange: (event) => setDraft({ ...draft, text: event.target.value }),
+        }),
+        editing.kind === "item" ? h("div", { style: { display: "flex", gap: 8, minWidth: 0 } },
+          h(TextField, { type: "number", min: 1, max: 3, value: draft.level, onChange: (event) => setDraft({ ...draft, level: Number(event.target.value) || 1 }) }),
+          h(TextField, { type: "number", min: 0, max: 1000, value: draft.weight, onChange: (event) => setDraft({ ...draft, weight: Number(event.target.value) || 0 }) }),
+          h(TextField, { type: "text", placeholder: TEXTS.triggers, value: draft.triggers, onChange: (event) => setDraft({ ...draft, triggers: event.target.value }) }))
+          : null,
+        h("div", { style: { display: "flex", gap: 8, marginTop: 8 } },
+          h(Button, { variant: "primary", size: "sm", disabled: busy === "save", onClick: save }, busy === "save" ? TEXTS.saving : TEXTS.save),
+          h(Button, { variant: "outline", size: "sm", disabled: busy === "delete", onClick: remove }, busy === "delete" ? TEXTS.deleting : TEXTS.delete),
+          h(Button, { variant: "outline", size: "sm", onClick: () => setEditing(null) }, TEXTS.cancel)))
+        : null
+
+      return h("div", { style: css.wrap },
+        h("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 } },
+          h(Button, { variant: "outline", size: "sm", onClick: onClose }, TEXTS.back),
+          h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, `${TEXTS.memoryOf} ${person.name || person.id}`)),
+        error ? h("div", { style: css.error }, error) : null,
+
+        h("div", { style: css.card },
+          row("long", TEXTS.longMemory, longMemory === null ? "" : `${longMemory.length} 字`),
+          open === "long" ? h("div", { style: { paddingTop: 8 } },
+            h("textarea", {
+              className: "ouk-textarea", spellCheck: false,
+              value: longMemory ?? "",
+              onChange: (event) => setLongMemory(event.target.value),
+            }),
+            h(Button, { variant: "primary", size: "sm", disabled: busy === "long", onClick: saveLong }, busy === "long" ? TEXTS.saving : TEXTS.save))
+            : null),
+
+        h("div", { style: css.card },
+          row("items", TEXTS.memoryItems, ""),
+          open === "items" ? h("div", { style: { paddingTop: 8 } },
+            editorCard,
+            h(PagedList, {
+              resetKey: `items-${reload}`,
+              load: loadItems,
+              renderRow: (item) => h("button", {
+                key: item.id,
+                type: "button",
+                style: css.entryRow,
+                onClick: () => beginItem(item),
+              },
+                h("span", { style: { ...css.muted, width: 54, flex: "none" } }, `L${item.level || 1} · ${item.weight ?? 0}`),
+                h("span", { style: css.entryText }, String(item.text || ""))),
+            }))
+            : null),
+
+        h("div", { style: css.card },
+          row("history", TEXTS.history, ""),
+          open === "history" ? h("div", { style: { paddingTop: 8 } },
+            editorCard,
+            h(PagedList, {
+              resetKey: `history-${reload}`,
+              load: loadHistory,
+              rowHeight: 44,
+              renderRow: (entry) => h("button", {
+                key: `${entry.seq}-${entry.role}`,
+                type: "button",
+                style: css.entryRow,
+                onClick: () => beginHistory(entry),
+              },
+                h("span", { style: { ...css.muted, width: 40, flex: "none" } }, entry.role === "me" ? "我" : "他"),
+                h("span", { style: css.entryText }, String(entry.text || ""))),
+            }))
+            : null))
+    }
+
+    /**
+     * A lazily paged list: only the rows near the viewport are mounted, so a
+     * long memory costs nothing until it is scrolled into view, and rows that
+     * scroll far away are dropped again.
+     */
+    function PagedList({ load, renderRow, rowHeight = 46, resetKey = "" }) {
+      const [items, setItems] = useState([])
+      const [total, setTotal] = useState(0)
+      const [loading, setLoading] = useState(false)
+      const [scrollTop, setScrollTop] = useState(0)
+      const [height, setHeight] = useState(340)
+      const loadingRef = useRef(false)
+      const resetRef = useRef(resetKey)
+
+      const fetchPage = useCallback(async (offset) => {
+        if (loadingRef.current) return
+        loadingRef.current = true
+        setLoading(true)
+        try {
+          const data = await load(offset)
+          setItems((previous) => (offset === 0 ? data.items : [...previous, ...data.items]))
+          setTotal(Number(data.total) || 0)
+        } finally {
+          loadingRef.current = false
+          setLoading(false)
+        }
+      }, [load])
+
+      useEffect(() => {
+        resetRef.current = resetKey
+        setItems([])
+        setTotal(0)
+        setScrollTop(0)
+        fetchPage(0)
+      }, [resetKey, fetchPage])
+
+      const onScroll = (event) => {
+        const node = event.currentTarget
+        setScrollTop(node.scrollTop)
+        setHeight(node.clientHeight || 340)
+        if (node.scrollTop + node.clientHeight > items.length * rowHeight - 200 && items.length < total) fetchPage(items.length)
+      }
+
+      const start = Math.max(0, Math.floor(scrollTop / rowHeight) - 5)
+      const end = Math.min(items.length, Math.ceil((scrollTop + height) / rowHeight) + 6)
+      const rows = []
+      for (let index = 0; index < items.length; index += 1) {
+        if (index < start || index >= end) rows.push(h("div", { key: `gap-${index}`, style: { height: rowHeight } }))
+        else rows.push(renderRow(items[index], index))
+      }
+
+      return h("div", { style: css.entryList, onScroll },
+        items.length ? null : h("div", { style: css.muted }, loading ? TEXTS.loading : TEXTS.emptyMemory),
+        rows,
+        items.length && items.length < total ? h("div", { style: css.muted }, loading ? TEXTS.loading : "") : null,
+        items.length && items.length >= total ? h("div", { style: css.muted }, TEXTS.listEnd) : null)
+    }
+
     function Section(sectionProps) {
       const [state, setState] = useState(null)
       const [error, setError] = useState("")
@@ -330,20 +604,28 @@ const TAB_ICONS = {
         return () => window.removeEventListener("resize", measure)
       }, [tab])
 
+      // One transition for both tabs and the memory editor: keep a snapshot of
+      // what is on screen now and let it fade out while the next page fades in.
+      const navigate = (next, forward = true) => {
+        setDirection(forward ? 1 : -1)
+        setLeaveHeight(contentRef.current?.offsetHeight || 0)
+        setLeaveBg(pageBackground(contentRef.current))
+        // A static HTML snapshot fades out; the live page stays mounted once.
+        setLeaving({ html: contentRef.current?.innerHTML || '', seq: Date.now() })
+        if (next.editor === undefined) setTab(next.tab)
+        setEditor(next.editor)
+      }
+
       const selectTab = (id) => {
+        if (editor) return navigate({ tab: id, editor: null }, true)
         const next = TAB_IDS.indexOf(id)
         const now = TAB_IDS.indexOf(tab)
         if (next === now) return
-        setDirection(next > now ? 1 : -1)
-        // The outgoing page keeps the height it had while it fades; the frame
-        // stays in normal flow so a taller incoming page is never clipped.
-        setLeaveHeight(contentRef.current?.offsetHeight || 0)
-        // A guessed layer token flashes darker in dark mode, so measure the
-        // page's real background instead.
-        setLeaveBg(pageBackground(contentRef.current))
-        setLeaving({ tab, seq: Date.now() })
-        setTab(id)
+        navigate({ tab: id }, next > now)
       }
+
+      const openEditor = (person) => navigate({ editor: { personId: person.id, name: person.name || person.id }, tab }, true)
+      const closeEditor = () => navigate({ tab, editor: null }, false)
 
       useEffect(() => {
         if (!leaving) return undefined
@@ -366,7 +648,7 @@ const TAB_ICONS = {
       const [persona, setPersona] = useState("")
       const [style, setStyle] = useState("")
       const [busy, setBusy] = useState("")
-      const [memoryEdit, setMemoryEdit] = useState(null)
+      const [editor, setEditor] = useState(null)
 
       // The settings dialog scrolls in the first child of its
       // `[data-slot="settings.section"]` wrapper. `overflow-y: scroll` there
@@ -510,7 +792,8 @@ const TAB_ICONS = {
         key: id,
         type: "button",
         "data-ouk-tab": id,
-        style: { ...css.tab, ...(tab === id ? css.tabOn : {}) },
+        "aria-selected": !editor && tab === id,
+        style: { ...css.tab, ...(!editor && tab === id ? css.tabOn : {}) },
         onClick: () => selectTab(id),
       }, tabIcon(id), h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, TEXTS.tabs[id]))
 
@@ -625,48 +908,11 @@ const TAB_ICONS = {
 
       const memory = h("div", { style: css.wrap },
         h("div", { style: css.muted }, TEXTS.memoryHint),
-        people.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : people.map((person) => {
-          const open = memoryEdit?.personId === person.id
-          return h("div", { key: person.id, style: css.card },
-            h("div", { style: { ...css.row, borderBottom: "none" } },
-              h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, person.name || person.id),
-              h("span", { style: css.muted }, `${person.memoryCount || 0} ${TEXTS.notes}`),
-              h(Button, {
-                variant: "outline", size: "sm",
-                disabled: busy === `memory:${person.id}`,
-                onClick: async () => {
-                  if (open) return setMemoryEdit(null)
-                  setBusy(`memory:${person.id}`)
-                  try {
-                    // The data is read here, not shipped with every status poll.
-                    const data = await call("readMemory", { personId: person.id })
-                    if (!data.ok) throw new Error(data.error || "读取记忆失败")
-                    const notes = Object.entries(data.memories || {}).map(([word, line]) => `${word}: ${line}`).join("\n")
-                    setMemoryEdit({ personId: person.id, notes, memory: data.longMemory || "" })
-                  } catch (err) {
-                    setError(String(err?.message || err))
-                  } finally {
-                    setBusy("")
-                  }
-                },
-              }, open ? TEXTS.cancel : TEXTS.edit)),
-            open ? h("div", { style: { ...css.wrap, marginTop: 8 } },
-              memoryEdit.notes ? h("div", { style: { ...css.muted, whiteSpace: "pre-wrap" } }, memoryEdit.notes) : h("div", { style: css.muted }, TEXTS.emptyMemory),
-              h("div", { style: css.label }, TEXTS.memoryLabel),
-              h("textarea", {
-                className: "ouk-textarea", spellCheck: false,
-                value: memoryEdit.memory,
-                onChange: (event) => setMemoryEdit({ ...memoryEdit, memory: event.target.value }),
-              }),
-              h(Button, {
-                variant: "primary", size: "sm", disabled: busy === "setPersonLongMemory",
-                onClick: async () => {
-                  await runAction("setPersonLongMemory", { personId: memoryEdit.personId, text: memoryEdit.memory })
-                  setMemoryEdit(null)
-                },
-              }, busy === "setPersonLongMemory" ? TEXTS.saving : TEXTS.save))
-              : null)
-        }))
+        people.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : people.map((person) => h("div", { key: person.id, style: css.card },
+          h("div", { style: { ...css.row, borderBottom: "none" } },
+            h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, person.name || person.id),
+            h("span", { style: css.muted }, `${person.memoryCount || 0} ${TEXTS.notes}`),
+            h(Button, { variant: "outline", size: "sm", onClick: () => openEditor(person) }, TEXTS.edit)))))
 
       const time = h("div", { style: css.wrap }, h("div", { style: css.muted }, TEXTS.timeHint))
 
@@ -758,7 +1004,7 @@ const TAB_ICONS = {
             "aria-hidden": true,
             style: {
               ...css.tabGlow,
-              ...(glow ? { left: glow.left, top: glow.top, width: glow.width, height: glow.height } : { opacity: 0 }),
+              ...(!editor && glow ? { left: glow.left, top: glow.top, width: glow.width, height: glow.height } : { opacity: 0 }),
             },
           }),
           TAB_IDS.map(tabButton)),
@@ -783,12 +1029,14 @@ const TAB_ICONS = {
                 background: leaveBg,
                 animation: `ouk-tab-out${direction < 0 ? "-back" : ""} 150ms cubic-bezier(.45,0,.55,1) forwards`,
               },
-            }, contentFor(leaving.tab))
+            }, h("div", { dangerouslySetInnerHTML: { __html: leaving.html } }))
             : null,
           h("div", {
-            key: tab,
+            key: editor ? `editor-${editor.personId}` : tab,
             style: { animation: `ouk-tab-in${direction < 0 ? "-back" : ""} 150ms cubic-bezier(.22,.68,.25,1) both` },
-          }, contentFor(tab))))
+          }, editor
+            ? h(MemoryEditor, { person: editor, onClose: closeEditor })
+            : contentFor(tab))))
     }
 
     function apply(ctx) {
