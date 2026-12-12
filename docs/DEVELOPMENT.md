@@ -48,6 +48,9 @@ node scripts/e2e-receive.mjs              # 两个临时账号 secure join 后�
 
 e2e 会新建临时 `DSH_HOME` 与临时 chatmail 账号，不发消息给真人；需要网络。
 
+测试与 e2e 的临时目录统一放在 **`~/temp`**（`packages/core/test/tmp.mjs` 的 `tempDir()`），
+不往 `$HOME` 根下写东西；`OUK_TMP=/some/dir` 可以改位置，每次运行会顺手删掉一天前的旧 `ouk-*/dc-*/dsh-dc-*` 目录。
+
 测试用 `node:test` + `assert/strict`，不引第三方断言库。每个新行为至少一条用例；
 涉及真实 RPC 的保持“可注入”：适配器方法都走 `this.rpc.call`，测试里传假 `rpc`。
 
