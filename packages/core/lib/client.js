@@ -120,6 +120,10 @@ const TAB_ICONS = {
       longMemory: "长期记忆",
       memoryItems: "记忆条目",
       history: "原文记录",
+      historyCard: "对话记录",
+      longMemoryPlaceholder: "输入长期记忆内容…",
+      confirmDelete: "确认删除",
+      edit: "编辑",
       editMemoryItem: "编辑记忆条目",
       editHistoryEntry: "编辑原文",
       triggers: "触发词（逗号分隔）",
@@ -141,6 +145,45 @@ const TAB_ICONS = {
     }
 
     const css = {
+      memSection: {
+        border: "1px solid var(--dsw-alias-border-l4)",
+        borderRadius: "var(--dsw-radius-md)",
+        background: "var(--dsw-alias-bg-layer-1)",
+        padding: "4px 12px",
+      },
+      memList: {
+        maxHeight: 380, overflowY: "auto", overflowX: "hidden",
+        display: "flex", flexDirection: "column", gap: 10, minWidth: 0,
+      },
+      memGrid: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, minWidth: 0, overflow: "hidden" },
+      memCard: {
+        position: "relative", display: "flex", flexDirection: "column", gap: 8,
+        height: 156, boxSizing: "border-box", padding: "10px 12px",
+        border: "1px solid var(--dsw-alias-border-l4)",
+        borderRadius: "var(--dsw-radius-md)",
+        background: "var(--dsw-alias-bg-layer-3)",
+        overflow: "hidden", minWidth: 0,
+      },
+      memText: {
+        flex: 1, minHeight: 0, fontSize: 12, lineHeight: 1.55,
+        color: "var(--dsw-alias-label-secondary)",
+        overflow: "hidden", display: "-webkit-box",
+        WebkitLineClamp: 3, WebkitBoxOrient: "vertical",
+      },
+      memFoot: { display: "flex", alignItems: "center", gap: 8, fontSize: 11 },
+      memActions: { position: "absolute", top: 8, right: 8, display: "flex", gap: 2 },
+      iconButton: {
+        display: "inline-flex", alignItems: "center", justifyContent: "center",
+        width: 24, height: 24, border: "none", borderRadius: 6, cursor: "pointer",
+        background: "transparent", color: "var(--dsw-alias-label-tertiary)", padding: 0,
+      },
+      iconDanger: { color: "var(--dsw-alias-state-error-primary, #c0392b)", background: "var(--dsw-alias-bg-layer-1)" },
+      badge: {
+        fontSize: 10, lineHeight: "16px", padding: "0 6px", borderRadius: 8,
+        background: "var(--dsw-alias-bg-layer-1)", color: "var(--dsw-alias-label-tertiary)",
+        whiteSpace: "nowrap",
+      },
+      chevron: { display: "inline-flex", transition: "transform 160ms" },
       sectionHead: {
         display: "flex", alignItems: "center", gap: 8, width: "100%",
         padding: "6px 0", border: "none", background: "none", cursor: "pointer",
@@ -324,27 +367,57 @@ const TAB_ICONS = {
     }
 
 
+    /** A small flat icon, matching the host's stroke style. */
+    function icon(path, size = 14) {
+      return h("svg", {
+        width: size, height: size, viewBox: "0 0 24 24", fill: "none",
+        stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round",
+        "aria-hidden": true,
+      }, h("path", { d: path }))
+    }
+
+    const CARD_DATE = (ts) => {
+      const date = new Date(Number(ts) || Date.now())
+      if (Number.isNaN(date.getTime())) return ""
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
+    }
+
     /**
-     * Full memory editor. It is a page of its own: opening it clears the tab
-     * selection, and every section stays collapsed until clicked so the page
-     * never loads more than the part being looked at.
+     * Memory editor. Opening it clears the tab selection; each section stays
+     * collapsed and shows only how much is inside until it is expanded.
      */
     function MemoryEditor({ person, onClose }) {
+      const [stats, setStats] = useState({
+        items: Number(person.memoryCount) || 0,
+        longMemoryChars: Number(person.longMemoryChars) || 0,
+        history: Number(person.historyCount) || 0,
+      })
       const [open, setOpen] = useState(null)
       const [longMemory, setLongMemory] = useState(null)
+      const [draftLong, setDraftLong] = useState("")
       const [editing, setEditing] = useState(null)
       const [draft, setDraft] = useState({ text: "", level: 1, weight: 100, triggers: "" })
+      const [confirming, setConfirming] = useState(null)
       const [busy, setBusy] = useState("")
       const [error, setError] = useState("")
       const [reload, setReload] = useState(0)
 
+      const refreshStats = useCallback(async () => {
+        const data = await call("readMemory", { personId: person.id, section: "stats" })
+        if (data.ok) setStats({ items: Number(data.items) || 0, longMemoryChars: Number(data.longMemoryChars) || 0, history: Number(data.history) || 0 })
+      }, [person.id])
+
       const openSection = async (id) => {
+        setEditing(null)
+        setConfirming(null)
         if (open === id) return setOpen(null)
         setOpen(id)
-        setEditing(null)
+        refreshStats().catch(() => {})
         if (id === "long" && longMemory === null) {
           const data = await call("readMemory", { personId: person.id, section: "long" })
-          setLongMemory(data.ok ? String(data.longMemory || "") : "")
+          const text = data.ok ? String(data.longMemory || "") : ""
+          setLongMemory(text)
+          setDraftLong(text)
         }
       }
 
@@ -365,7 +438,7 @@ const TAB_ICONS = {
         setDraft({
           text: String(item.text || ""),
           level: Number(item.level) || 1,
-          weight: Number(item.weight) || 0,
+          weight: Math.round(Number(item.weight) || 0),
           triggers: (item.triggers || []).join(", "),
         })
       }
@@ -375,11 +448,19 @@ const TAB_ICONS = {
         setDraft({ text: String(entry.text || ""), level: 1, weight: 0, triggers: "" })
       }
 
+      const afterWrite = async () => {
+        setEditing(null)
+        setConfirming(null)
+        setReload((value) => value + 1)
+        await refreshStats().catch(() => {})
+      }
+
       const save = async () => {
+        if (!editing) return
         setBusy("save")
         setError("")
         try {
-          const result = editing?.kind === "item"
+          const result = editing.kind === "item"
             ? await call("saveMemoryItem", {
               personId: person.id,
               id: editing.id,
@@ -390,8 +471,7 @@ const TAB_ICONS = {
             })
             : await call("editHistoryEntry", { personId: person.id, seq: editing.seq, text: draft.text })
           if (!result.ok) throw new Error(result.error || "保存失败")
-          setEditing(null)
-          setReload((value) => value + 1)
+          await afterWrite()
         } catch (err) {
           setError(String(err?.message || err))
         } finally {
@@ -399,15 +479,14 @@ const TAB_ICONS = {
         }
       }
 
-      const remove = async () => {
+      const remove = async (target) => {
         setBusy("delete")
         setError("")
         try {
-          const action = editing?.kind === "item" ? "deleteMemoryItem" : "deleteHistoryEntry"
-          const result = await call(action, { personId: person.id, id: editing.id, seq: editing.seq })
+          const action = target.kind === "item" ? "deleteMemoryItem" : "deleteHistoryEntry"
+          const result = await call(action, { personId: person.id, id: target.id, seq: target.seq })
           if (!result.ok) throw new Error(result.error || "删除失败")
-          setEditing(null)
-          setReload((value) => value + 1)
+          await afterWrite()
         } catch (err) {
           setError(String(err?.message || err))
         } finally {
@@ -417,31 +496,67 @@ const TAB_ICONS = {
 
       const saveLong = async () => {
         setBusy("long")
+        setError("")
         try {
-          await call("setPersonLongMemory", { personId: person.id, text: longMemory || "" })
+          const result = await call("setPersonLongMemory", { personId: person.id, text: draftLong || "" })
+          if (!result.ok) throw new Error(result.error || "保存失败")
+          setLongMemory(draftLong)
+          await refreshStats().catch(() => {})
+        } catch (err) {
+          setError(String(err?.message || err))
         } finally {
           setBusy("")
         }
       }
 
-      const row = (id, title, hint) => h("button", {
-        type: "button",
-        style: css.sectionHead,
-        "aria-expanded": open === id,
-        onClick: () => openSection(id),
-      },
-        h("span", { style: { ...css.value, flex: 1, textAlign: "left" } }, title),
-        h("span", { style: css.muted }, hint || ""),
-        h("svg", {
-          width: 14, height: 14, viewBox: "0 0 24 24", fill: "none",
-          style: { transform: open === id ? "rotate(180deg)" : "none", transition: "transform 160ms" },
-        }, h("path", { d: "M6 9l6 6 6-6", stroke: "currentColor", strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round" })))
+      // Two-step delete: the × turns into 确认删除 for that one card only.
+      const deleteButton = (target) => {
+        const armed = confirming && confirming.kind === target.kind && confirming.id === target.id && confirming.seq === target.seq
+        return h("button", {
+          type: "button",
+          style: armed ? { ...css.iconButton, ...css.iconDanger, width: "auto", padding: "0 6px", fontSize: 11 } : css.iconButton,
+          title: armed ? TEXTS.confirmDelete : TEXTS.delete,
+          onClick: (event) => {
+            event.stopPropagation()
+            if (armed) remove(target)
+            else setConfirming({ kind: target.kind, id: target.id, seq: target.seq })
+          },
+        }, armed ? TEXTS.confirmDelete : icon("M6 6l12 12M18 6L6 18"))
+      }
 
-      const editorCard = editing ? h("div", { style: { ...css.card, marginBottom: 8 } },
+      const section = (id, title, count) => h("div", { style: css.memSection },
+        h("button", {
+          type: "button",
+          style: css.sectionHead,
+          "aria-expanded": open === id,
+          onClick: () => openSection(id),
+        },
+          h("span", { style: { ...css.value, flex: 1, textAlign: "left" } }, title),
+          h("span", { style: css.muted }, count),
+          h("span", { style: { ...css.chevron, transform: open === id ? "rotate(180deg)" : "none" } }, icon("M6 9l6 6 6-6"))))
+
+      const longBodies = open === "long" ? h("div", { style: { paddingTop: 10 } },
+        longMemory === null
+          ? h("div", { style: css.muted }, TEXTS.loading)
+          : h("div", { style: { display: "flex", flexDirection: "column", gap: 10 } },
+            h("textarea", {
+              className: "ouk-textarea",
+              placeholder: TEXTS.longMemoryPlaceholder,
+              value: draftLong,
+              spellCheck: false,
+              onChange: (event) => setDraftLong(event.target.value),
+            }),
+            h("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8 } },
+              h(Button, { variant: "outline", size: "sm", onClick: () => setDraftLong(longMemory) }, TEXTS.cancel),
+              h(Button, { variant: "primary", size: "sm", disabled: busy === "long", onClick: saveLong }, busy === "long" ? TEXTS.saving : TEXTS.save))))
+        : null
+
+      const editForm = editing ? h("div", { style: { ...css.memCard, height: "auto", marginBottom: 10 } },
         h("div", { style: css.label }, editing.kind === "item" ? TEXTS.editMemoryItem : TEXTS.editHistoryEntry),
         h("textarea", {
-          className: "ouk-textarea", spellCheck: false,
+          className: "ouk-textarea",
           value: draft.text,
+          spellCheck: false,
           onChange: (event) => setDraft({ ...draft, text: event.target.value }),
         }),
         editing.kind === "item" ? h("div", { style: { display: "flex", gap: 8, minWidth: 0 } },
@@ -449,11 +564,34 @@ const TAB_ICONS = {
           h(TextField, { type: "number", min: 0, max: 1000, value: draft.weight, onChange: (event) => setDraft({ ...draft, weight: Number(event.target.value) || 0 }) }),
           h(TextField, { type: "text", placeholder: TEXTS.triggers, value: draft.triggers, onChange: (event) => setDraft({ ...draft, triggers: event.target.value }) }))
           : null,
-        h("div", { style: { display: "flex", gap: 8, marginTop: 8 } },
-          h(Button, { variant: "primary", size: "sm", disabled: busy === "save", onClick: save }, busy === "save" ? TEXTS.saving : TEXTS.save),
-          h(Button, { variant: "outline", size: "sm", disabled: busy === "delete", onClick: remove }, busy === "delete" ? TEXTS.deleting : TEXTS.delete),
-          h(Button, { variant: "outline", size: "sm", onClick: () => setEditing(null) }, TEXTS.cancel)))
+        h("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8 } },
+          h(Button, { variant: "outline", size: "sm", onClick: () => setEditing(null) }, TEXTS.cancel),
+          deleteButton({ kind: editing.kind, id: editing.id, seq: editing.seq }),
+          h(Button, { variant: "primary", size: "sm", disabled: busy === "save", onClick: save }, busy === "save" ? TEXTS.saving : TEXTS.save)))
         : null
+
+      const itemCard = (item) => h("div", { key: item.id, style: css.memCard },
+        h("div", { style: { display: "flex", alignItems: "center", gap: 6, paddingRight: 56 } },
+          h("span", { style: css.badge }, `L${item.level || 1}`),
+          h("span", { style: css.badge }, String(Math.round(Number(item.weight) || 0))),
+          (item.triggers || []).slice(0, 2).map((word) => h("span", { key: word, style: css.badge }, word))),
+        h("div", { style: css.memText }, String(item.text || "")),
+        h("div", { style: css.memFoot },
+          h("span", { style: css.muted }, CARD_DATE(item.created)),
+          item.uses ? h("span", { style: css.muted }, `用过 ${item.uses} 次`) : null),
+        h("div", { style: css.memActions },
+          h("button", { type: "button", style: css.iconButton, title: TEXTS.edit, onClick: () => beginItem(item) }, icon("M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z")),
+          deleteButton({ kind: "item", id: item.id })))
+
+      const historyCard = (entry) => h("div", { key: `${entry.seq}-${entry.role}`, style: css.memCard },
+        h("div", { style: { display: "flex", alignItems: "center", gap: 6, paddingRight: 56 } },
+          h("span", { style: { ...css.value, fontSize: 13 } }, `${TEXTS.historyCard} #${entry.seq ?? "-"}`),
+          h("span", { style: css.badge }, entry.role === "me" ? "我" : "对方")),
+        h("div", { style: css.memText }, String(entry.text || "")),
+        h("div", { style: css.memFoot }, h("span", { style: css.muted }, CARD_DATE((entry.ts || 0) * 1000))),
+        h("div", { style: css.memActions },
+          h("button", { type: "button", style: css.iconButton, title: TEXTS.edit, onClick: () => beginHistory(entry) }, icon("M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z")),
+          deleteButton({ kind: "history", seq: entry.seq })))
 
       return h("div", { style: css.wrap },
         h("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 } },
@@ -461,81 +599,63 @@ const TAB_ICONS = {
           h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, `${TEXTS.memoryOf} ${person.name || person.id}`)),
         error ? h("div", { style: css.error }, error) : null,
 
-        h("div", { style: css.card },
-          row("long", TEXTS.longMemory, longMemory === null ? "" : `${longMemory.length} 字`),
-          open === "long" ? h("div", { style: { paddingTop: 8 } },
-            h("textarea", {
-              className: "ouk-textarea", spellCheck: false,
-              value: longMemory ?? "",
-              onChange: (event) => setLongMemory(event.target.value),
-            }),
-            h(Button, { variant: "primary", size: "sm", disabled: busy === "long", onClick: saveLong }, busy === "long" ? TEXTS.saving : TEXTS.save))
-            : null),
+        h("div", { style: css.memSection },
+          section("long", TEXTS.longMemory, `${stats.longMemoryChars} 字`),
+          longBodies),
 
-        h("div", { style: css.card },
-          row("items", TEXTS.memoryItems, ""),
-          open === "items" ? h("div", { style: { paddingTop: 8 } },
-            h(Button, {
-              variant: "outline", size: "sm",
-              onClick: () => { setEditing({ kind: "item", id: null }); setDraft({ text: "", level: 1, weight: 100, triggers: "" }) },
-            }, TEXTS.addMemory),
-            editorCard,
-            h(PagedList, {
+        h("div", { style: css.memSection },
+          section("items", TEXTS.memoryItems, `${stats.items} 条`),
+          open === "items" ? h("div", { style: { paddingTop: 10 } },
+            editForm,
+            h(VirtualGrid, {
               resetKey: `items-${reload}`,
               load: loadItems,
-              renderRow: (item) => h("button", {
-                key: item.id,
-                type: "button",
-                style: css.entryRow,
-                onClick: () => beginItem(item),
-              },
-                h("span", { style: { ...css.muted, width: 54, flex: "none" } }, `L${item.level || 1} · ${item.weight ?? 0}`),
-                h("span", { style: css.entryText }, String(item.text || ""))),
-            }))
+              renderCard: itemCard,
+            }),
+            h("div", { style: { marginTop: 10 } },
+              h(Button, {
+                variant: "outline", size: "sm",
+                onClick: () => { setEditing({ kind: "item", id: null }); setDraft({ text: "", level: 1, weight: 100, triggers: "" }) },
+              }, TEXTS.addMemory)))
             : null),
 
-        h("div", { style: css.card },
-          row("history", TEXTS.history, ""),
-          open === "history" ? h("div", { style: { paddingTop: 8 } },
-            editorCard,
-            h(PagedList, {
+        h("div", { style: css.memSection },
+          section("history", TEXTS.history, `${stats.history} 条`),
+          open === "history" ? h("div", { style: { paddingTop: 10 } },
+            editForm,
+            h(VirtualGrid, {
               resetKey: `history-${reload}`,
               load: loadHistory,
-              rowHeight: 44,
-              renderRow: (entry) => h("button", {
-                key: `${entry.seq}-${entry.role}`,
-                type: "button",
-                style: css.entryRow,
-                onClick: () => beginHistory(entry),
-              },
-                h("span", { style: { ...css.muted, width: 40, flex: "none" } }, entry.role === "me" ? "我" : "他"),
-                h("span", { style: css.entryText }, String(entry.text || ""))),
+              renderCard: historyCard,
             }))
             : null))
     }
 
     /**
-     * A lazily paged list: only the rows near the viewport are mounted, so a
-     * long memory costs nothing until it is scrolled into view, and rows that
-     * scroll far away are dropped again.
+     * A card grid that mounts only the rows near the viewport: memory can grow
+     * to hundreds of entries without the page paying for all of them.
      */
-    function PagedList({ load, renderRow, rowHeight = 46, resetKey = "" }) {
+    function VirtualGrid({ load, renderCard, columns = 2, rowHeight = 168, resetKey = "" }) {
       const [items, setItems] = useState([])
       const [total, setTotal] = useState(0)
       const [loading, setLoading] = useState(false)
+      const [failed, setFailed] = useState("")
       const [scrollTop, setScrollTop] = useState(0)
-      const [height, setHeight] = useState(340)
+      const [height, setHeight] = useState(360)
       const loadingRef = useRef(false)
-      const resetRef = useRef(resetKey)
 
       const fetchPage = useCallback(async (offset) => {
         if (loadingRef.current) return
         loadingRef.current = true
         setLoading(true)
+        setFailed("")
         try {
           const data = await load(offset)
           setItems((previous) => (offset === 0 ? data.items : [...previous, ...data.items]))
           setTotal(Number(data.total) || 0)
+        } catch (error) {
+          // Without this the section simply looked empty; say what broke.
+          setFailed(String(error?.message || error))
         } finally {
           loadingRef.current = false
           setLoading(false)
@@ -543,7 +663,6 @@ const TAB_ICONS = {
       }, [load])
 
       useEffect(() => {
-        resetRef.current = resetKey
         setItems([])
         setTotal(0)
         setScrollTop(0)
@@ -553,23 +672,29 @@ const TAB_ICONS = {
       const onScroll = (event) => {
         const node = event.currentTarget
         setScrollTop(node.scrollTop)
-        setHeight(node.clientHeight || 340)
-        if (node.scrollTop + node.clientHeight > items.length * rowHeight - 200 && items.length < total) fetchPage(items.length)
+        setHeight(node.clientHeight || 360)
+        if (node.scrollTop + node.clientHeight > Math.ceil(items.length / columns) * rowHeight - 240 && items.length < total) fetchPage(items.length)
       }
 
-      const start = Math.max(0, Math.floor(scrollTop / rowHeight) - 5)
-      const end = Math.min(items.length, Math.ceil((scrollTop + height) / rowHeight) + 6)
-      const rows = []
-      for (let index = 0; index < items.length; index += 1) {
-        if (index < start || index >= end) rows.push(h("div", { key: `gap-${index}`, style: { height: rowHeight } }))
-        else rows.push(renderRow(items[index], index))
+      const rows = Math.ceil(items.length / columns)
+      const start = Math.max(0, Math.floor(scrollTop / rowHeight) - 3)
+      const end = Math.min(rows, Math.ceil((scrollTop + height) / rowHeight) + 4)
+      const blocks = []
+      for (let row = 0; row < rows; row += 1) {
+        if (row < start || row >= end) {
+          blocks.push(h("div", { key: `gap-${row}`, style: { height: rowHeight } }))
+          continue
+        }
+        const cards = items.slice(row * columns, row * columns + columns)
+        blocks.push(h("div", { key: `row-${row}`, style: { ...css.memGrid, height: rowHeight } },
+          cards.map((item, index) => renderCard(item, row * columns + index))))
       }
 
-      return h("div", { style: css.entryList, onScroll },
-        items.length ? null : h("div", { style: css.muted }, loading ? TEXTS.loading : TEXTS.emptyMemory),
-        rows,
-        items.length && items.length < total ? h("div", { style: css.muted }, loading ? TEXTS.loading : "") : null,
-        items.length && items.length >= total ? h("div", { style: css.muted }, TEXTS.listEnd) : null)
+      return h("div", { style: css.memList, onScroll },
+        failed ? h("div", { style: css.error }, failed) : null,
+        !items.length && !failed ? h("div", { style: css.muted }, loading ? TEXTS.loading : TEXTS.emptyMemory) : null,
+        blocks,
+        items.length < total ? h("div", { style: css.muted }, loading ? TEXTS.loading : "") : null)
     }
 
     function Section(sectionProps) {

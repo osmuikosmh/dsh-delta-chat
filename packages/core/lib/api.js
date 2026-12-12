@@ -60,6 +60,11 @@ function setMemoryItems(person, items) {
   }
 }
 
+function historyCount(core, person) {
+  const conversation = memoryConversation(core, person)
+  return conversation ? (conversation.history || []).length : 0
+}
+
 /** The conversation an editor should show: the person's most recent one. */
 function memoryConversation(core, person) {
   const list = Object.values(core.state.conversations || {})
@@ -131,9 +136,11 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
       isOwner: Boolean(person.isOwner),
       identities: person.identities || [],
       model: person.model || null,
-      // Memory is not shipped with the status payload: the page asks for it
-      // only when someone opens the editor (see `readMemory`).
+      // Bodies are not shipped with the status payload: only the counts, so
+      // each section can say how much there is before it is expanded.
       memoryCount: memoryItems(person).length,
+      longMemoryChars: String(person.longMemory || '').length,
+      historyCount: historyCount(core, person),
     })),
     defaults: { model: core.defaultSelection(), utility: core.utilitySelection() },
     catalog: await core.modelCatalog(),
@@ -190,6 +197,16 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
             const section = String(body.section || 'all')
             const offset = Math.max(0, Number(body.offset) || 0)
             const limit = Math.min(50, Math.max(1, Number(body.limit) || 8))
+            if (section === 'stats') {
+              const conversation = memoryConversation(core, person)
+              return reply(res, 200, {
+                ok: true,
+                items: memoryItems(person).length,
+                longMemoryChars: String(person.longMemory || '').length,
+                history: conversation ? (conversation.history || []).length : 0,
+                conversationKey: conversation?.key || null,
+              })
+            }
             if (section === 'items') {
               const items = memoryItems(person)
               return reply(res, 200, { ok: true, total: items.length, offset, items: items.slice(offset, offset + limit) })

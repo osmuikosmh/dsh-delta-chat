@@ -223,3 +223,29 @@ test('memory sections are paged and editable', async () => {
   assert.equal(removed.code, 200)
   await core.stop()
 })
+
+test('memory counts are available before a section is expanded', async () => {
+  const home = tempDir('ouk-api-stats-')
+  process.env.DSH_HOME = home
+  const { appendHistory } = await import('../lib/history.js')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  await core.attachAdapter(loopbackAdapter())
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'a@b', name: '小明' })
+  const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'c1', name: '小明' })
+  conversation.personId = person.personId
+  appendHistory(conversation, { role: 'friend', text: '一句', ts: 1 })
+  core.person(person.personId).longMemory = '记得这句'
+
+  const state = await request(web.handler('/dsh-ouk/api'))
+  const card = state.body.people.find((item) => item.id === person.personId)
+  assert.equal(card.historyCount, 1)
+  assert.equal(card.longMemoryChars, 4)
+
+  const stats = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'readMemory', personId: person.personId, section: 'stats' } })
+  assert.equal(stats.body.history, 1)
+  assert.equal(stats.body.longMemoryChars, 4)
+  await core.stop()
+})
