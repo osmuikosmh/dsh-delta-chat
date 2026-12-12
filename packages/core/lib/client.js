@@ -192,8 +192,9 @@ const TAB_ICONS = {
       chevron: { display: "inline-flex", transition: "transform 160ms" },
       sectionHead: {
         display: "flex", alignItems: "center", gap: 10, width: "100%",
-        height: 46, padding: 0, border: "none", background: "none", cursor: "pointer",
-        color: "inherit", font: "inherit", textAlign: "left", boxSizing: "border-box",
+        height: 46, padding: 0, border: "none", borderRadius: 0, background: "transparent",
+        cursor: "pointer", color: "inherit", font: "inherit", textAlign: "left",
+        boxSizing: "border-box", outline: "none", userSelect: "none",
       },
       entryList: {
         maxHeight: 340, overflowY: "auto", overflowX: "hidden",
@@ -556,11 +557,15 @@ const TAB_ICONS = {
       }
 
       const section = (id, title, count) => h("div", { style: css.memSection },
-        h("button", {
-          type: "button",
+        // A div, not a button: the host's button chrome (border, radius,
+        // padding) would show through as an inner frame around the header.
+        h("div", {
+          role: "button",
+          tabIndex: 0,
           style: css.sectionHead,
           "aria-expanded": open === id,
           onClick: () => openSection(id),
+          onKeyDown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openSection(id) } },
         },
           h("span", { style: { ...css.value, flex: 1, textAlign: "left" } }, title),
           h("span", { style: css.muted }, count),
