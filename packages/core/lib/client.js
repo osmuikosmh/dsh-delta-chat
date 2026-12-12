@@ -87,7 +87,6 @@ window.__ModuleLoader__.load({
       intro: { color: "var(--dsw-alias-label-tertiary)", fontSize: 13, lineHeight: 1.6 },
       tabs: {
         position: "relative",
-        width: "80%",
         display: "grid",
         gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
         gridTemplateRows: "21px 21px",
