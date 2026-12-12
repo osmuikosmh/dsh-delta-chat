@@ -116,7 +116,9 @@ const TAB_ICONS = {
         boxSizing: "border-box",
         minWidth: 0,
         display: "flex",
-        flexWrap: "wrap",
+        // One row, always: the active pill is drawn by the glow overlay, so a
+        // selected tab must never change the layout enough to wrap.
+        flexWrap: "nowrap",
         gap: 4,
         padding: 4,
         borderRadius: 12,
@@ -138,8 +140,8 @@ const TAB_ICONS = {
       tab: {
         position: "relative",
         zIndex: 1,
-        flex: "1 1 86px",
-        minWidth: 86,
+        flex: "1 1 0",
+        minWidth: 0,
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
@@ -162,7 +164,6 @@ const TAB_ICONS = {
       },
       tabOn: {
         color: "var(--dsw-alias-label-primary)",
-        fontWeight: 600,
       },
       card: { border: "1px solid var(--dsw-alias-border-l1)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 8, minWidth: 0 },
       label: { fontSize: 12, color: "var(--dsw-alias-label-tertiary)" },
@@ -336,7 +337,7 @@ const TAB_ICONS = {
         "data-ouk-tab": id,
         style: { ...css.tab, ...(tab === id ? css.tabOn : {}) },
         onClick: () => selectTab(id),
-      }, tabIcon(id), h("span", null, TEXTS.tabs[id]))
+      }, tabIcon(id), h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, TEXTS.tabs[id]))
 
       const catalogModels = []
       for (const group of state?.catalog?.groups || []) {
