@@ -280,6 +280,17 @@ const TAB_ICONS = {
       })
     }
 
+    /** The first opaque background above a node: what the page actually shows. */
+    function pageBackground(node) {
+      let element = node?.parentElement || null
+      while (element) {
+        const color = window.getComputedStyle(element).backgroundColor
+        if (color && color !== "transparent" && !/rgba\(0, 0, 0, 0\)/.test(color)) return color
+        element = element.parentElement
+      }
+      return "var(--dsw-alias-bg-base)"
+    }
+
     function Section(sectionProps) {
       const [state, setState] = useState(null)
       const [error, setError] = useState("")
@@ -290,7 +301,10 @@ const TAB_ICONS = {
       const [openAdapter, setOpenAdapter] = useState(false)
       const [adapterBodyHeight, setAdapterBodyHeight] = useState(0)
       const adapterBodyRef = React.useRef(null)
+      const [leaveHeight, setLeaveHeight] = useState(0)
+      const [leaveBg, setLeaveBg] = useState("transparent")
       const tabsRef = React.useRef(null)
+      const contentRef = React.useRef(null)
       const rootRef = React.useRef(null)
       React.useLayoutEffect(() => {
         setAdapterBodyHeight(openAdapter ? (adapterBodyRef.current?.scrollHeight || 0) : 0)
@@ -319,8 +333,12 @@ const TAB_ICONS = {
         const now = TAB_IDS.indexOf(tab)
         if (next === now) return
         setDirection(next > now ? 1 : -1)
-        // Pages are never unmounted: the old one just fades out (display:none
-        // afterwards), so scroll position and drafts survive a tab switch.
+        // The outgoing page keeps the height it had while it fades; the frame
+        // stays in normal flow so a taller incoming page is never clipped.
+        setLeaveHeight(contentRef.current?.offsetHeight || 0)
+        // A guessed layer token flashes darker in dark mode, so measure the
+        // page's real background instead.
+        setLeaveBg(pageBackground(contentRef.current))
         setLeaving({ tab, seq: Date.now() })
         setTab(id)
       }
@@ -706,24 +724,32 @@ const TAB_ICONS = {
           }),
           TAB_IDS.map(tabButton)),
         note ? h("div", { style: css.muted }, note) : null,
-        h("div", { style: { position: "relative", minWidth: 0 } },
-          TAB_IDS.map((id) => {
-            const active = id === tab
-            const fadingOut = id === leaving?.tab && !active
-            if (!active && !fadingOut) return h("div", { key: id, "data-ouk-page": id, style: { display: "none" } }, contentFor(id))
-            return h("div", {
-              key: id,
-              "data-ouk-page": id,
+        h("div", {
+          ref: contentRef,
+          style: { position: "relative", minWidth: 0 },
+        },
+          leaving
+            ? h("div", {
+              key: `leave-${leaving.seq}`,
+              "aria-hidden": true,
+              onAnimationEnd: () => setLeaving(null),
               style: {
-                display: "block",
-                animation: active
-                  ? `ouk-tab-in${direction < 0 ? "-back" : ""} 150ms cubic-bezier(.22,.68,.25,1) both`
-                  : `ouk-tab-out${direction < 0 ? "-back" : ""} 150ms cubic-bezier(.45,0,.55,1) forwards`,
-                pointerEvents: active ? "auto" : "none",
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                height: leaveHeight || undefined,
+                pointerEvents: "none",
+                zIndex: 1,
+                background: leaveBg,
+                animation: `ouk-tab-out${direction < 0 ? "-back" : ""} 150ms cubic-bezier(.45,0,.55,1) forwards`,
               },
-              onAnimationEnd: fadingOut ? () => setLeaving(null) : undefined,
-            }, contentFor(id))
-          })))
+            }, contentFor(leaving.tab))
+            : null,
+          h("div", {
+            key: tab,
+            style: { animation: `ouk-tab-in${direction < 0 ? "-back" : ""} 150ms cubic-bezier(.22,.68,.25,1) both` },
+          }, contentFor(tab))))
     }
 
     function apply(ctx) {
