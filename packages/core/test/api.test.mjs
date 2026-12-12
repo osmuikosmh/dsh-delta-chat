@@ -130,3 +130,33 @@ test('memory is read on demand, transcript edits still work', async () => {
   assert.deepEqual(history.map((item) => item.role), ['friend', 'me', 'friend'])
   assert.equal(history[1].text, '你好呀')
 })
+
+test('the change stream pushes adapter state changes', async () => {
+  const home = tempDir('ouk-api-sse-')
+  process.env.DSH_HOME = home
+  const { loopbackAdapter } = await import('./adapters/loopback.mjs')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  await core.attachAdapter(loopbackAdapter())
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  const chunks = []
+  const listeners = {}
+  const res = {
+    writeHead(code, headers) { this.statusCode = code; this.headers = headers },
+    write(chunk) { chunks.push(String(chunk)) },
+    end() {},
+    on(name, fn) { listeners[name] = fn },
+  }
+  const req = { url: '/dsh-ouk/api?stream=1', headers: {}, on() {} }
+  try {
+    await web.handler('/dsh-ouk/api')(req, res)
+    assert.equal(res.statusCode, 200)
+    assert.match(res.headers['Content-Type'], /text\/event-stream/)
+    core.markAdapterDown('loopback', 'rpc exited')
+    assert.ok(chunks.some((chunk) => chunk.includes('"state":"down"')), 'pushed a change event')
+  } finally {
+    listeners.close?.()
+    await core.stop()
+  }
+})

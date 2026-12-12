@@ -428,6 +428,30 @@ const TAB_ICONS = {
         return () => { cancelled = true; window.removeEventListener("focus", onFocus) }
       }, [load])
 
+      // Adapter start/stop/failure is pushed by the core; the page refreshes
+      // within a few hundred ms instead of waiting for the next poll. A slow
+      // interval stays as the fallback when EventSource is unavailable.
+      useEffect(() => {
+        let source = null
+        let timer = null
+        const refresh = () => {
+          clearTimeout(timer)
+          timer = setTimeout(() => { load() }, 250)
+        }
+        try {
+          source = new EventSource(`${API}?stream=1`)
+          source.addEventListener("change", refresh)
+          // A dropped stream reconnects by itself; the poll below covers the
+          // window where a proxy refuses it.
+        } catch {}
+        const poll = setInterval(() => load(), 20_000)
+        return () => {
+          clearTimeout(timer)
+          clearInterval(poll)
+          try { source?.close() } catch {}
+        }
+      }, [load])
+
       const save = async (action, text, key) => {
         setBusy(key)
         try {
@@ -671,16 +695,10 @@ const TAB_ICONS = {
                   checked: adapter.enabled !== false,
                   disabled: busy === `adapter:${adapter.id}`,
                   label: adapter.id,
-                  onChange: async (next) => {
-                    const enabled = next === true || next?.target?.checked === true
-                    await runAction("setAdapterEnabled", { id: adapter.id, enabled })
-                    // The transport starts/stops asynchronously; poll the status
-                    // so the card does not keep showing the previous state.
-                    for (let i = 0; i < 6; i += 1) {
-                      await new Promise((resolve) => setTimeout(resolve, 700))
-                      await load()
-                    }
-                  },
+                  onChange: (next) => runAction("setAdapterEnabled", {
+                    id: adapter.id,
+                    enabled: next === true || next?.target?.checked === true,
+                  }),
                 }),
                 foldable
                   ? h("button", {

@@ -54,6 +54,27 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
   const personaFile = path.join(core.root, 'prompts', 'persona.md')
   const styleFile = path.join(core.root, 'prompts', 'style.md')
 
+  const stream = (req, res) => {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    })
+    res.write('retry: 2000\n\n')
+    const send = (event, data) => {
+      try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch {}
+    }
+    send('ready', { ok: true })
+    const off = core.onChange((change) => send('change', change))
+    const ping = setInterval(() => { try { res.write(': ping\n\n') } catch {} }, 25_000)
+    ping.unref?.()
+    const close = () => { clearInterval(ping); off(); try { res.end() } catch {} }
+    req.on?.('close', close)
+    res.on?.('close', close)
+    return undefined
+  }
+
   const state = async () => {
     // Settings may have been seeded or edited on disk since boot; the page
     // always shows what is actually there.
@@ -117,6 +138,9 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
     path: API_PATH,
     handler: async (req, res) => {
       if (forbidden(ctx, req)) return reply(res, 403, { ok: false, error: 'forbidden' })
+      // Long-lived stream: adapters announce their own up/down, and the page
+      // refreshes the moment that happens instead of waiting for a poll.
+      if (String(req.url || '').includes('stream=1')) return stream(req, res)
       // The settings page may be opened before the plugin finished starting;
       // wait for the real state instead of answering with the empty skeleton.
       try { await core.start() } catch (error) {

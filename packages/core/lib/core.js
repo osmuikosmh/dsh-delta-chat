@@ -105,6 +105,21 @@ export class OukCore {
     /** Inbound messages that arrived before start() finished. */
     this.pendingMessages = []
     this.startPromise = null
+    /** Whoever wants to hear that something changed (settings page stream). */
+    this.changeListeners = new Set()
+  }
+
+  /** Subscribe to state changes: adapters starting/stopping, settings, people. */
+  onChange(listener) {
+    if (typeof listener !== 'function') return () => {}
+    this.changeListeners.add(listener)
+    return () => this.changeListeners.delete(listener)
+  }
+
+  #notify(reason, data = {}) {
+    for (const listener of [...this.changeListeners]) {
+      try { listener({ reason, at: Date.now(), ...data }) } catch {}
+    }
   }
 
   // ── lifecycle ────────────────────────────────────────────────────────────
@@ -315,6 +330,7 @@ export class OukCore {
       record.error = null
       record.status.state = 'up'
       delete record.status.error
+      this.#notify('adapter', { adapterId: record.id, state: 'up', addr: record.adapter?.addr || null })
       return true
     } catch (error) {
       record.state = 'down'
@@ -323,6 +339,7 @@ export class OukCore {
       record.status.error = record.error
       this.audit('adapter.error', { adapterId: record.id, error: record.error })
       this.logger?.warn?.(`[ouk:${record.id}] start failed: ${record.error}`)
+      this.#notify('adapter', { adapterId: record.id, state: 'down', error: record.error })
       return false
     }
   }
@@ -450,6 +467,19 @@ export class OukCore {
     record.retryTimer.unref?.()
   }
 
+  /** A transport reports its own failure (RPC process died, network gone). */
+  markAdapterDown(adapterId, reason = '') {
+    const record = this.adapters.get(checkAdapterId(adapterId))
+    if (!record) return false
+    record.state = 'down'
+    record.error = String(reason || record.error || '')
+    record.status.state = 'down'
+    if (record.error) record.status.error = record.error
+    this.audit('adapter.down', { adapterId: record.id, error: record.error })
+    this.#notify('adapter', { adapterId: record.id, state: 'down', error: record.error })
+    return true
+  }
+
   async detachAdapter(id) {
     const key = checkAdapterId(id)
     const record = this.adapters.get(key)
@@ -464,6 +494,7 @@ export class OukCore {
     }
     unmountAdapterTools(record)
     this.audit('adapter.detach', { adapterId: key })
+    this.#notify('adapter', { adapterId: key, state: 'absent' })
     return true
   }
 
