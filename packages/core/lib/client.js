@@ -373,6 +373,31 @@ const TAB_ICONS = {
     }
 
 
+    /** Measured height fold: CSS `grid 0fr/1fr` silently fails in WebViews. */
+    function Fold({ open, children }) {
+      const innerRef = useRef(null)
+      const [height, setHeight] = useState(open ? "auto" : 0)
+
+      useEffect(() => {
+        const node = innerRef.current
+        if (!node) return undefined
+        const apply = () => setHeight(open ? node.scrollHeight : 0)
+        apply()
+        if (typeof ResizeObserver === "undefined") return undefined
+        const observer = new ResizeObserver(() => { if (open) setHeight(node.scrollHeight) })
+        observer.observe(node)
+        return () => observer.disconnect()
+      }, [open, children])
+
+      return h("div", {
+        style: {
+          height,
+          overflow: "hidden",
+          transition: "height 220ms cubic-bezier(.22,.68,.25,1)",
+        },
+      }, h("div", { ref: innerRef }, children))
+    }
+
     /** A small flat icon, matching the host's stroke style. */
     function icon(path, size = 14) {
       return h("svg", {
@@ -541,7 +566,7 @@ const TAB_ICONS = {
           h("span", { style: css.muted }, count),
           h("span", { style: { ...css.chevron, transform: open === id ? "rotate(180deg)" : "none" } }, icon("M6 9l6 6 6-6"))))
 
-      const longBodies = open === "long" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
+      const longBody = open === "long" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
         longMemory === null
           ? h("div", { style: css.muted }, TEXTS.loading)
           : h("div", { style: { display: "flex", flexDirection: "column", gap: 10 } },
@@ -607,11 +632,11 @@ const TAB_ICONS = {
 
         h("div", { style: css.memSection },
           section("long", TEXTS.longMemory, `${stats.longMemoryChars} 字`),
-          longBodies),
+          h(Fold, { open: open === "long" }, longBody)),
 
         h("div", { style: css.memSection },
           section("items", TEXTS.memoryItems, `${stats.items} 条`),
-          open === "items" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
+          h(Fold, { open: open === "items" }, open === "items" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
             editForm,
             h(VirtualGrid, {
               resetKey: `items-${reload}`,
@@ -623,18 +648,18 @@ const TAB_ICONS = {
                 variant: "outline", size: "sm",
                 onClick: () => { setEditing({ kind: "item", id: null }); setDraft({ text: "", level: 1, weight: 100, triggers: "" }) },
               }, TEXTS.addMemory)))
-            : null),
+            : null)),
 
         h("div", { style: css.memSection },
           section("history", TEXTS.history, `${stats.history} 条`),
-          open === "history" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
+          h(Fold, { open: open === "history" }, open === "history" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
             editForm,
             h(VirtualGrid, {
               resetKey: `history-${reload}`,
               load: loadHistory,
               renderCard: historyCard,
             }))
-            : null))
+            : null)))
     }
 
     /**
