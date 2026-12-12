@@ -117,6 +117,11 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
     path: API_PATH,
     handler: async (req, res) => {
       if (forbidden(ctx, req)) return reply(res, 403, { ok: false, error: 'forbidden' })
+      // The settings page may be opened before the plugin finished starting;
+      // wait for the real state instead of answering with the empty skeleton.
+      try { await core.start() } catch (error) {
+        return reply(res, 503, { ok: false, error: String(error?.message || error) })
+      }
       try {
         if (req.method === 'POST') {
           const body = JSON.parse((await readBody(req)) || '{}')

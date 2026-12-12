@@ -52,11 +52,17 @@ export function apply(ctx, rawConfig = {}) {
     logger: ctx.logger,
     gapMs: core.setting('replyDebounceMs'),
   })
+  const book = new ScheduleBook(core)
   ctx.effect(() => {
     core.start()
-      .then(() => engine.start())
+      .then(() => {
+        engine.start()
+        // Timers only make sense once the schedules are on disk and loaded.
+        book.start({ handler: (entry) => engine.wake(entry) })
+      })
       .catch((error) => ctx.logger?.warn?.(`[ouk] start: ${error?.message || error}`))
     return () => {
+      book.stop()
       engine.stop()
       return core.stop().catch(() => {})
     }
@@ -78,12 +84,7 @@ export function apply(ctx, rawConfig = {}) {
     mountApi(typeof ctx.get === 'function' ? ctx.get('webServer') : null)
   }
 
-  const book = new ScheduleBook(core)
   ctx.effect(() => registerCoreTools(ctx, core, { book, config: rawConfig }))
-  ctx.effect(() => {
-    book.start({ handler: (entry) => engine.wake(entry) })
-    return () => book.stop()
-  })
 
   registerAliased(ctx, {
     name: 'ouk_status',

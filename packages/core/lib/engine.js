@@ -34,6 +34,8 @@ export class Engine {
         this.logger?.warn?.(`[ouk] turn: ${error?.message || error}`)
       })
     })
+    // Messages that arrived before the core finished loading.
+    this.core.flushPendingMessages?.()
   }
 
   stop() {
@@ -150,7 +152,13 @@ export class Engine {
     }
     await this.core.outbound.typing(conversation, true)
     // A tiny pause reads human: typing, then the line, then the next one.
-    if (this.gapMs) await sleep(Math.min(this.gapMs, 3000))
+    // Read per turn: the settings page may change it while the bot runs.
+    // `gapMs: 0` from the host/tests means "no pause"; otherwise the settings
+    // value is authoritative so the page can retune it while running.
+    const raw = this.core.setting('replyDebounceMs')
+    const configured = raw === undefined || raw === null || raw === '' ? this.gapMs : Number(raw) || 0
+    const gap = this.gapMs === 0 ? 0 : configured
+    if (gap) await sleep(Math.min(gap, 3000))
     await this.core.outbound.say(conversation, texts)
     await this.core.outbound.typing(conversation, false)
     this.core.audit('turn.done', { chatId: message.chat.id, lines: texts.length, ms: Date.now() - started })
@@ -172,6 +180,9 @@ export class Engine {
   async #absorbMemory(conversation, person = null) {
     if (!this.memory?.absorb) return
     if (this.core.setting('memoryAuto') !== true) return
+    // Keep the keeper's window and cap in step with the settings page.
+    this.memory.cap = Math.max(200, Number(this.core.setting('memoryChars')) || this.memory.cap)
+    this.memory.keep = Math.max(2, Number(this.core.setting('transcriptLimit')) || this.memory.keep)
     try {
       await this.memory.absorb(conversation, person)
     } catch (error) {

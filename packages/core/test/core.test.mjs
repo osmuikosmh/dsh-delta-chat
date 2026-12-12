@@ -149,3 +149,38 @@ test('an adapter attaching before start does not overwrite the saved state', asy
   assert.equal(Object.keys(onDisk.people).length, 1)
   await core.stop()
 })
+
+test('an adapter attached before start begins once the state is loaded', async () => {
+  const home = tempDir('ouk-order-')
+  process.env.DSH_HOME = home
+  const { loopbackAdapter } = await import('./adapters/loopback.mjs')
+  const core = new OukCore({ logger: { warn() {} } })
+  const adapter = loopbackAdapter()
+  const status = await core.attachAdapter(adapter)
+  assert.equal(status.state, 'waiting', 'not started against the empty state')
+  await core.start()
+  assert.equal(core.adapters.get('loopback')?.state, 'up')
+  const delivered = []
+  core.onMessage((message) => delivered.push(message))
+  await core.stop()
+})
+
+test('messages that arrive before start are replayed once the engine subscribes', async () => {
+  const home = tempDir('ouk-buffer-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  const first = core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'c1', name: '小明' },
+    sender: { address: 'a@b', name: '小明' },
+    message: { id: 1, text: '早' },
+  })
+  assert.equal(first, null)
+  assert.equal(core.pendingMessages.length, 1)
+  await core.start()
+  const seen = []
+  core.onMessage((message) => seen.push(message.message.text))
+  assert.equal(core.flushPendingMessages(), 1)
+  assert.deepEqual(seen, ['早'])
+  await core.stop()
+})

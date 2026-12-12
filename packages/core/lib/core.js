@@ -100,12 +100,23 @@ export class OukCore {
     this.presence = { online: false, at: 0, reason: '' }
     this.saveChain = Promise.resolve()
     this.saveSeq = 0
+    /** Adapters that arrived before the state was loaded (plugin load order). */
+    this.pendingAdapters = new Map()
+    /** Inbound messages that arrived before start() finished. */
+    this.pendingMessages = []
+    this.startPromise = null
   }
 
   // ── lifecycle ────────────────────────────────────────────────────────────
 
   async start() {
     if (this.running) return this.status()
+    if (this.startPromise) return this.startPromise
+    this.startPromise = this.#start().finally(() => { this.startPromise = null })
+    return this.startPromise
+  }
+
+  async #start() {
     await fsp.mkdir(this.root, { recursive: true })
     await fsp.mkdir(path.join(this.root, 'people'), { recursive: true })
     await fsp.mkdir(path.join(this.root, 'prompts'), { recursive: true })
@@ -136,6 +147,12 @@ export class OukCore {
       conversations: Object.keys(this.state.conversations || {}).length,
       version: this.state.version,
     })
+    // Adapters that the transport plugin attached before this point: start
+    // them now, with the real state in hand (they read the enabled flag).
+    for (const adapter of [...this.pendingAdapters.values()]) {
+      this.pendingAdapters.delete(checkAdapterId(adapter.id))
+      await this.attachAdapter(adapter)
+    }
     // A code to hand the first person who should own this bot.
     ensurePairCode(this)
     this.running = true
@@ -247,6 +264,14 @@ export class OukCore {
   async attachAdapter(adapter = {}) {
     const id = checkAdapterId(adapter.id)
     if (this.adapters.has(id)) return this.adapters.get(id).status
+    // Plugin load order is not guaranteed: the transport often attaches while
+    // the core is still reading its state. Defer the start instead of running
+    // against the empty skeleton.
+    if (!this.loaded) {
+      this.pendingAdapters.set(id, adapter)
+      this.audit('adapter.deferred', { adapterId: id })
+      return { id, displayName: adapter.displayName || id, state: 'waiting', capabilities: { ...DEFAULT_CAPABILITIES, ...(adapter.capabilities || {}) } }
+    }
     const capabilities = { ...DEFAULT_CAPABILITIES, ...(adapter.capabilities || {}) }
     const record = {
       id,
@@ -463,6 +488,22 @@ export class OukCore {
     }
   }
 
+  /**
+   * Replay what arrived while the state was still loading. Called by the
+   * engine once it is subscribed, so nothing is lost and nothing runs twice.
+   */
+  flushPendingMessages() {
+    const list = this.pendingMessages.splice(0)
+    for (const event of list) {
+      try {
+        this.receiveMessage(event)
+      } catch (error) {
+        this.audit('message.replay_failed', { error: String(error?.message || error) })
+      }
+    }
+    return list.length
+  }
+
   onMessage(handler) {
     this.messageHandlers.add(handler)
     return () => this.messageHandlers.delete(handler)
@@ -473,6 +514,12 @@ export class OukCore {
    * nothing: processing is queued by whoever listens through {@link onMessage}.
    */
   receiveMessage(event = {}) {
+    if (!this.loaded) {
+      // Nothing may be written before the state is read; keep the message and
+      // replay it once the core is up (bounded, so a stuck start cannot grow).
+      if (this.pendingMessages.length < 200) this.pendingMessages.push(event)
+      return null
+    }
     const adapterId = checkAdapterId(event.adapterId)
     const chatId = event.chat?.id
     if (chatId === undefined || chatId === null) throw new Error('receiveMessage 需要 chat.id')
