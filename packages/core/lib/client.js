@@ -556,20 +556,19 @@ const TAB_ICONS = {
         }, armed ? TEXTS.confirmDelete : icon("M6 6l12 12M18 6L6 18"))
       }
 
-      const section = (id, title, count) => h("div", { style: css.memSection },
-        // A div, not a button: the host's button chrome (border, radius,
-        // padding) would show through as an inner frame around the header.
-        h("div", {
-          role: "button",
-          tabIndex: 0,
-          style: css.sectionHead,
-          "aria-expanded": open === id,
-          onClick: () => openSection(id),
-          onKeyDown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openSection(id) } },
-        },
-          h("span", { style: { ...css.value, flex: 1, textAlign: "left" } }, title),
-          h("span", { style: css.muted }, count),
-          h("span", { style: { ...css.chevron, transform: open === id ? "rotate(180deg)" : "none" } }, icon("M6 9l6 6 6-6"))))
+      // Only the header row: the card frame belongs to the caller, which wraps
+      // header + body once. Wrapping twice produced the double border.
+      const section = (id, title, count) => h("div", {
+        role: "button",
+        tabIndex: 0,
+        style: css.sectionHead,
+        "aria-expanded": open === id,
+        onClick: () => openSection(id),
+        onKeyDown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openSection(id) } },
+      },
+        h("span", { style: { ...css.value, flex: 1, textAlign: "left" } }, title),
+        h("span", { style: css.muted }, count),
+        h("span", { style: { ...css.chevron, transform: open === id ? "rotate(180deg)" : "none" } }, icon("M6 9l6 6 6-6")))
 
       const longBody = open === "long" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
         longMemory === null
