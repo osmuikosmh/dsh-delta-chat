@@ -747,7 +747,9 @@ const TAB_ICONS = {
       }
 
       const selectTab = (id) => {
-        if (editor) return navigate({ tab: id, editor: null }, true)
+        // Leaving the editor is always the reverse motion, whichever tab is
+        // picked, so it reads as backing out and not as another page turn.
+        if (editor) return navigate({ tab: id, editor: null }, false)
         const next = TAB_IDS.indexOf(id)
         const now = TAB_IDS.indexOf(tab)
         if (next === now) return
@@ -769,10 +771,13 @@ const TAB_ICONS = {
         style.id = "ouk-tab-anim"
         // Same feel as the host's own page transitions: the decelerating slide
         // plus a short focus-pull, so a tab change reads as one motion.
-        style.textContent = "@keyframes ouk-tab-in{0%{opacity:0;filter:blur(5px);transform:translateX(10px)}55%{opacity:.85;filter:blur(2px)}100%{opacity:1;filter:blur(0);transform:none}}"
-          + "@keyframes ouk-tab-in-back{0%{opacity:0;filter:blur(5px);transform:translateX(-10px)}55%{opacity:.85;filter:blur(2px)}100%{opacity:1;filter:blur(0);transform:none}}"
-          + "@keyframes ouk-tab-out{0%{opacity:1;filter:blur(0);transform:none}100%{opacity:0;filter:blur(5px);transform:translateX(-8px)}}"
-          + "@keyframes ouk-tab-out-back{0%{opacity:1;filter:blur(0);transform:none}100%{opacity:0;filter:blur(5px);transform:translateX(8px)}}"
+        // Blur on a full page is what made the transition look like a ghost:
+        // the incoming page bled through the fading snapshot. Transform-only
+        // (composited) plus a short, front-loaded fade stays smooth on phones.
+        style.textContent = "@keyframes ouk-tab-in{0%{opacity:0;transform:translate3d(14px,0,0)}70%{opacity:1}100%{opacity:1;transform:none}}"
+          + "@keyframes ouk-tab-in-back{0%{opacity:0;transform:translate3d(-14px,0,0)}70%{opacity:1}100%{opacity:1;transform:none}}"
+          + "@keyframes ouk-tab-out{0%{opacity:1;transform:none}100%{opacity:0;transform:translate3d(-10px,0,0)}}"
+          + "@keyframes ouk-tab-out-back{0%{opacity:1;transform:none}100%{opacity:0;transform:translate3d(10px,0,0)}}"
         document.head.appendChild(style)
       }, [])
       const [persona, setPersona] = useState("")
@@ -1157,13 +1162,20 @@ const TAB_ICONS = {
                 pointerEvents: "none",
                 zIndex: 1,
                 background: leaveBg,
-                animation: `ouk-tab-out${direction < 0 ? "-back" : ""} 150ms cubic-bezier(.45,0,.55,1) forwards`,
+                animation: `ouk-tab-out${direction < 0 ? "-back" : ""} 110ms cubic-bezier(.4,0,.6,1) forwards`,
+                willChange: "opacity, transform",
+                backfaceVisibility: "hidden",
+                contain: "paint",
               },
             }, h("div", { dangerouslySetInnerHTML: { __html: leaving.html } }))
             : null,
           h("div", {
             key: editor ? `editor-${editor.personId}` : tab,
-            style: { animation: `ouk-tab-in${direction < 0 ? "-back" : ""} 150ms cubic-bezier(.22,.68,.25,1) both` },
+            style: {
+              animation: `ouk-tab-in${direction < 0 ? "-back" : ""} 160ms cubic-bezier(.22,.68,.25,1) 40ms both`,
+              willChange: "opacity, transform",
+              backfaceVisibility: "hidden",
+            },
           }, editor
             ? h(MemoryEditor, { person: editor, onClose: closeEditor })
             : contentFor(tab))))
