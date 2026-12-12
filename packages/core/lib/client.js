@@ -93,7 +93,7 @@ window.__ModuleLoader__.load({
         gap: 4,
         padding: 4,
         borderRadius: 12,
-        background: "rgba(120, 120, 128, 0.10)",
+        background: "rgba(120, 120, 128, 0.03)",
         border: "1px solid var(--dsw-alias-border-l1)",
       },
       tabGlow: {
