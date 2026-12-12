@@ -6,7 +6,7 @@ import test from 'node:test'
 
 const { OukCore } = await import('../lib/core.js')
 const { Engine } = await import('../lib/engine.js')
-const { createBrain, splitReply, conversationView } = await import('../lib/brain.js')
+const { createBrain, parseReplyText, normalizeMessages, conversationView } = await import('../lib/brain.js')
 const { loopbackAdapter, drain } = await import('./adapters/loopback.mjs')
 
 const quiet = { logger: { warn() {} } }
@@ -22,11 +22,20 @@ async function setup() {
   return { core, adapter }
 }
 
-test('splitReply makes at most three messages and honours [不回]', () => {
-  assert.deepEqual(splitReply('一\n\n二\n\n三\n\n四'), ['一', '二', '三'])
-  assert.deepEqual(splitReply('好呀\n\n[不回]'), [])
-  assert.deepEqual(splitReply('   '), [])
-  assert.deepEqual(splitReply('单行'), ['单行'])
+test('reply parsing follows 1.x master: blank lines bubble, single newlines do not', () => {
+  assert.deepEqual(parseReplyText('一\n\n二\n\n三\n\n四').messages, ['一', '二', '三', '四'])
+  assert.deepEqual(parseReplyText('a\nb\nc').messages, ['a\nb\nc'])
+  assert.deepEqual(parseReplyText('好呀\n\n[不回]').messages, [])
+  assert.deepEqual(parseReplyText('   ').messages, [])
+  assert.deepEqual(parseReplyText('[心情] 困').messages, [])
+})
+
+test('long lines are cut at punctuation like master, not mid-sentence', () => {
+  const long = '这是第一句话。'.repeat(20)
+  const messages = normalizeMessages(long)
+  assert.ok(messages.length > 1)
+  assert.ok(messages.every((part) => part.length <= 91))
+  assert.ok(messages.every((part) => part.endsWith('。')))
 })
 
 test('brain builds a prompt with persona, memory and the new message', async () => {
@@ -117,14 +126,13 @@ test('normalizeReply unwraps objects inside arrays and keeps strings', async () 
   assert.deepEqual(normalizeReply([{ text: '一' }, '二', { nope: true }]), ['一', '二'])
 })
 
-test('splitReplies off sends the whole answer as one message', async () => {
+test('a four-bubble answer stays four bubbles; the fifth joins the fourth', async () => {
   const { core } = await setup()
-  await core.settings.save({ splitReplies: false })
-  const brain = createBrain(core, { ask: async () => 'a\n\nb\nc' })
-  const replies = await brain({ message: { text: '随便说点什么' }, chat: { id: 't' } }, {
+  const brain = createBrain(core, { ask: async () => '一\n\n二\n\n三\n\n四\n\n五' })
+  const replies = await brain({ message: { text: '说五句' }, chat: { id: 't' } }, {
     conversation: { key: 'loopback:t', history: [], memory: '' },
     person: null,
   })
-  assert.deepEqual(replies, ['a\n\nb\nc'])
+  assert.deepEqual(replies, ['一', '二', '三', '四 五'])
   await core.stop()
 })

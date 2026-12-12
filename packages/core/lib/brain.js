@@ -21,14 +21,138 @@ export function conversationView(conversation, person) {
 }
 
 /** The model may answer with several short messages; blank lines separate them. */
-export function splitReply(text, { max = 3 } = {}) {
-  const body = String(text ?? '').trim()
-  if (!body || body.includes('[不回]')) return []
-  return body
-    .split(/\n{2,}/)
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .slice(0, Math.max(1, max))
+const MAX_FILES = 3
+
+/** Line markers that never reach the other side: they are stripped (2.0 uses tools for these). */
+const SKIP_LINES = [
+  /^\s*[\[【]\s*(?:不回|跳过|不说|沉默|skip|silent)\s*[\]】]\s*[:：]?\s*$/i,
+  /^\s*[（(]\s*(?:不回|跳过|不说|沉默|skip|silent)\s*[）)]\s*[:：]?\s*$/i,
+]
+const MOOD_LINES = [
+  /^\s*[\[【]\s*(?:心情|mood)\s*[\]】]\s*[:：]?\s*(.+?)\s*$/i,
+  /^\s*(?:心情|心里话|mood)\s*[:：]\s*(.+?)\s*$/i,
+]
+const MEMORY_LINES = [
+  /^\s*[\[【]\s*(?:记忆|memory)\s*[\]】]\s*[:：]?\s*(.+?)\s*$/i,
+  /^\s*(?:记忆|memory)\s*[:：]\s*(.+?)\s*$/i,
+]
+const FILE_LINE = /^\s*[\[【]\s*(?:附件|文件|图片|attachment|file|image)\s*[\]】]\s*(.+?)\s*(?:\|\s*(.*))?$/i
+
+/** Strip provider tool-call scaffolding before anything reaches the chat. */
+export function sanitizeOutgoing(raw) {
+  let text = String(raw ?? '')
+  text = text.replace(/<\/?(?:tool_call|tool_calls|arg_value|invoke|parameter|function_call)s?\b[^>]*>/gi, '')
+  text = text.replace(/<\|?\|?(?:tool_call|arg_value)[^>]*>/gi, '')
+  text = text.replace(/\n{3,}/g, '\n\n')
+  return text.trim()
+}
+
+/**
+ * Split one plain-text answer into what gets sent and what stays private.
+ * Same protocol as 1.x master: marker lines are stripped, `[不回]` means send
+ * nothing, and everything else is body text (blank lines separate bubbles).
+ */
+export function splitReply(raw) {
+  const lines = sanitizeOutgoing(raw).replace(/\r\n?/g, '\n').split('\n')
+  let mood = ''
+  let memory = ''
+  let skip = false
+  const files = []
+  const kept = []
+  for (const line of lines) {
+    if (SKIP_LINES.some((pattern) => pattern.test(line))) {
+      skip = true
+      continue
+    }
+    const moodMatch = MOOD_LINES.map((pattern) => pattern.exec(line)).find(Boolean)
+    if (moodMatch) {
+      if (!mood) mood = moodMatch[1].slice(0, 160)
+      continue
+    }
+    const memoryMatch = MEMORY_LINES.map((pattern) => pattern.exec(line)).find(Boolean)
+    if (memoryMatch) {
+      if (!memory) memory = memoryMatch[1].slice(0, 240)
+      continue
+    }
+    const fileMatch = FILE_LINE.exec(line)
+    if (fileMatch) {
+      const file = fileMatch[1].trim()
+      if (file && files.length < MAX_FILES) {
+        files.push({ path: file.slice(0, 300), caption: String(fileMatch[2] || '').trim().slice(0, 200) })
+      }
+      continue
+    }
+    const inline = /^(.*?)[\[【]\s*(心情|记忆|mood|memory)\s*[\]】]\s*[:：]?\s*(.+)$/i.exec(line)
+    if (inline && inline[1].trim()) {
+      if (inline[2] === '心情' || /^mood$/i.test(inline[2])) {
+        if (!mood) mood = inline[3].trim().slice(0, 160)
+      } else if (!memory) {
+        memory = inline[3].trim().slice(0, 240)
+      }
+      kept.push(inline[1].trimEnd())
+      continue
+    }
+    kept.push(line)
+  }
+  return { text: kept.join('\n').replace(/\n{3,}/g, '\n\n').trim(), mood, memory, files, skip }
+}
+
+/** Long lines are cut at punctuation so one bubble never becomes a wall. */
+export function splitLongMessage(text, max = 90) {
+  const value = String(text || '').trim()
+  if (value.length <= max) return value ? [value] : []
+  const chunks = []
+  let rest = value
+  while (rest.length > max) {
+    let cut = -1
+    for (const mark of ['。', '！', '？', '；', '\n', '，', ' ']) {
+      const index = rest.lastIndexOf(mark, max)
+      if (index > cut) cut = index
+    }
+    if (cut < max * 0.45) cut = max
+    else cut += 1
+    chunks.push(rest.slice(0, cut).trim())
+    rest = rest.slice(cut).trim()
+  }
+  if (rest) chunks.push(rest)
+  return chunks.filter(Boolean)
+}
+
+/** Blank lines separate bubbles; at most `limit` bubbles, the tail joins the last. */
+export function normalizeMessages(raw, limit = 4) {
+  let list = []
+  if (Array.isArray(raw)) list = raw
+  else if (typeof raw === 'string' && raw.trim()) list = raw.split(/\n{2,}/)
+  const cleaned = []
+  for (let item of list) {
+    if (item && typeof item === 'object') item = item.text ?? item.content ?? ''
+    let text = String(item || '').trim()
+    if (!text) continue
+    text = text
+      .replace(/^[-*•]\s*/, '')
+      .replace(/^(?:大肥鱼|我|鱼鱼|回复)\s*[:：]\s*/u, '')
+      .replace(/^["“](.*)["”]$/s, '$1')
+      .replace(/\*\*(.*?)\*\*/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\u200b/g, '')
+      .trim()
+    if (!text) continue
+    for (const part of splitLongMessage(text)) cleaned.push(part)
+  }
+  if (cleaned.length > limit) {
+    const head = cleaned.slice(0, limit - 1)
+    head.push(cleaned.slice(limit - 1).join(' '))
+    return head
+  }
+  return cleaned
+}
+
+/** The brain's whole text answer -> the bubbles the transport should send. */
+export function parseReplyText(raw) {
+  const reply = splitReply(raw)
+  // A skip marker wins over any text: the bot chose not to answer this one.
+  const messages = reply.skip ? [] : normalizeMessages(reply.text)
+  return { messages, files: reply.files, mood: reply.mood, memory: reply.memory, skip: reply.skip || (!messages.length && !reply.files.length) }
 }
 
 /**
@@ -123,13 +247,6 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       askMore = () => bridge.followup(core.setting('continueText'))
     }
     text = await finish(text, askMore)
-    // Blank lines are the model's paragraph breaks, not necessarily separate
-    // chat bubbles: with splitReplies off the whole answer goes out as one
-    // message with its newlines intact.
-    if (core.setting('splitReplies') === false) {
-      const body = String(text || '').trim()
-      return body && !body.includes('[不回]') ? [body] : []
-    }
-    return splitReply(text)
+    return parseReplyText(text).messages
   }
 }
