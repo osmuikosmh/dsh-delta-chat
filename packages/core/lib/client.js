@@ -284,7 +284,9 @@ const TAB_ICONS = {
       const [direction, setDirection] = useState(1)
       const [leaving, setLeaving] = useState(null)
       const [glow, setGlow] = useState(null)
+      const [box, setBox] = useState(null)
       const tabsRef = React.useRef(null)
+      const contentRef = React.useRef(null)
       React.useLayoutEffect(() => {
         const measure = () => {
           const container = tabsRef.current
@@ -308,15 +310,22 @@ const TAB_ICONS = {
         const now = TAB_IDS.indexOf(tab)
         if (next === now) return
         setDirection(next > now ? 1 : -1)
-        // Keep the outgoing page painted for the same 240ms as the incoming
-        // one: both dissolve together, so the change reads as a crossfade.
+        // Freeze the old height first, then let the frame animate down to the
+        // new page's height: otherwise a taller page is clipped on the spot.
+        setBox({ from: contentRef.current?.offsetHeight || 0, to: null, seq: Date.now() })
         setLeaving({ tab, seq: Date.now() })
         setTab(id)
       }
 
+      React.useLayoutEffect(() => {
+        if (!box || box.to !== null) return
+        const height = contentRef.current?.offsetHeight
+        if (Number.isFinite(height)) setBox((current) => (current ? { ...current, to: height } : current))
+      }, [tab, box])
+
       useEffect(() => {
         if (!leaving) return undefined
-        const timer = setTimeout(() => setLeaving(null), 600)
+        const timer = setTimeout(() => { setLeaving(null); setBox(null) }, 600)
         return () => clearTimeout(timer)
       }, [leaving])
 
@@ -568,17 +577,33 @@ const TAB_ICONS = {
           }),
           TAB_IDS.map(tabButton)),
         note ? h("div", { style: css.muted }, note) : null,
-        h("div", { style: { position: "relative", minWidth: 0 } },
+        h("div", {
+          ref: contentRef,
+          style: {
+            position: "relative",
+            minWidth: 0,
+            ...(box
+              ? {
+                height: box.to ?? box.from,
+                overflow: "hidden",
+                transition: "height 200ms cubic-bezier(.22,.68,.25,1)",
+              }
+              : { height: "auto" }),
+          },
+        },
           leaving
             ? h("div", {
               key: `leave-${leaving.seq}`,
               "aria-hidden": true,
               // Unmount exactly when the animation ends; the timer below only
               // catches hosts where animation events never fire.
-              onAnimationEnd: () => setLeaving(null),
+              onAnimationEnd: () => { setLeaving(null); setBox(null) },
               style: {
                 position: "absolute",
-                inset: 0,
+                top: 0,
+                left: 0,
+                right: 0,
+                height: box?.from,
                 pointerEvents: "none",
                 zIndex: 1,
                 background: "var(--dsw-alias-bg-layer-1)",
