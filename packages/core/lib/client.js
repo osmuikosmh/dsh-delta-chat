@@ -4,12 +4,6 @@ window.__ModuleLoader__.load({
     const React = require("react")
     const { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } = React
     const h = React.createElement
-    // The settings panel sits inside a transformed container, which makes
-    // position:fixed resolve against it. A portal puts the context menu on
-    // <body> so it lands exactly where the pointer is.
-    const ReactDOM = (() => {
-      try { return require("react-dom") } catch { return null }
-    })()
 
     const API = "/dsh-ouk/api"
 
@@ -520,15 +514,52 @@ const TAB_ICONS = {
       const [preload, setPreload] = useState({})
       const [menu, setMenu] = useState(null)
 
-      // A right-click menu closes as soon as anything else is touched.
+      // The menu is built as plain DOM on <body>: inside the settings panel a
+      // transformed ancestor would offset any fixed/absolute box, and this also
+      // works when react-dom is not requireable.
       useEffect(() => {
         if (!menu) return undefined
+        const box = document.createElement("div")
+        Object.assign(box.style, {
+          position: "fixed", zIndex: 600, display: "flex", flexDirection: "column",
+          minWidth: "128px", padding: "4px", borderRadius: "10px",
+          border: "1px solid rgba(128,128,128,.35)",
+          background: "var(--dsw-alias-bg-layer-1, #2a2b2e)",
+          boxShadow: "0 8px 24px rgba(0,0,0,.35)",
+        })
+        box.style.left = `${Math.max(8, Math.min(menu.x, window.innerWidth - 152))}px`
+        box.style.top = `${Math.max(8, Math.min(menu.y, window.innerHeight - 96))}px`
+        const entry = (label, danger, run) => {
+          const button = document.createElement("button")
+          button.type = "button"
+          button.textContent = label
+          Object.assign(button.style, {
+            textAlign: "left", padding: "7px 10px", border: "none", borderRadius: "6px",
+            background: "none", font: "inherit", cursor: "pointer",
+            color: danger ? "var(--dsw-alias-state-error-primary, #c0392b)" : "inherit",
+          })
+          button.addEventListener("click", (event) => {
+            event.stopPropagation()
+            run()
+          })
+          return button
+        }
+        box.appendChild(entry(TEXTS.edit, false, () => { beginHistory(menu.entry); setMenu(null) }))
+        box.appendChild(entry(menu.confirm ? TEXTS.confirmDelete : TEXTS.delete, true, () => {
+          if (!menu.confirm) return setMenu({ ...menu, confirm: true })
+          remove({ kind: "history", seq: menu.entry.seq })
+          setMenu(null)
+        }))
+        document.body.appendChild(box)
         const close = () => setMenu(null)
-        window.addEventListener("click", close)
-        window.addEventListener("scroll", close, true)
+        const onScroll = () => setMenu(null)
+        const timer = setTimeout(() => document.addEventListener("click", close), 0)
+        window.addEventListener("scroll", onScroll, true)
         return () => {
-          window.removeEventListener("click", close)
-          window.removeEventListener("scroll", close, true)
+          clearTimeout(timer)
+          document.removeEventListener("click", close)
+          window.removeEventListener("scroll", onScroll, true)
+          box.remove()
         }
       }, [menu])
 
@@ -739,31 +770,6 @@ const TAB_ICONS = {
           h("button", { type: "button", style: css.iconButton, title: TEXTS.edit, onClick: () => beginItem(item) }, icon("M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z")),
           deleteButton({ kind: "item", id: item.id })))
 
-      const menuLeft = menu ? Math.max(8, Math.min(menu.x, (window.innerWidth || 800) - 152)) : 0
-      const menuTop = menu ? Math.max(8, Math.min(menu.y, (window.innerHeight || 800) - 96)) : 0
-      const menuNode = menu ? h("div", {
-        style: { ...css.menu, left: menuLeft, top: menuTop },
-        onMouseLeave: () => setMenu(null),
-        onClick: (event) => event.stopPropagation(),
-      },
-        h("button", {
-          type: "button",
-          style: css.menuItem,
-          onClick: () => { beginHistory(menu.entry); setMenu(null) },
-        }, TEXTS.edit),
-        h("button", {
-          type: "button",
-          style: menu.confirm ? { ...css.menuItem, ...css.menuDanger } : css.menuItem,
-          onClick: () => {
-            if (!menu.confirm) return setMenu({ ...menu, confirm: true })
-            remove({ kind: "history", seq: menu.entry.seq })
-            setMenu(null)
-          },
-        }, menu.confirm ? TEXTS.confirmDelete : TEXTS.delete)) : null
-      const contextMenu = menuNode && ReactDOM?.createPortal
-        ? ReactDOM.createPortal(menuNode, document.body)
-        : menuNode
-
       return h("div", { style: css.wrap },
         h("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 } },
           h(Button, { variant: "outline", size: "sm", onClick: onClose }, TEXTS.back),
@@ -801,8 +807,7 @@ const TAB_ICONS = {
               initial: preload.history,
               onMenu: (entry, x, y) => setMenu({ entry, x, y, confirm: false }),
             }))
-            : null)),
-        contextMenu)
+            : null)))
     }
 
     /**
