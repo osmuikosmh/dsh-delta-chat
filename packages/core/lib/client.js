@@ -278,6 +278,17 @@ const TAB_ICONS = {
       })
     }
 
+    /** The first opaque background above a node: what the page actually shows. */
+    function pageBackground(node) {
+      let element = node?.parentElement || null
+      while (element) {
+        const color = window.getComputedStyle(element).backgroundColor
+        if (color && color !== "transparent" && !/rgba\(0, 0, 0, 0\)/.test(color)) return color
+        element = element.parentElement
+      }
+      return "var(--dsw-alias-bg-base)"
+    }
+
     function Section(sectionProps) {
       const [state, setState] = useState(null)
       const [error, setError] = useState("")
@@ -289,6 +300,7 @@ const TAB_ICONS = {
       const [adapterBodyHeight, setAdapterBodyHeight] = useState(0)
       const adapterBodyRef = React.useRef(null)
       const [leaveHeight, setLeaveHeight] = useState(0)
+      const [leaveBg, setLeaveBg] = useState("transparent")
       const tabsRef = React.useRef(null)
       const contentRef = React.useRef(null)
       const rootRef = React.useRef(null)
@@ -323,6 +335,10 @@ const TAB_ICONS = {
         // itself stays in normal flow, so a taller incoming page is never
         // clipped by an animated (shorter) height.
         setLeaveHeight(contentRef.current?.offsetHeight || 0)
+        // The snapshot covers the incoming page while it fades; give it the
+        // page's real background instead of guessing a layer token (a wrong
+        // token flashes darker in dark mode).
+        setLeaveBg(pageBackground(contentRef.current))
         setLeaving({ tab, seq: Date.now() })
         setTab(id)
       }
@@ -692,7 +708,7 @@ const TAB_ICONS = {
                 height: leaveHeight || undefined,
                 pointerEvents: "none",
                 zIndex: 1,
-                background: "var(--dsw-alias-bg-layer-1)",
+                background: leaveBg,
                 animation: `ouk-tab-out${direction < 0 ? "-back" : ""} 170ms cubic-bezier(.45,0,.55,1) forwards`,
               },
             }, contentFor(leaving.tab))
