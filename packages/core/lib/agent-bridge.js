@@ -21,7 +21,7 @@ export function serviceOf(ctx, name) {
 
 function userMessage(text) {
   return Object.freeze({
-    id: `delta-chat-${randomUUID()}`,
+    id: `ouk-${randomUUID()}`,
     role: 'user',
     content: Object.freeze([{ type: 'text', text: String(text) }]),
     source: Object.freeze({ kind: 'user' }),
@@ -38,11 +38,11 @@ function textBlocks(message) {
 }
 
 /**
- * A background DSH Agent owned by the Delta Chat plugin.
+ * A background DSH Agent owned by the Ouk core.
  *
  * A bare `ctx.tools.execute` call has no session, cwd, approval, or sandbox
  * context, so shell/file tools would be unreliable. Running a real Agent gives
- * each Delta Chat conversation the same tool surface and execution
+ * each conversation the same tool surface and execution
  * environment as the Web GUI - inside a system-prompt scope the plugin owns.
  *
  * The bridge is created when the service needs it and disposed when the
@@ -71,7 +71,7 @@ export class AgentBridge {
     this.onWorkspaceError = options.onWorkspaceError || null
     this.maxTokens = options.maxTokens
     this.timeoutMs = options.timeoutMs || 10 * 60_000
-    this.sessionPrefix = options.sessionPrefix || 'delta-chat'
+    this.sessionPrefix = options.sessionPrefix || 'ouk'
     this.permissions = options.permissions || 'danger-full-access'
     /** Agent preset to mount; empty means the deployment default preset. */
     this.preset = options.preset || ''
@@ -325,7 +325,7 @@ export class AgentBridge {
       if (systemText && systemPrompt?.section) {
         // One stable section: the rules and the session facts never change
         // between turns, so the request prefix (and its cache) stays intact.
-        systemPrompt.section({ name: 'delta-chat:persona', order: 0, text: systemText })
+        systemPrompt.section({ name: 'ouk:persona', order: 0, text: systemText })
       }
       this.#pinPermissions(agent)
       await this.setup?.(agentCtx, agent)
@@ -376,7 +376,7 @@ export class AgentBridge {
           await this.#mountPreset(agentCtx)
           const systemPrompt = serviceOf(agentCtx, 'systemPrompt')
           if (systemText && systemPrompt?.section) {
-            systemPrompt.section({ name: 'delta-chat:persona', order: 0, text: systemText })
+            systemPrompt.section({ name: 'ouk:persona', order: 0, text: systemText })
           }
           this.#pinPermissions(agent)
           await this.setup?.(agentCtx, agent)

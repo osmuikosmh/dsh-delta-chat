@@ -236,6 +236,7 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       chat: view,
       items: [{ text: message.message.text, name: view.name }],
       now: nowParts(),
+      transport: core.adapterLabel(conversation.adapterId),
     })
     const system = await systemFor(person, conversation)
     let text = ''

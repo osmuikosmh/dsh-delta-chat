@@ -4,6 +4,7 @@ import path from 'node:path'
 
 import { AdapterSettings } from './settings.js'
 import { DeltaRpc } from './rpc.js'
+import { createDeltaTools } from './tools.js'
 import { resolveBinary } from './rpc-binary.js'
 
 const sleep = (ms, signal) => new Promise((resolve) => {
@@ -72,30 +73,15 @@ export class DeltaChatAdapter {
      * What the model should know about this transport, in its own words. The
      * core pastes this into [Transport] and names no product itself.
      */
+    /** What the model should know about this transport, in its own words. */
     this.brief = () => [
       '- It is an end-to-end encrypted messenger; each chat has a numeric chat id and each message a numeric id.',
-      '- ouk_rpc reaches this transport directly (method + params array). Reads are open to everyone; writes and global call settings are owner-only; [Transport] cannot see other transports\' RPC.',
+      "- ouk_rpc reaches this transport directly (method + params array). Reads are open to everyone; writes and global call settings are owner-only.",
       '- Files and pictures: the transport stores them and the core copies them into the workspace; never guess an attachment you have not opened.',
     ].join('\n')
 
-    /**
-     * Tools this transport contributes. Each one is registered by the core
-     * with the owner gate applied (see `defaults.js` in DSH: tools without
-     * `access` are owner-only).
-     */
-    this.tools = () => [
-      {
-        name: 'ouk_contacts',
-        description: 'List the contacts known to this transport (id, name, address, whether the chat is verified/keyed).',
-        parameters: { type: 'object', properties: {}, additionalProperties: false },
-        output: { schema: { type: 'object', additionalProperties: false, required: ['ok', 'text'], properties: { ok: { type: 'boolean' }, text: { type: 'string' } } }, render: (_a, v) => [{ type: 'text', text: String(v?.text || '') }] },
-        async execute() {
-          if (!this.running) return { ok: false, text: 'transport is not running' }
-          const contacts = await this.rpc.call('get_contacts', [this.accountId], { timeoutMs: 20_000 })
-          return { ok: true, text: describeContacts(contacts) }
-        },
-      },
-    ]
+    /** Tools this transport contributes (see ./tools.js). */
+    this.tools = () => createDeltaTools({ adapter: this })
 
     this.rpc = null
     this.accountId = null
@@ -260,6 +246,39 @@ export class DeltaChatAdapter {
     return addr
   }
 
+  /** Attach an existing mailbox (address + password) as another relay. */
+  async relayLogin(address, password) {
+    const addr = String(address || '').trim().toLowerCase()
+    const secret = String(password || '')
+    if (!addr.includes('@')) throw new Error('要给邮箱地址，比如 someone@chatmail.cc')
+    if (!secret) throw new Error('要给邮箱密码')
+    if (!this.accountId) throw new Error('适配器还没启动')
+    await this.rpc.call('add_or_update_transport', [this.accountId, { addr, password: secret }], { timeoutMs: 240_000 })
+    const found = (await this.relays()).find((item) => item.addr.toLowerCase() === addr)
+    if (!found) throw new Error(`没接上 ${addr}（密码或服务器可能不对）`)
+    this.core.audit('adapter.delta.relay_login', { addr })
+    return found
+  }
+
+  /** Drop one address; never the last one, an account needs somewhere to live. */
+  async relayRemove(target) {
+    const wanted = String(target || '').trim().toLowerCase()
+    if (!wanted) throw new Error('要给一个地址或中转站域名')
+    const list = await this.relays()
+    const hit = list.find((item) => item.addr.toLowerCase() === wanted || item.host.toLowerCase() === wanted)
+    if (!hit) throw new Error(`没有 ${target} 这个地址`)
+    if (list.length <= 1) throw new Error('只剩一个地址了，删了就没法收消息')
+    await this.rpc.call('delete_transport', [this.accountId, hit.addr], { timeoutMs: 60_000 })
+    this.core.audit('adapter.delta.relay_remove', { addr: hit.addr })
+    return hit.addr
+  }
+
+  /** The conversation a tool call belongs to (core maps agent session -> chat). */
+  currentConversation(exec) {
+    const session = String(exec?.agent?.session?.id || exec?.agent?.id || exec?.session?.id || '')
+    return session ? this.core?.conversationForSession?.(session) || null : null
+  }
+
   async contacts() {
     if (!this.accountId) return []
     let list = []
@@ -269,6 +288,7 @@ export class DeltaChatAdapter {
       id: item?.id ?? null,
       address: String(item?.address || ''),
       name: String(item?.name || item?.displayName || ''),
+      displayName: String(item?.displayName || item?.name || ''),
       fingerprint: item?.fingerprint ? String(item.fingerprint) : null,
     })).filter((item) => item.address)
   }
@@ -576,14 +596,6 @@ export class DeltaChatAdapter {
       name: chat?.name || '',
       isGroup: Boolean(chat?.isGroup || chat?.chatType === 'Group'),
     }
-  }
-
-  async contacts() {
-    const list = await this.rpc.call('get_contacts', [this.accountId, null], { timeoutMs: 30_000 })
-    return (Array.isArray(list) ? list : []).map((item) => ({
-      address: String(item.address || '').toLowerCase(),
-      name: String(item.displayName || item.name || ''),
-    }))
   }
 }
 

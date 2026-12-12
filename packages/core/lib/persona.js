@@ -196,7 +196,7 @@ export const COMPRESS_RULES = `You compress an English persona/voice guide witho
 - Drop repetition, merge overlapping bullets, delete filler and hedging. Keep every hard rule, concrete example, name and path.
 - Aim for 60-80% of the input length; never pad, never summarise away a rule.
 - Use plain prose and short line-separated rules: no markdown headings, no **, no bullet characters, no code fences, no links.
-- Keep literal tokens such as Delta Chat, DSH, tool names, [不回] and [附件] unchanged.
+- Keep literal tokens such as product names, DSH, tool names, [不回] and [附件] unchanged.
 - Output only the compressed text.`
 
 /** Strip markdown decoration: the prompt should read like plain instructions. */
@@ -300,10 +300,10 @@ function timeLine(now) {
 }
 
 /** Per-message user prompt for a friend (or group) chat. */
-export function friendPrompt({ chat, items, now = nowParts() }) {
+export function friendPrompt({ chat, items, now = nowParts(), transport = 'a messenger' }) {
   const name = chat.name || chat.addr || 'friend'
   const incoming = (items || []).map((item) => `- ${name}: ${clip(item.text, 600)}`).join('\n')
-  return `[Current conversation] You are on Delta Chat, talking to "${name}" ${chat.isGroup ? '(a group: answer only when addressed, asked, or when someone picks up your line)' : 'in a private chat'}.
+  return `[Current conversation] You are on ${transport}, talking to "${name}" ${chat.isGroup ? '(a group: answer only when addressed, asked, or when someone picks up your line)' : 'in a private chat'}.
 [What you know about them] ${chat.memory || '(not familiar yet, learn slowly)'}
 ${memoryBlock(chat)}
 

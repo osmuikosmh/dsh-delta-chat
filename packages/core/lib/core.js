@@ -537,6 +537,12 @@ export class OukCore {
   // ── conversations ───────────────────────────────────────────────────────
 
   /** Name used in prompts: settings override, then plugin config, then default. */
+  /** How a transport calls itself, for prompts that say where the bot is. */
+  adapterLabel(adapterId) {
+    const record = this.adapters.get(String(adapterId || ''))
+    return String(record?.status?.displayName || record?.id || 'a messenger')
+  }
+
   displayName() {
     return String(this.state.settings?.displayName || this.settings.get('displayName') || this.config.displayName || '大肥鱼')
   }
