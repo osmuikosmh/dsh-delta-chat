@@ -247,6 +247,7 @@ const TAB_ICONS = {
       const [leaveHeight, setLeaveHeight] = useState(0)
       const tabsRef = React.useRef(null)
       const contentRef = React.useRef(null)
+      const rootRef = React.useRef(null)
       React.useLayoutEffect(() => {
         setAdapterBodyHeight(openAdapter ? (adapterBodyRef.current?.scrollHeight || 0) : 0)
       }, [openAdapter])
@@ -298,15 +299,29 @@ const TAB_ICONS = {
           + "@keyframes ouk-tab-in-back{0%{opacity:0;filter:blur(5px);transform:translateX(-10px)}55%{opacity:.85;filter:blur(2px)}100%{opacity:1;filter:blur(0);transform:none}}"
           + "@keyframes ouk-tab-out{0%{opacity:1;filter:blur(0);transform:none}100%{opacity:0;filter:blur(5px);transform:translateX(-8px)}}"
           + "@keyframes ouk-tab-out-back{0%{opacity:1;filter:blur(0);transform:none}100%{opacity:0;filter:blur(5px);transform:translateX(8px)}}"
-          // Always reserve the scrollbar: switching tabs changes height, and a
-          // scrollbar appearing/disappearing shifts the whole page sideways.
-          + "html{scrollbar-gutter:stable}body{overflow-y:scroll}"
         document.head.appendChild(style)
       }, [])
       const [persona, setPersona] = useState("")
       const [style, setStyle] = useState("")
       const [busy, setBusy] = useState("")
       const [memoryEdit, setMemoryEdit] = useState(null)
+
+      // Like dsh-claude-style: reserve the gutter inside the *host's* settings
+      // scroller, so the scrollbar itself still appears only when needed but
+      // the content does not jump sideways when it does.
+      React.useEffect(() => {
+        let node = rootRef.current?.parentElement || null
+        let scroller = null
+        while (node) {
+          const style = window.getComputedStyle(node)
+          if (/(auto|scroll)/.test(style.overflowY)) { scroller = node; break }
+          node = node.parentElement
+        }
+        if (!scroller) return undefined
+        const previous = scroller.style.scrollbarGutter
+        scroller.style.scrollbarGutter = "stable"
+        return () => { scroller.style.scrollbarGutter = previous }
+      }, [])
       const [note, setNote] = useState("")
       const [draft, setDraft] = useState({})
       const [merge, setMerge] = useState({})
@@ -515,7 +530,7 @@ const TAB_ICONS = {
         }))
       const contentFor = (id) => (id === "core" ? core : id === "people" ? peopleTab : id === "prompts" ? prompts : id === "memory" ? memory : id === "time" ? time : adaptersTab)
 
-      return h("div", { style: css.wrap },
+      return h("div", { ref: rootRef, style: css.wrap },
         h("div", null, h("div", { style: { fontSize: 16, fontWeight: 500 } }, TEXTS.title), h("div", { style: css.intro }, TEXTS.intro)),
         h("style", { "data-plugin-css": "dsh-ouk-core/settings.css" }, SETTINGS_CSS),
         h("div", { ref: tabsRef, style: css.tabs },
