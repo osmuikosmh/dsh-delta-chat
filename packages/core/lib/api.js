@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { CORE_SETTINGS } from './settings.js'
-import { formatTranscript, replaceTranscript } from './history.js'
+import { replaceTranscript } from './history.js'
 
 const API_PATH = '/dsh-ouk/api'
 
@@ -85,9 +85,9 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
       isOwner: Boolean(person.isOwner),
       identities: person.identities || [],
       model: person.model || null,
-      // What the bot chose to remember: the note lines it wrote itself.
-      memories: { ...(person.memories || {}) },
-      longMemory: String(person.longMemory || ""),
+      // Memory is not shipped with the status payload: the page asks for it
+      // only when someone opens the editor (see `readMemory`).
+      memoryCount: Object.keys(person.memories || {}).length,
     })),
     defaults: { model: core.defaultSelection(), utility: core.utilitySelection() },
     catalog: await core.modelCatalog(),
@@ -100,11 +100,6 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
       isGroup: Boolean(conversation.isGroup),
       personId: conversation.personId,
       turns: (conversation.history || []).length,
-      memory: String(conversation.memory || ''),
-      memoryChars: String(conversation.memory || '').length,
-      memories: { ...(conversation.memories || {}) },
-      memoryCount: Object.keys(conversation.memories || {}).length,
-      transcript: formatTranscript(conversation, { limit: 400 }),
       mood: conversation.mood || '',
       lastIncomingAt: conversation.lastIncomingAt || 0,
     })),
@@ -134,6 +129,15 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
             await fs.writeFile(styleFile, String(body.text ?? ''))
             core.audit('settings.style', { chars: String(body.text ?? '').length })
             return reply(res, 200, { ok: true, state: await state() })
+          }
+          if (body.action === 'readMemory') {
+            const person = body.personId ? core.person(body.personId) : null
+            if (!person) return reply(res, 404, { ok: false, error: '没有这个人' })
+            return reply(res, 200, {
+              ok: true,
+              memories: { ...(person.memories || {}) },
+              longMemory: String(person.longMemory || ''),
+            })
           }
           if (body.action === 'saveMemory') {
             const conversation = core.state.conversations[String(body.key || '')]

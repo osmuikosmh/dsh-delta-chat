@@ -563,18 +563,32 @@ const TAB_ICONS = {
       const memory = h("div", { style: css.wrap },
         h("div", { style: css.muted }, TEXTS.memoryHint),
         people.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : people.map((person) => {
-          const open = memoryEdit?.key === person.id
-          const notes = Object.entries(person.memories || {})
+          const open = memoryEdit?.personId === person.id
           return h("div", { key: person.id, style: css.card },
             h("div", { style: { ...css.row, borderBottom: "none" } },
               h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, person.name || person.id),
-              h("span", { style: css.muted }, `${notes.length} ${TEXTS.notes} · ${String(person.longMemory || "").length} ${TEXTS.memoryChars}`),
+              h("span", { style: css.muted }, `${person.memoryCount || 0} ${TEXTS.notes}`),
               h(Button, {
                 variant: "outline", size: "sm",
-                onClick: () => setMemoryEdit(open ? null : { key: person.id, memory: person.longMemory || "", notes: notes.map(([, line]) => line).join("\n") }),
+                disabled: busy === `memory:${person.id}`,
+                onClick: async () => {
+                  if (open) return setMemoryEdit(null)
+                  setBusy(`memory:${person.id}`)
+                  try {
+                    // The data is read here, not shipped with every status poll.
+                    const data = await call("readMemory", { personId: person.id })
+                    if (!data.ok) throw new Error(data.error || "读取记忆失败")
+                    const notes = Object.entries(data.memories || {}).map(([word, line]) => `${word}: ${line}`).join("\n")
+                    setMemoryEdit({ personId: person.id, notes, memory: data.longMemory || "" })
+                  } catch (err) {
+                    setError(String(err?.message || err))
+                  } finally {
+                    setBusy("")
+                  }
+                },
               }, open ? TEXTS.cancel : TEXTS.edit)),
-            h("div", { style: { ...css.muted, marginTop: 4 } }, notes.slice(0, 4).map(([word, line]) => `${word}: ${line}`).join("\n") || (person.longMemory ? String(person.longMemory).slice(0, 120) : TEXTS.emptyMemory)),
             open ? h("div", { style: { ...css.wrap, marginTop: 8 } },
+              memoryEdit.notes ? h("div", { style: { ...css.muted, whiteSpace: "pre-wrap" } }, memoryEdit.notes) : h("div", { style: css.muted }, TEXTS.emptyMemory),
               h("div", { style: css.label }, TEXTS.memoryLabel),
               h("textarea", {
                 className: "ouk-textarea", spellCheck: false,
@@ -584,12 +598,13 @@ const TAB_ICONS = {
               h(Button, {
                 variant: "primary", size: "sm", disabled: busy === "setPersonLongMemory",
                 onClick: async () => {
-                  await runAction("setPersonLongMemory", { personId: memoryEdit.key, text: memoryEdit.memory })
+                  await runAction("setPersonLongMemory", { personId: memoryEdit.personId, text: memoryEdit.memory })
                   setMemoryEdit(null)
                 },
               }, busy === "setPersonLongMemory" ? TEXTS.saving : TEXTS.save))
               : null)
         }))
+
       const time = h("div", { style: css.wrap }, h("div", { style: css.muted }, TEXTS.timeHint))
 
       const peopleTab = h("div", { style: css.wrap },
@@ -638,7 +653,16 @@ const TAB_ICONS = {
                   checked: adapter.enabled !== false,
                   disabled: busy === `adapter:${adapter.id}`,
                   label: adapter.id,
-                  onChange: (next) => runAction("setAdapterEnabled", { id: adapter.id, enabled: next === true || next?.target?.checked === true }),
+                  onChange: async (next) => {
+                    const enabled = next === true || next?.target?.checked === true
+                    await runAction("setAdapterEnabled", { id: adapter.id, enabled })
+                    // The transport starts/stops asynchronously; poll the status
+                    // so the card does not keep showing the previous state.
+                    for (let i = 0; i < 6; i += 1) {
+                      await new Promise((resolve) => setTimeout(resolve, 700))
+                      await load()
+                    }
+                  },
                 }),
                 foldable
                   ? h("button", {

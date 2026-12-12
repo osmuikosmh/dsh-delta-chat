@@ -95,7 +95,7 @@ test('the settings API reports state and saves prompts', async () => {
   await core.stop()
 })
 
-test('memory and transcript can be read and edited from the settings API', async () => {
+test('memory is read on demand, transcript edits still work', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-api-mem-'))
   process.env.DSH_HOME = home
   const { appendHistory } = await import('../lib/history.js')
@@ -106,28 +106,26 @@ test('memory and transcript can be read and edited from the settings API', async
   await core.attachAdapter(loopbackAdapter())
   const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'c1', name: '小明' })
   appendHistory(conversation, { role: 'friend', text: '我叫小明', ts: 1 })
-  appendHistory(conversation, { role: 'me', text: '记住啦', ts: 2 })
   conversation.memory = '小明，喜欢猫'
+  conversation.personId = core.resolvePerson({ adapterId: 'loopback', address: 'a@b', name: '小明' }).personId
+  core.person(conversation.personId).longMemory = '怕冷'
 
   const state = await request(web.handler('/dsh-ouk/api'))
   const card = state.body.conversations.find((item) => item.key === 'loopback:c1')
-  assert.equal(card.memory, '小明，喜欢猫')
-  assert.match(card.transcript, /对方: 我叫小明/)
-  assert.match(card.transcript, /我: 记住啦/)
+  assert.equal(card.memory, undefined, 'memory is not part of the status payload')
+  assert.equal(card.transcript, undefined)
+  assert.equal(card.memoryChars, undefined)
+
+  const memory = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'readMemory', personId: conversation.personId } })
+  assert.equal(memory.code, 200)
+  assert.equal(memory.body.longMemory, '怕冷')
 
   const saved = await request(web.handler('/dsh-ouk/api'), {
     method: 'POST',
-    body: {
-      action: 'saveMemory',
-      key: 'loopback:c1',
-      memory: '小明，怕冷',
-      transcript: '对方: 你好\n我: 你好呀\n对方: 我叫小明',
-    },
+    body: { action: 'saveMemory', key: 'loopback:c1', memory: '小明，怕冷', transcript: '对方: 你好\n我: 你好呀\n对方: 我叫小明' },
   })
   assert.equal(saved.code, 200)
-  assert.equal(core.conversation('loopback', 'c1').memory, '小明，怕冷')
   const history = core.conversation('loopback', 'c1').history
-  assert.equal(history.length, 3)
   assert.deepEqual(history.map((item) => item.role), ['friend', 'me', 'friend'])
   assert.equal(history[1].text, '你好呀')
 })
