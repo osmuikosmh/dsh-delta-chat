@@ -419,6 +419,7 @@ const TAB_ICONS = {
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.status), h("span", { style: css.value }, state ? (state.running ? TEXTS.running : TEXTS.stopped) : "…")),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.dataDir), h("span", { style: css.value }, state?.root || "…")),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.owner), h("span", { style: css.value }, owner ? `${owner.name || owner.id} · ${(owner.identities || []).map((item) => item.address).join(" / ")}` : TEXTS.unbound)),
+          state?.pairCode ? h("div", { style: css.muted }, `还没有主人：把配对码 ${state.pairCode} 发给愿意当主人的人，让对方在聊天里发 /pair ${state.pairCode}`) : null,
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.people), h("span", { style: css.value }, String(people.length))),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.conversations), h("span", { style: css.value }, String(conversations.length)))),
         h("div", { style: css.card },

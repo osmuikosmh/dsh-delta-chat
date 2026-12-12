@@ -5,6 +5,8 @@
  * Signal adapter may have none).
  */
 
+import { handlePair, pairCode } from './pairing.js'
+
 const COMMAND = /^[/／]([\w\u4e00-\u9fff-]+)\s*([\s\S]*)$/
 
 /** Is this text a command at all? `/` alone is just a slash. */
@@ -42,6 +44,11 @@ export function allCommands(core) {
 export async function runCommand(core, { conversation, person, text }) {
   const parsed = parseCommand(text)
   if (!parsed) return null
+  if (['pair', '绑定'].includes(parsed.name)) {
+    const result = await handlePair(core, { conversation, person, arg: parsed.arg })
+    await core.outbound.sayText(conversation, result.text)
+    return true
+  }
   if (['help', '帮助', '?', '？'].includes(parsed.name)) {
     await core.outbound.sayText(conversation, helpText(core, conversation))
     return true

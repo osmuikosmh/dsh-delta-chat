@@ -66,6 +66,8 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
     running: core.running,
     root: core.root,
     status: core.statusText(),
+    // Until an owner is bound the page shows the code to give that person.
+    pairCode: core.ownerPerson() ? "" : String(core.state.pairCode || ""),
     adapters: [...core.adapters.values()].map((record) => ({
       id: record.id,
       // The switch is driven by this flag: an adapter can be stopped because

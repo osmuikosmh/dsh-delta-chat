@@ -46,3 +46,15 @@
 ## 4. 当前实现状态
 
 见 `TASKS-ouk.md`：内核侧（人/会话/历史/记忆/调度/工具挂载/主人闸门/传输中立提示词）已具备；Delta 适配器已实现 `send/sendFile/typing/markRead/deleteMessages/setOnline/rpcCall`；**缺**的是把 1.x 的适配器工具（relay、welcome、pair、delete、move、send_file 指令）搬进 `packages/delta`，以及 QQ/微信骨架。
+
+## 工具、命令与配对
+
+适配器可以自带两类东西，内核只负责“挂上去”和“把门”：
+
+**工具**（模型可调）：`adapter.tools()` 返回工具定义数组。内核用 `mountAdapterTools` 挂载，默认 owner-only，工具定义里写 `access: 'friend' | 'both'` 才对好友开放；`detach` 时自动卸载。
+
+**斜杠命令**（人打的字）：`adapter.commands()` 返回 `{name, aliases?, description?, ownerOnly?, run({core, conversation, person, arg})}`。内核在 `runCommand` 里识别 `/name arg`，默认 owner-only，`/help` 由内核自己列出全部命令。命令文本不进对话历史，也不触发子智能体。
+
+**配对**：内核提供 `/pair 六位码`（`lib/pairing.js`）。没有主人时启动会生成 `state.pairCode`，设置页显示；输错 5 次锁 10 分钟。配对的命令是内核的，不是适配器的——任何适配器都不需要自己实现“谁是主人”。
+
+**身份**：`person.identities[]` 记录 `{adapterId, address}`，`person.fingerprints[]` 记指纹；适配器只负责把 transport 的地址/指纹交给 `core.receiveMessage`，谁是主人由内核判定。

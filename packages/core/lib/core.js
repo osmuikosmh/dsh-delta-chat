@@ -6,6 +6,7 @@ import path from 'node:path'
 import { migrateLegacy } from './migrate.js'
 import { seedSettingsFromLegacy } from './legacy-settings.js'
 import { Outbound } from './outbound.js'
+import { ensurePairCode } from './pairing.js'
 import { mountAdapterTools, unmountAdapterTools } from './adapter-tools.js'
 import { CORE_SETTINGS, SettingsFile } from './settings.js'
 
@@ -126,6 +127,8 @@ export class OukCore {
       this.settings.load()
     }
     this.state = await this.#loadState()
+    // A code to hand the first person who should own this bot.
+    ensurePairCode(this)
     this.running = true
     this.audit('core.start', { root: this.root, adapters: this.state.adapterIds.length })
     return this.status()
