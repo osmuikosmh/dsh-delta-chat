@@ -125,6 +125,7 @@ const TAB_ICONS = {
       triggers: "触发词（逗号分隔）",
       loading: "加载中…",
       listEnd: "没有更多了",
+      addMemory: "新增一条",
       delete: "删除",
       deleting: "删除中…",
       masterSwitch: "总开关",
@@ -474,6 +475,10 @@ const TAB_ICONS = {
         h("div", { style: css.card },
           row("items", TEXTS.memoryItems, ""),
           open === "items" ? h("div", { style: { paddingTop: 8 } },
+            h(Button, {
+              variant: "outline", size: "sm",
+              onClick: () => { setEditing({ kind: "item", id: null }); setDraft({ text: "", level: 1, weight: 100, triggers: "" }) },
+            }, TEXTS.addMemory),
             editorCard,
             h(PagedList, {
               resetKey: `items-${reload}`,
