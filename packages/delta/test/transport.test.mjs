@@ -27,6 +27,7 @@ async function makeAdapter(calls = {}) {
         return true
       }
       if (method === 'delete_messages' || method === 'move_messages' || method === 'batch_set_config') return true
+      if (calls[method]) return calls[method](params)
       throw new Error(`unexpected ${method}`)
     },
   }
@@ -79,4 +80,14 @@ test('core bindOwner promotes one person and demotes the rest', async () => {
   assert.equal(core.person(other.personId).isOwner, true)
   assert.equal(core.person(first.id).isOwner, false)
   assert.equal(core.ownerPerson().identities[0].address, 'friend@relay-a.org')
+})
+
+test('send keeps newlines inside one message: splitting is the core decision', async () => {
+  const { adapter, rpc } = await makeAdapter({
+    misc_send_text_message: () => 77,
+  })
+  const result = await adapter.send({ chatId: '42' }, { text: '准备一下\n\n然后开工' })
+  assert.equal(result.messageId, 77)
+  assert.equal(rpc.calls.length, 1, 'one send() is one message, never several')
+  assert.deepEqual(rpc.calls[0], ['misc_send_text_message', [1, 42, '准备一下\n\n然后开工']])
 })
