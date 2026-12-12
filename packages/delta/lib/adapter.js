@@ -66,6 +66,26 @@ export class DeltaChatAdapter {
     if (this.running) return this
     this.running = true
     await fsp.mkdir(path.join(this.dataDir, 'rpc'), { recursive: true })
+    // Same inheritance as the core: the mailbox's knobs come from 1.x config.json.
+    const home = path.dirname(this.core.root)
+    // Optional: only present when the core package sits next to this one.
+    const legacy = await import('../../core/lib/legacy-settings.js').catch(() => null)
+    const seeded = legacy
+      ? await legacy.seedSettingsFromLegacy({ home, deltaSettings: this.settings })
+        .catch((error) => ({ seeded: false, reason: String(error?.message || error) }))
+      : { seeded: false, reason: 'core-package-missing' }
+    if (seeded.seeded) {
+      this.core.audit('adapter.delta.legacy-settings', seeded)
+      this.settings = new AdapterSettings(this.settings.file)
+    }
+    const avatar = this.settings.get('avatarFile')
+    if (avatar) {
+      const legacyAvatar = path.join(home, 'delta-chat', avatar)
+      const target = path.join(this.dataDir, avatar)
+      if (!fs.existsSync(target) && fs.existsSync(legacyAvatar)) {
+        await fsp.copyFile(legacyAvatar, target).catch(() => {})
+      }
+    }
     this.abort = new AbortController()
     if (!this.rpc) {
       this.rpc = this.createRpc

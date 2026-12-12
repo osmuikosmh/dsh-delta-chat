@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { migrateLegacy } from './migrate.js'
+import { seedSettingsFromLegacy } from './legacy-settings.js'
 import { Outbound } from './outbound.js'
 import { CORE_SETTINGS, SettingsFile } from './settings.js'
 
@@ -108,6 +109,14 @@ export class OukCore {
     if (!hasState) {
       const migration = await migrateLegacy({ home: path.dirname(this.root) }).catch((error) => ({ migrated: false, reason: String(error?.message || error) }))
       this.audit('core.migrate', migration)
+    }
+    // A 1.x install already has the user's tuned values in config.json; a
+    // fresh settings file inherits them instead of starting from fallbacks.
+    const seeded = await seedSettingsFromLegacy({ home: path.dirname(this.root), coreSettings: this.settings })
+      .catch((error) => ({ seeded: false, reason: String(error?.message || error) }))
+    if (seeded.seeded) {
+      this.audit('core.legacy-settings', seeded)
+      this.settings.load()
     }
     this.state = await this.#loadState()
     this.running = true
