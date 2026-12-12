@@ -312,6 +312,38 @@ window.__ModuleLoader__.load({
         onClick: () => selectTab(id),
       }, tabIcon(id), h("span", null, TEXTS.tabs[id]))
 
+      const catalogModels = []
+      for (const group of state?.catalog?.groups || []) {
+        for (const model of group.models || []) catalogModels.push({ ...model, provider: group.id, providerName: group.name })
+      }
+      const modelKey = (provider, model) => `${provider}::${model}`
+      const modelSelect = (current, onChange, includeDefault) => h("select", {
+        style: css.input,
+        value: current?.provider && current?.model ? modelKey(current.provider, current.model) : "",
+        onChange: (event) => {
+          const value = event.target.value
+          if (!value) return onChange(null)
+          const [provider, model] = value.split("::")
+          const entry = catalogModels.find((item) => modelKey(item.provider, item.id) === value)
+          const effort = entry?.reasoning?.defaultEffort
+          onChange({ provider, model, ...(effort ? { reasoningEffort: effort } : {}) })
+        },
+      },
+        includeDefault ? h("option", { value: "" }, TEXTS.modelDefault) : null,
+        catalogModels.map((item) => h("option", { key: modelKey(item.provider, item.id), value: modelKey(item.provider, item.id) }, `${item.providerName} · ${item.name}`)))
+      const effortSelect = (current, onChange) => {
+        const entry = catalogModels.find((item) => item.provider === current?.provider && item.id === current?.model)
+        const efforts = entry?.reasoning?.efforts || []
+        if (efforts.length === 0) return null
+        return h("select", {
+          style: css.input,
+          value: current?.reasoningEffort || "",
+          onChange: (event) => onChange({ ...current, reasoningEffort: event.target.value }),
+        },
+          h("option", { value: "" }, TEXTS.effortDefault),
+          efforts.map((effort) => h("option", { key: effort.id, value: effort.id }, effort.name)))
+      }
+
       const core = h("div", { style: css.wrap },
         h("div", { style: css.card },
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.status), h("span", { style: css.value }, state ? (state.running ? TEXTS.running : TEXTS.stopped) : "…")),
@@ -362,38 +394,6 @@ window.__ModuleLoader__.load({
         )))
 
       const time = h("div", { style: css.wrap }, h("div", { style: css.muted }, TEXTS.timeHint))
-
-      const catalogModels = []
-      for (const group of state?.catalog?.groups || []) {
-        for (const model of group.models || []) catalogModels.push({ ...model, provider: group.id, providerName: group.name })
-      }
-      const modelKey = (provider, model) => `${provider}::${model}`
-      const modelSelect = (current, onChange, includeDefault) => h("select", {
-        style: css.input,
-        value: current?.provider && current?.model ? modelKey(current.provider, current.model) : "",
-        onChange: (event) => {
-          const value = event.target.value
-          if (!value) return onChange(null)
-          const [provider, model] = value.split("::")
-          const entry = catalogModels.find((item) => modelKey(item.provider, item.id) === value)
-          const effort = entry?.reasoning?.defaultEffort
-          onChange({ provider, model, ...(effort ? { reasoningEffort: effort } : {}) })
-        },
-      },
-        includeDefault ? h("option", { value: "" }, TEXTS.modelDefault) : null,
-        catalogModels.map((item) => h("option", { key: modelKey(item.provider, item.id), value: modelKey(item.provider, item.id) }, `${item.providerName} · ${item.name}`)))
-      const effortSelect = (current, onChange) => {
-        const entry = catalogModels.find((item) => item.provider === current?.provider && item.id === current?.model)
-        const efforts = entry?.reasoning?.efforts || []
-        if (efforts.length === 0) return null
-        return h("select", {
-          style: css.input,
-          value: current?.reasoningEffort || "",
-          onChange: (event) => onChange({ ...current, reasoningEffort: event.target.value }),
-        },
-          h("option", { value: "" }, TEXTS.effortDefault),
-          efforts.map((effort) => h("option", { key: effort.id, value: effort.id }, effort.name)))
-      }
 
       const peopleTab = h("div", { style: css.wrap },
         h("div", { style: css.muted }, TEXTS.peopleHint),

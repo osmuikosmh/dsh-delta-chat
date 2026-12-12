@@ -18,6 +18,8 @@ function load(filePath) {
     useEffect: () => {},
     useMemo: (fn) => fn(),
     useCallback: (fn) => fn,
+    useLayoutEffect: () => {},
+    useRef: (value) => ({ current: value }),
     Fragment: 'fragment',
   }
   return { ...definition.factory((name) => react), bundleId: definition.id }
@@ -41,4 +43,12 @@ test('core client registers the Ouk core settings section', () => {
   assert.equal(sections[0].id, 'ouk-core')
   assert.equal(sections[0].label, 'Ouk core')
   assert.equal(typeof sections[0].Component, 'function')
+})
+
+test('the section renders before any data arrives', () => {
+  const mod = load(file)
+  const sections = []
+  mod.apply({ slots: { inject: (n, run) => run(), register: (declaration, Component) => sections.push({ declaration, Component }) } })
+  const tree = sections[0].Component({})
+  assert.equal(tree.type, 'div', 'renders a container instead of throwing')
 })
