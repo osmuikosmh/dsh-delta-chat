@@ -291,7 +291,7 @@ const TAB_ICONS = {
             style: css.foldToggle,
             onClick: () => setOpenKey(open ? null : cardKey),
           },
-            h("span", { style: { ...css.chevron, transform: open ? "rotate(180deg)" : "none" } },
+            h("span", { style: { ...css.chevron, transform: open ? "none" : "rotate(180deg)" } },
               h("svg", {
                 width: 12, height: 12, viewBox: "0 0 24 24", fill: "none",
                 stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round",
