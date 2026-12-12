@@ -111,3 +111,21 @@ test('move asks for a new relay and makes it the default', async () => {
   assert.match(answer, /new@nine\.testrun\.org/)
   assert.ok(calls.some(([method]) => method === 'batch_set_config'))
 })
+
+test('chat list maps entries and items, newest first', async () => {
+  const adapter = adapterWith({
+    async call(method) {
+      if (method === 'get_chatlist_entries') return [10, 11]
+      if (method === 'get_chatlist_items_by_entries') return {
+        10: { id: 10, name: 'Saved messages', isSelfTalk: true, freshMessageCounter: 0 },
+        11: { id: 11, name: '小明', freshMessageCounter: 3, summaryText: '在吗' },
+      }
+      return null
+    },
+  })
+  const list = await adapter.chatList()
+  assert.equal(list.length, 2)
+  assert.equal(list[1].name, '小明')
+  assert.equal(list[1].unread, 3)
+  assert.equal(list[0].selfTalk, true)
+})

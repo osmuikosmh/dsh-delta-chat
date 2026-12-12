@@ -382,3 +382,18 @@ Web GUI 的「设置」里新增了一栏 **Delta Chat**：可以改昵称、主
 | `prompts/persona.md` | 可热改的风格提示词 |
 | `state.json` | 账号、联系人、记忆、心情、定时消息 |
 | `audit.jsonl` | 事件日志（排查用） |
+
+## 适配器契约
+
+`packages/core` 只说三件事：**收消息、发消息、谁是主人**。其余全在适配器：
+
+| 适配器提供 | 内核负责 |
+|---|---|
+| `start/stop/send/typing/markRead` | 排队、去重、记忆、心情、子智能体 |
+| `brief()` 传输说明 | 拼进系统提示词的 `[Transport]` |
+| `tools()` 工具 | 挂载 + owner 闸门（`access` 控制好友可见） |
+| `commands()` 斜杠命令 | 识别 `/name arg` + owner 闸门 + `/help` |
+| `chatList/contacts/chatMembers/sendReaction` | 通过工具暴露给模型 |
+| 地址/指纹 | `person.identities[]`、`/pair 六位码` |
+
+完整规则见 `docs/ADAPTER-CONTRACT.md`，进度见 `TASKS-ouk.md`。

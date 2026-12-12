@@ -115,7 +115,7 @@ const TAB_ICONS = {
       turns: "条原文",
       memoryChars: "字记忆",
       noMemory: "还没有压缩记忆",
-      timeHint: "唤醒节奏由聊天适配器决定（Delta Chat 的卡片里能改间隔）。内核只在收到消息时推进会话。",
+      timeHint: "唤醒节奏由聊天适配器决定（在它的适配器卡片里改间隔）。内核只在收到消息时推进会话。",
       adaptersHint: "每个适配器在设置页左侧注册自己的卡片；这里列出内核看到的状态。",
       adapterMissing: "没有安装适配器：只装了内核，收不到任何消息。",
       empty: "（无）",

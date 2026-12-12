@@ -302,15 +302,26 @@ export class DeltaChatAdapter {
   /** Recent chats, normalised: what a model needs to pick one, nothing more. */
   async chatList(limit = 30) {
     if (!this.accountId) return []
-    let list = []
-    try { list = await this.rpc.call('get_chatlist', [this.accountId], { timeoutMs: 20_000 }) } catch { return [] }
-    const items = Array.isArray(list) ? list : []
-    return items.slice(0, Math.max(1, Number(limit) || 30)).map((chat) => ({
-      chatId: String(chat?.id ?? chat?.chatId ?? ''),
-      name: String(chat?.name || ''),
-      isGroup: Boolean(chat?.isGroup || chat?.chatType === 'Group'),
-      unread: Number(chat?.unreadCount || chat?.unread || chat?.freshMessageCount || 0) || 0,
-      preview: String(chat?.summaryPreview?.text || chat?.summaryPreview || chat?.preview || '').slice(0, 80),
+    let entries = []
+    let items = {}
+    try {
+      entries = await this.rpc.call('get_chatlist_entries', [this.accountId, 0, null, null], { timeoutMs: 20_000 })
+      if (!Array.isArray(entries) || !entries.length) return []
+      items = await this.rpc.call('get_chatlist_items_by_entries', [this.accountId, entries], { timeoutMs: 20_000 })
+    } catch {
+      return []
+    }
+    const list = Array.isArray(entries)
+      ? entries.map((chatId) => items?.[String(chatId)] || items?.[chatId]).filter(Boolean)
+      : []
+    return list.slice(0, Math.max(1, Number(limit) || 30)).map((chat) => ({
+      chatId: String(chat.id ?? ''),
+      name: String(chat.name || (chat.isSelfTalk ? 'Saved messages' : '')),
+      isGroup: Boolean(chat.isGroup || chat.chatType === 'Group'),
+      unread: Number(chat.freshMessageCounter || 0) || 0,
+      preview: String(chat.summaryText || chat.summary || '').slice(0, 80),
+      selfTalk: Boolean(chat.isSelfTalk),
+      deviceTalk: Boolean(chat.isDeviceTalk),
     })).filter((chat) => chat.chatId)
   }
 

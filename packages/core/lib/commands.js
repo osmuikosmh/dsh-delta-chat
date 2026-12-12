@@ -1,7 +1,7 @@
 /**
  * Slash commands are text a friend (or the owner) types into a chat, not tool
  * calls. The core only knows the *shape* — `/name argument` and an owner gate —
- * while each adapter supplies its own commands (relays are a Delta thing; a
+ * while each adapter supplies its own commands (relays belong to one transport; a
  * Signal adapter may have none).
  */
 
