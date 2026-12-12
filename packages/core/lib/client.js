@@ -76,28 +76,41 @@ const TAB_ICONS = {
       adapterCard: {
         display: "flex",
         flexDirection: "column",
-        gap: 2,
+        minHeight: 44,
+        width: "100%",
+        boxSizing: "border-box",
         minWidth: 0,
         padding: "10px 12px 8px",
         border: "0.5px solid var(--dsw-alias-border-l1)",
         borderRadius: "var(--dsw-radius-md, 10px)",
         background: "var(--dsw-alias-bg-layer-3)",
       },
+      cardFoot: {
+        display: "flex",
+        alignItems: "center",
+        marginTop: 6,
+        paddingTop: 6,
+        borderTop: "0.5px solid var(--dsw-alias-border-l1)",
+      },
       foldGrid: { display: "grid", minWidth: 0, transition: "grid-template-rows 220ms cubic-bezier(.22,.68,.25,1)" },
       foldToggle: {
-        alignSelf: "flex-start",
+        appearance: "none",
+        WebkitAppearance: "none",
         display: "inline-flex",
         alignItems: "center",
-        gap: 4,
+        gap: 5,
         margin: 0,
-        padding: "2px 0",
-        border: 0,
-        background: "none",
+        height: 26,
+        padding: "0 10px",
+        border: "0.5px solid var(--dsw-alias-border-l2)",
+        borderRadius: 8,
+        background: "var(--dsw-alias-bg-layer-2)",
         color: "var(--dsw-alias-label-secondary)",
         font: "inherit",
         fontSize: 12,
-        lineHeight: "16px",
+        lineHeight: "24px",
         cursor: "pointer",
+        transition: "background 140ms ease, color 140ms ease",
       },
       chevron: {
         flex: "0 0 auto",
@@ -259,19 +272,28 @@ const TAB_ICONS = {
       return h("div", { style: css.adapterCard },
         h("div", { style: { ...css.foldGrid, gridTemplateRows: open ? "1fr" : "0fr" } },
           h("div", { style: { minHeight: 0, overflow: "hidden" } }, tree)),
-        h("button", {
-          type: "button",
-          "aria-expanded": open,
-          style: css.foldToggle,
-          onClick: () => setOpenIds({ ...openIds, [cardKey]: !open }),
-        },
-          h("span", { style: { ...css.chevron, transform: open ? "rotate(90deg)" : "none" } },
-            h("svg", {
-              width: 12, height: 12, viewBox: "0 0 24 24", fill: "none",
-              stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round",
-              "aria-hidden": true,
-            }, h("path", { d: "M6 9l6 6 6-6" }))),
-          h("span", null, open ? "收起" : "展开")))
+        h("div", { style: css.cardFoot },
+          h("button", {
+            type: "button",
+            "aria-expanded": open,
+            style: css.foldToggle,
+            onMouseEnter: (event) => {
+              event.currentTarget.style.background = "var(--dsw-alias-interactive-bg-hover)"
+              event.currentTarget.style.color = "var(--dsw-alias-label-primary)"
+            },
+            onMouseLeave: (event) => {
+              event.currentTarget.style.background = "var(--dsw-alias-bg-layer-2)"
+              event.currentTarget.style.color = "var(--dsw-alias-label-secondary)"
+            },
+            onClick: () => setOpenIds({ ...openIds, [cardKey]: !open }),
+          },
+            h("span", { style: { ...css.chevron, transform: open ? "rotate(90deg)" : "none" } },
+              h("svg", {
+                width: 12, height: 12, viewBox: "0 0 24 24", fill: "none",
+                stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round",
+                "aria-hidden": true,
+              }, h("path", { d: "M6 9l6 6 6-6" }))),
+            h("span", null, open ? "收起" : "展开"))))
     }
 
     function Section(sectionProps) {
