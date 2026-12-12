@@ -2,7 +2,7 @@ window.__ModuleLoader__.load({
   id: "dsh-ouk-core",
   factory: (require) => {
     const React = require("react")
-    const { useCallback, useEffect, useMemo, useRef, useState } = React
+    const { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } = React
     const h = React.createElement
 
     const API = "/dsh-ouk/api"
@@ -374,29 +374,44 @@ const TAB_ICONS = {
     }
 
 
-    /** Measured height fold: CSS `grid 0fr/1fr` silently fails in WebViews. */
+    /**
+     * Measured height fold. Content stays mounted for the whole collapse so
+     * the height transition has something to animate, and is dropped only
+     * after the animation has finished.
+     */
     function Fold({ open, children }) {
       const innerRef = useRef(null)
-      const [height, setHeight] = useState(open ? "auto" : 0)
+      const [height, setHeight] = useState(0)
+      // The body is captured while open and kept for the collapse animation.
+      const [content, setContent] = useState(open ? children : null)
 
-      useEffect(() => {
-        const node = innerRef.current
-        if (!node) return undefined
-        const apply = () => setHeight(open ? node.scrollHeight : 0)
-        apply()
-        if (typeof ResizeObserver === "undefined") return undefined
-        const observer = new ResizeObserver(() => { if (open) setHeight(node.scrollHeight) })
-        observer.observe(node)
-        return () => observer.disconnect()
+      useLayoutEffect(() => {
+        if (open && children) setContent(children)
+        const measure = () => {
+          const node = innerRef.current
+          if (!node) return setHeight(0)
+          setHeight(open ? node.scrollHeight : 0)
+        }
+        measure()
+        // The body may not be in the DOM yet on the first frame after opening.
+        const frame = requestAnimationFrame(measure)
+        if (typeof ResizeObserver === "undefined") return () => cancelAnimationFrame(frame)
+        const observer = new ResizeObserver(() => { if (open) measure() })
+        if (innerRef.current) observer.observe(innerRef.current)
+        return () => {
+          cancelAnimationFrame(frame)
+          observer.disconnect()
+        }
       }, [open, children])
 
       return h("div", {
+        onTransitionEnd: () => { if (!open) setContent(null) },
         style: {
           height,
           overflow: "hidden",
           transition: "height 220ms cubic-bezier(.22,.68,.25,1)",
         },
-      }, h("div", { ref: innerRef }, children))
+      }, content ? h("div", { ref: innerRef }, content) : null)
     }
 
     /** A small flat icon, matching the host's stroke style. */
@@ -433,23 +448,45 @@ const TAB_ICONS = {
       const [busy, setBusy] = useState("")
       const [error, setError] = useState("")
       const [reload, setReload] = useState(0)
+      const [loadingSection, setLoadingSection] = useState("")
+      const [preload, setPreload] = useState({})
 
       const refreshStats = useCallback(async () => {
         const data = await call("readMemory", { personId: person.id, section: "stats" })
         if (data.ok) setStats({ items: Number(data.items) || 0, longMemoryChars: Number(data.longMemoryChars) || 0, history: Number(data.history) || 0 })
       }, [person.id])
 
+      // Counts are computed when the editor opens, not when a section is
+      // expanded: the collapsed rows already show how much is inside.
+      useEffect(() => { refreshStats().catch(() => {}) }, [refreshStats])
+
+      // Data first, animation second: a section opens only once its body is
+      // ready, and the header says so while the read is in flight.
       const openSection = async (id) => {
         setEditing(null)
         setConfirming(null)
         if (open === id) return setOpen(null)
-        setOpen(id)
-        refreshStats().catch(() => {})
-        if (id === "long" && longMemory === null) {
-          const data = await call("readMemory", { personId: person.id, section: "long" })
-          const text = data.ok ? String(data.longMemory || "") : ""
-          setLongMemory(text)
-          setDraftLong(text)
+        setLoadingSection(id)
+        try {
+          if (id === "long") {
+            const data = await call("readMemory", { personId: person.id, section: "long" })
+            const text = data.ok ? String(data.longMemory || "") : ""
+            setLongMemory(text)
+            setDraftLong(text)
+            setPreload((previous) => ({ ...previous, long: true }))
+          } else if (id === "items") {
+            const data = await loadItems(0)
+            setPreload((previous) => ({ ...previous, items: data }))
+          } else {
+            const data = await loadHistory(0)
+            setPreload((previous) => ({ ...previous, history: data }))
+          }
+          setOpen(id)
+          refreshStats().catch(() => {})
+        } catch (error) {
+          setError(String(error?.message || error))
+        } finally {
+          setLoadingSection("")
         }
       }
 
@@ -483,6 +520,8 @@ const TAB_ICONS = {
       const afterWrite = async () => {
         setEditing(null)
         setConfirming(null)
+        // The preloaded page is stale after an edit; let the grid read again.
+        setPreload((previous) => ({ ...previous, items: null, history: null }))
         setReload((value) => value + 1)
         await refreshStats().catch(() => {})
       }
@@ -635,17 +674,18 @@ const TAB_ICONS = {
         error ? h("div", { style: css.error }, error) : null,
 
         h("div", { style: css.memSection },
-          section("long", TEXTS.longMemory, `${stats.longMemoryChars} 字`),
+          section("long", TEXTS.longMemory, loadingSection === "long" ? TEXTS.loading : `${stats.longMemoryChars} 字`),
           h(Fold, { open: open === "long" }, longBody)),
 
         h("div", { style: css.memSection },
-          section("items", TEXTS.memoryItems, `${stats.items} 条`),
+          section("items", TEXTS.memoryItems, loadingSection === "items" ? TEXTS.loading : `${stats.items} 条`),
           h(Fold, { open: open === "items" }, open === "items" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
             editForm,
             h(VirtualGrid, {
               resetKey: `items-${reload}`,
               load: loadItems,
               renderCard: itemCard,
+              initial: preload.items,
             }),
             h("div", { style: { marginTop: 10 } },
               h(Button, {
@@ -655,13 +695,14 @@ const TAB_ICONS = {
             : null)),
 
         h("div", { style: css.memSection },
-          section("history", TEXTS.history, `${stats.history} 条`),
+          section("history", TEXTS.history, loadingSection === "history" ? TEXTS.loading : `${stats.history} 条`),
           h(Fold, { open: open === "history" }, open === "history" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
             editForm,
             h(VirtualGrid, {
               resetKey: `history-${reload}`,
               load: loadHistory,
               renderCard: historyCard,
+              initial: preload.history,
             }))
             : null)))
     }
@@ -670,9 +711,9 @@ const TAB_ICONS = {
      * A card grid that mounts only the rows near the viewport: memory can grow
      * to hundreds of entries without the page paying for all of them.
      */
-    function VirtualGrid({ load, renderCard, columns = 2, rowHeight = 168, resetKey = "" }) {
-      const [items, setItems] = useState([])
-      const [total, setTotal] = useState(0)
+    function VirtualGrid({ load, renderCard, columns = 2, rowHeight = 168, resetKey = "", initial = null }) {
+      const [items, setItems] = useState(initial?.items || [])
+      const [total, setTotal] = useState(Number(initial?.total) || 0)
       const [loading, setLoading] = useState(false)
       const [failed, setFailed] = useState("")
       const [range, setRange] = useState({ start: 0, end: 12 })
@@ -715,11 +756,17 @@ const TAB_ICONS = {
       }, [rowHeight, fetchPage])
 
       useEffect(() => {
+        if (initial) {
+          setItems(initial.items || [])
+          setTotal(Number(initial.total) || 0)
+          setRange({ start: 0, end: 12 })
+          return
+        }
         setItems([])
         setTotal(0)
         setRange({ start: 0, end: 12 })
         fetchPage(0)
-      }, [resetKey, fetchPage])
+      }, [resetKey, fetchPage, initial])
 
       useEffect(() => {
         stateRef.current = { rows: Math.ceil(items.length / columns), total, loaded: items.length }
