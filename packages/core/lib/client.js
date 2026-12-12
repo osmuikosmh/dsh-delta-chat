@@ -520,13 +520,24 @@ const TAB_ICONS = {
       useEffect(() => {
         if (!menu) return undefined
         try {
-        const box = document.createElement("div")
+        // A modal <dialog> lives in the browser's top layer: the settings
+        // panel is a modal dialog too, so no z-index on <body> can cover it.
+        const box = document.createElement(document.body.showModal === undefined ? "div" : "dialog")
+        if (box.tagName === "DIALOG") {
+          if (!document.getElementById("ouk-menu-css")) {
+            const css = document.createElement("style")
+            css.id = "ouk-menu-css"
+            css.textContent = "dialog.ouk-context::backdrop{background:transparent}"
+            document.head.appendChild(css)
+          }
+          box.className = "ouk-context"
+        }
         Object.assign(box.style, {
-          position: "fixed", zIndex: 600, display: "flex", flexDirection: "column",
-          minWidth: "128px", padding: "4px", borderRadius: "10px",
+          position: "fixed", zIndex: 2147483000, display: "flex", flexDirection: "column",
+          minWidth: "128px", padding: "4px", borderRadius: "10px", margin: 0,
           border: "1px solid rgba(128,128,128,.35)",
           background: "var(--dsw-alias-bg-layer-1, #2a2b2e)",
-          boxShadow: "0 8px 24px rgba(0,0,0,.35)",
+          boxShadow: "0 8px 24px rgba(0,0,0,.35)", color: "inherit",
         })
         // DIAGNOSTIC: pinned to the top-left while we confirm the menu opens
         // at all; the mouse position comes back once that is verified.
@@ -554,6 +565,7 @@ const TAB_ICONS = {
           setMenu(null)
         }))
         document.body.appendChild(box)
+        try { if (box.tagName === "DIALOG") box.showModal() } catch {}
         const close = () => setMenu(null)
         const onScroll = () => setMenu(null)
         const timer = setTimeout(() => document.addEventListener("click", close), 0)
@@ -562,6 +574,7 @@ const TAB_ICONS = {
           clearTimeout(timer)
           document.removeEventListener("click", close)
           window.removeEventListener("scroll", onScroll, true)
+          try { if (box.tagName === "DIALOG") box.close() } catch {}
           box.remove()
         }
         } catch (error) {
