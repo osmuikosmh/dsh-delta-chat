@@ -72,57 +72,6 @@ const TAB_ICONS = {
     const TEXTS = {
       title: "Ouk core",
       intro: "Ouk 内核的设置：人、会话、记忆与提示词都在这里；各聊天适配器有自己的卡片。",
-      fold: { display: "flex", flexDirection: "column", gap: 8, minWidth: 0 },
-      adapterCard: {
-        display: "flex",
-        flexDirection: "column",
-        width: "100%",
-        boxSizing: "border-box",
-        minWidth: 0,
-        padding: "10px 12px 8px",
-        border: "0.5px solid var(--dsw-alias-border-l2)",
-        borderRadius: "var(--dsw-radius-md, 10px)",
-        background: "var(--dsw-alias-bg-layer-3)",
-      },
-      cardHead: { display: "flex", alignItems: "center", minWidth: 0, paddingBottom: 2 },
-      cardTitle: { fontSize: 13, fontWeight: 500, color: "var(--dsw-alias-label-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-      cardFoot: {
-        display: "flex",
-        alignItems: "center",
-        marginTop: 6,
-        paddingTop: 6,
-        borderTop: "0.5px solid var(--dsw-alias-border-l1)",
-      },
-      foldToggle: {
-        appearance: "none",
-        WebkitAppearance: "none",
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 5,
-        margin: 0,
-        height: 26,
-        padding: "0 10px",
-        border: "0.5px solid var(--dsw-alias-border-l2)",
-        borderRadius: 8,
-        background: "var(--dsw-alias-bg-layer-2)",
-        color: "var(--dsw-alias-label-secondary)",
-        font: "inherit",
-        fontSize: 12,
-        lineHeight: "24px",
-        cursor: "pointer",
-        transition: "background 140ms ease, color 140ms ease",
-      },
-      chevron: {
-        flex: "0 0 auto",
-        width: 16,
-        height: 16,
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        color: "var(--dsw-alias-label-secondary)",
-        transition: "transform 160ms ease",
-      },
-      foldBody: { minWidth: 0 },
       tabs: { core: "核心", people: "人", prompts: "提示词", memory: "记忆", time: "时间", adapters: "适配器" },
       peopleHint: "一个人可以有多个地址；合并后记忆和主人身份在所有适配器上通用。",
       setOwner: "设为主人",
@@ -136,8 +85,12 @@ const TAB_ICONS = {
       owner: "主人",
       model: "对话模型",
       effort: "思考等级",
+      foldOpen: "展开",
+      foldClose: "收起",
       modelDefault: "默认（用上面的默认对话模型）",
       effortDefault: "模型默认",
+      foldOpen: "Expand",
+      foldClose: "Collapse",
       unbound: "未绑定",
       people: "人",
       conversations: "会话",
@@ -224,6 +177,32 @@ const TAB_ICONS = {
       btn: { alignSelf: "flex-start", border: "1px solid var(--dsw-alias-border-l2)", background: "transparent", color: "inherit", padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13 },
       row: { display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", borderBottom: "1px dashed var(--dsw-alias-border-l1)", minWidth: 0 },
       muted: { color: "var(--dsw-alias-label-tertiary)", fontSize: 12, overflowWrap: "anywhere" },
+      chevron: {
+        flex: "0 0 auto",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        color: "var(--dsw-alias-label-tertiary)",
+        transition: "transform 160ms ease",
+      },
+      foldLink: {
+        appearance: "none",
+        WebkitAppearance: "none",
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 4,
+        margin: 0,
+        padding: "2px 4px",
+        border: 0,
+        borderRadius: 6,
+        background: "none",
+        color: "var(--dsw-alias-label-tertiary)",
+        font: "inherit",
+        fontSize: 12,
+        lineHeight: "16px",
+        cursor: "pointer",
+        transition: "color 140ms ease",
+      },
       entryScroll: { maxHeight: 420, overflowY: "auto", paddingRight: 4 },
     }
 
@@ -243,63 +222,6 @@ const TAB_ICONS = {
  * inside, so the fold control sits in the card's bottom-left corner and the
  * card only takes space when opened.
  */
-    function AdapterTabs({ renderSlot }) {
-      const [openKey, setOpenKey] = useState(null)
-      const [bodyHeight, setBodyHeight] = useState(0)
-      const bodyRef = React.useRef(null)
-      let entries = []
-      let tree = null
-      try {
-        const slots = CLIENT_CTX?.slots
-        entries = slots?.entriesOfSlot?.("ouk.settings.tab") || slots?.entries?.("ouk.settings.tab") || []
-      } catch { entries = [] }
-      if (typeof renderSlot === "function") {
-        try { tree = renderSlot("ouk.settings.tab") } catch { tree = null }
-      }
-      if (!tree && entries.length) {
-        tree = entries.map((entry, index) =>
-          entry?.Component ? h(entry.Component, { key: entry.options?.id || index, options: entry.options }) : null)
-      }
-      const labels = entries
-        .map((entry) => {
-          const label = entry?.options?.label
-          try { return typeof label === "function" ? label() : label } catch { return null }
-        })
-        .filter(Boolean)
-      const cardKey = entries.map((entry) => entry?.options?.id).filter(Boolean).join(",") || "adapter"
-      const open = openKey === cardKey
-
-      // Measure instead of relying on grid 0fr/1fr: some WebViews drop the
-      // whole transition and leave the body visible.
-      React.useLayoutEffect(() => {
-        const height = open ? (bodyRef.current?.scrollHeight || 0) : 0
-        setBodyHeight(height)
-      }, [open, cardKey])
-
-      if (!tree || (Array.isArray(tree) && tree.length === 0)) {
-        return h("div", { style: css.muted }, "还没有适配器")
-      }
-      return h("div", { style: css.adapterCard },
-        h("div", { style: css.cardHead },
-          h("span", { style: css.cardTitle }, labels.join(" · ") || "适配器")),
-        h("div", { style: { height: bodyHeight, overflow: "hidden", transition: "height 220ms cubic-bezier(.22,.68,.25,1)" } },
-          h("div", { ref: bodyRef, style: { minHeight: 0 } }, tree)),
-        h("div", { style: css.cardFoot },
-          h("button", {
-            type: "button",
-            "aria-expanded": open,
-            style: css.foldToggle,
-            onClick: () => setOpenKey(open ? null : cardKey),
-          },
-            h("span", { style: { ...css.chevron, transform: open ? "none" : "rotate(180deg)" } },
-              h("svg", {
-                width: 12, height: 12, viewBox: "0 0 24 24", fill: "none",
-                stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round",
-                "aria-hidden": true,
-              }, h("path", { d: "M6 9l6 6 6-6" }))),
-            h("span", null, open ? "收起" : "展开"))))
-    }
-
     function Section(sectionProps) {
       const [state, setState] = useState(null)
       const [error, setError] = useState("")
@@ -307,9 +229,16 @@ const TAB_ICONS = {
       const [direction, setDirection] = useState(1)
       const [leaving, setLeaving] = useState(null)
       const [glow, setGlow] = useState(null)
+      const [openAdapter, setOpenAdapter] = useState(false)
+      const [adapterBodyHeight, setAdapterBodyHeight] = useState(0)
+      const adapterBodyRef = React.useRef(null)
       const [leaveHeight, setLeaveHeight] = useState(0)
       const tabsRef = React.useRef(null)
       const contentRef = React.useRef(null)
+      React.useLayoutEffect(() => {
+        setAdapterBodyHeight(openAdapter ? (adapterBodyRef.current?.scrollHeight || 0) : 0)
+      }, [openAdapter])
+
       React.useLayoutEffect(() => {
         const measure = () => {
           const container = tabsRef.current
@@ -559,26 +488,52 @@ const TAB_ICONS = {
               h(Button, { variant: "outline", size: "sm", disabled: busy === "linkIdentity", onClick: () => runAction("linkIdentity", { personId: person.id, adapterId: form.adapterId, address: form.address }) }, TEXTS.merge)))
         }))
 
+      const adapterTree = (() => {
+        try { return sectionProps?.renderSlot?.("ouk.settings.tab") || null } catch { return null }
+      })()
       const adapterList = adapters.length === 0
         ? h("div", { style: css.muted }, TEXTS.adapterMissing)
-        : adapters.map((adapter) => h("div", { key: adapter.id, style: css.card },
-          h("div", { style: { ...css.row, borderBottom: "none", alignItems: "center" } },
-            h("span", { style: css.value }, adapter.id),
-            h("span", { style: { display: "flex", gap: 8, alignItems: "center" } },
-              h("span", { style: css.muted }, adapter.state),
-              h(Toggle, {
-                checked: adapter.enabled !== false,
-                disabled: busy === `adapter:${adapter.id}`,
-                label: adapter.id,
-                onChange: (next) => runAction("setAdapterEnabled", { id: adapter.id, enabled: next === true || next?.target?.checked === true }),
-              }))),
-          adapter.addr ? h("div", { style: { ...css.muted, wordBreak: "break-all" } }, adapter.addr) : null,
-          adapter.invite ? h("div", { style: css.muted, wordBreak: "break-all" }, adapter.invite) : null))
+        : adapters.map((adapter, index) => {
+          // The transport's own settings belong to the transport's card: the
+          // unfold control sits in the card header and never moves.
+          const foldable = index === 0 && adapterTree
+          return h("div", { key: adapter.id, style: css.card },
+            h("div", { style: { ...css.row, borderBottom: "none", alignItems: "center" } },
+              h("span", { style: css.value }, adapter.id),
+              h("span", { style: { display: "flex", gap: 8, alignItems: "center" } },
+                h("span", { style: css.muted }, adapter.state),
+                h(Toggle, {
+                  checked: adapter.enabled !== false,
+                  disabled: busy === `adapter:${adapter.id}`,
+                  label: adapter.id,
+                  onChange: (next) => runAction("setAdapterEnabled", { id: adapter.id, enabled: next === true || next?.target?.checked === true }),
+                }),
+                foldable
+                  ? h("button", {
+                    type: "button",
+                    "aria-expanded": openAdapter,
+                    style: css.foldLink,
+                    onClick: () => setOpenAdapter(!openAdapter),
+                  },
+                    h("span", null, openAdapter ? TEXTS.foldClose : TEXTS.foldOpen),
+                    h("span", { style: { ...css.chevron, transform: openAdapter ? "none" : "rotate(180deg)" } },
+                      h("svg", {
+                        width: 10, height: 10, viewBox: "0 0 24 24", fill: "none",
+                        stroke: "currentColor", strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round",
+                        "aria-hidden": true,
+                      }, h("path", { d: "M6 9l6 6 6-6" }))))
+                  : null)),
+            adapter.addr ? h("div", { style: { ...css.muted, wordBreak: "break-all" } }, adapter.addr) : null,
+            foldable
+              ? h("div", { style: { height: foldable ? adapterBodyHeight : 0, overflow: "hidden", transition: "height 220ms cubic-bezier(.22,.68,.25,1)" } },
+                h("div", { ref: adapterBodyRef, style: { minWidth: 0, paddingTop: 8 } }, adapterTree))
+              : null,
+            null)
+        })
 
       const adaptersTab = h("div", { style: css.wrap },
         h("div", { style: css.muted }, TEXTS.adaptersHint),
-        adapterList,
-        h(AdapterTabs, { renderSlot: sectionProps?.renderSlot }))
+        adapterList)
 
       const contentFor = (id) => (id === "core" ? core : id === "people" ? peopleTab : id === "prompts" ? prompts : id === "memory" ? memory : id === "time" ? time : adaptersTab)
 
