@@ -152,14 +152,14 @@ window.__ModuleLoader__.load({
         order: 10,
         label: () => "Delta Chat 适配器",
       }, Section))
-      // Also appear inside the core's own 「适配器」 tab, next to any other transport.
-      try {
-        ctx.slots.register({
-          name: "ouk.settings.tab",
-          id: "delta-chat",
-          label: () => "Delta Chat",
-        }, Section)
-      } catch {}
+      // Also appear inside the core's own 「适配器」 tab, next to any other
+      // transport. Warp it in `inject` so the card appears even when the core
+      // section registers after this plugin.
+      ctx.slots.inject("ouk.settings.tab", () => ctx.slots.register({
+        name: "ouk.settings.tab",
+        id: "delta-chat",
+        label: () => "Delta Chat",
+      }, Section))
     }
 
     const inject = ["slots"]

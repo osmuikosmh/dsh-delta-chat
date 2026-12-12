@@ -34,7 +34,7 @@ test('core client registers the Ouk core settings section', () => {
   const ctx = {
     slots: {
       inject: (name, run) => { injections += 1; assert.equal(name, 'settings.section'); run() },
-      register: (declaration, Component) => { sections.push({ id: declaration.id, label: declaration.label?.(), Component }) },
+      register: (declaration, Component) => { sections.push({ id: declaration.id, label: declaration.label?.(), children: declaration.children, Component }) },
     },
   }
   mod.apply(ctx)
@@ -43,6 +43,8 @@ test('core client registers the Ouk core settings section', () => {
   assert.equal(sections[0].id, 'ouk-core')
   assert.equal(sections[0].label, 'Ouk core')
   assert.equal(typeof sections[0].Component, 'function')
+  assert.deepEqual(sections[0].children, { 'ouk.settings.tab': { kind: 'list', scope: 'root' } },
+    'adapters need a declared child slot, or the tab renders "还没有适配器"')
 })
 
 test('the section renders before any data arrives', () => {

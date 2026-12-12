@@ -31,7 +31,7 @@ test('delta client registers its settings section and the core adapter tab', () 
   let injections = 0
   const ctx = {
     slots: {
-      inject: (name, run) => { injections += 1; assert.equal(name, 'settings.section'); run() },
+      inject: (name, run) => { injections += 1; assert.ok(['settings.section', 'ouk.settings.tab'].includes(name), name); run() },
       register: (declaration, Component) => {
         if (declaration.name === 'settings.section') sections.push({ id: declaration.id, label: declaration.label?.(), Component })
         else tabs.push({ slot: declaration.name, id: declaration.id, Component })
@@ -39,7 +39,7 @@ test('delta client registers its settings section and the core adapter tab', () 
     },
   }
   mod.apply(ctx)
-  assert.equal(injections, 1)
+  assert.equal(injections, 2, 'one inject for the section, one for the adapter tab')
   assert.equal(sections.length, 1)
   assert.equal(sections[0].id, 'ouk-delta-chat')
   assert.equal(sections[0].label, 'Delta Chat 适配器')

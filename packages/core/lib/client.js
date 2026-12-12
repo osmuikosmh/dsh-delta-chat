@@ -194,7 +194,10 @@ const TAB_ICONS = {
         try { return slots.subscribe("ouk.settings.tab", () => setVersion((value) => value + 1)) } catch { return }
       }, [])
       let entries = []
-      try { entries = CLIENT_CTX?.slots?.entries?.("ouk.settings.tab") || [] } catch { entries = [] }
+      try {
+        const slots = CLIENT_CTX?.slots
+        entries = slots?.entriesOfSlot?.("ouk.settings.tab") || slots?.entries?.("ouk.settings.tab") || []
+      } catch { entries = [] }
       if (!entries.length) return h("div", { style: css.muted }, "还没有适配器")
       return entries.map((entry, index) =>
         h("div", { key: entry.options?.id || index, style: css.entryScroll },
@@ -520,6 +523,9 @@ const TAB_ICONS = {
         id: "ouk-core",
         order: 5,
         label: () => "Ouk core",
+        // Adapter cards mount inside the core section's own tab strip; a child
+        // slot has to be declared here or adapters have nowhere to register.
+        children: { "ouk.settings.tab": { kind: "list", scope: "root" } },
       }, Section))
     }
 
