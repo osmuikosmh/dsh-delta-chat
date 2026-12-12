@@ -79,8 +79,8 @@ const TAB_ICONS = {
     const TEXTS = {
       title: "Ouk core",
       intro: "Ouk 内核的设置：人、会话、记忆与提示词都在这里；各聊天适配器有自己的卡片。",
-      tabs: { core: "核心", people: "人", prompts: "提示词", memory: "记忆", time: "时间", adapters: "适配器" },
-      peopleHint: "一个人可以有多个地址；合并后记忆和主人身份在所有适配器上通用。",
+      tabs: { core: "核心", people: "用户", prompts: "提示词", memory: "记忆", time: "时间", adapters: "适配器" },
+      peopleHint: "一个用户可以有多个地址；合并后记忆和主人身份在所有适配器上通用。",
       setOwner: "设为主人",
       merge: "合并身份",
       adapterId: "适配器 id",
@@ -581,6 +581,83 @@ const TAB_ICONS = {
               }, busy === "setPersonLongMemory" ? TEXTS.saving : TEXTS.save))
               : null)
         }))
+      const time = h("div", { style: css.wrap }, h("div", { style: css.muted }, TEXTS.timeHint))
+
+      const peopleTab = h("div", { style: css.wrap },
+        h("div", { style: css.muted }, TEXTS.peopleHint),
+        people.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : people.map((person) => {
+          const form = merge[person.id] || { adapterId: "", address: "" }
+          return h("div", { key: person.id, style: css.card },
+            h("div", { style: { ...css.row, borderBottom: "none" } },
+              h("span", { style: css.value }, `${person.name || person.id}${person.isOwner ? " · 主人" : ""}`),
+              person.isOwner ? null : h(Button, {
+                variant: "outline", size: "sm", disabled: busy === "setOwner",
+                onClick: () => runAction("setOwner", { personId: person.id }),
+              }, TEXTS.setOwner)),
+            (person.identities || []).map((identity) => h("div", { key: `${identity.adapterId}:${identity.address}`, style: css.muted }, `${identity.adapterId} · ${identity.address}`)),
+            h("div", { style: { ...css.row, gap: 8, alignItems: "center" } },
+              h("span", { style: css.label }, TEXTS.model),
+              h("span", { style: { display: "flex", gap: 8, flex: 1, minWidth: 0 } },
+                modelSelect(person.model, (next) => runAction("setPersonModel", { personId: person.id, selection: next }), true),
+                effortSelect(person.model, (next) => runAction("setPersonModel", { personId: person.id, selection: next })))),
+            (conversations.filter((item) => item.personId === person.id).length
+              ? h("div", { style: css.muted }, conversations.filter((item) => item.personId === person.id)
+                .map((item) => `${item.sessionId ? "会话 " + String(item.sessionId).slice(0, 8) : "还没有会话"} · ${item.turns} ${TEXTS.turns}`).join(" / "))
+              : null),
+            h("div", { style: css.muted }, TEXTS.merge),
+            h("div", { style: { display: "flex", gap: 6, alignItems: "center" } },
+              h(TextField, { placeholder: TEXTS.adapterId, value: form.adapterId, onChange: (event) => setMerge({ ...merge, [person.id]: { ...form, adapterId: event.target.value } }) }),
+              h(TextField, { placeholder: TEXTS.address, value: form.address, onChange: (event) => setMerge({ ...merge, [person.id]: { ...form, address: event.target.value } }) }),
+              h(Button, { variant: "outline", size: "sm", disabled: busy === "linkIdentity", onClick: () => runAction("linkIdentity", { personId: person.id, adapterId: form.adapterId, address: form.address }) }, TEXTS.merge)))
+        }))
+
+      const adapterTree = (() => {
+        try { return sectionProps?.renderSlot?.("ouk.settings.tab") || null } catch { return null }
+      })()
+      const adapterList = adapters.length === 0
+        ? h("div", { style: css.muted }, TEXTS.adapterMissing)
+        : adapters.map((adapter, index) => {
+          // The transport's own settings belong to the transport's card: the
+          // unfold control sits in the card header and never moves.
+          const foldable = index === 0 && adapterTree
+          return h("div", { key: adapter.id, style: css.card },
+            h("div", { style: { ...css.row, borderBottom: "none", alignItems: "center" } },
+              h("span", { style: css.value }, adapter.id),
+              h("span", { style: { display: "flex", gap: 8, alignItems: "center" } },
+                h("span", { style: css.muted }, adapterStateText(adapter.state)),
+                h(Toggle, {
+                  checked: adapter.enabled !== false,
+                  disabled: busy === `adapter:${adapter.id}`,
+                  label: adapter.id,
+                  onChange: (next) => runAction("setAdapterEnabled", { id: adapter.id, enabled: next === true || next?.target?.checked === true }),
+                }),
+                foldable
+                  ? h("button", {
+                    type: "button",
+                    "aria-expanded": openAdapter,
+                    style: css.foldLink,
+                    onClick: () => setOpenAdapter(!openAdapter),
+                  },
+                    h("span", null, openAdapter ? TEXTS.foldClose : TEXTS.foldOpen),
+                    h("span", { style: { ...css.chevron, transform: openAdapter ? "none" : "rotate(180deg)" } },
+                      h("svg", {
+                        width: 10, height: 10, viewBox: "0 0 24 24", fill: "none",
+                        stroke: "currentColor", strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round",
+                        "aria-hidden": true,
+                      }, h("path", { d: "M6 9l6 6 6-6" }))))
+                  : null)),
+            adapter.addr ? h("div", { style: { ...css.muted, wordBreak: "break-all" } }, adapter.addr) : null,
+            foldable
+              ? h("div", { style: { height: foldable ? adapterBodyHeight : 0, overflow: "hidden", transition: "height 220ms cubic-bezier(.22,.68,.25,1)" } },
+                h("div", { ref: adapterBodyRef, style: { minWidth: 0, paddingTop: 8 } }, adapterTree))
+              : null,
+            null)
+        })
+
+      const adaptersTab = h("div", { style: css.wrap },
+        h("div", { style: css.muted }, TEXTS.adaptersHint),
+        adapterList)
+
       const contentFor = (id) => (id === "core" ? core : id === "people" ? peopleTab : id === "prompts" ? prompts : id === "memory" ? memory : id === "time" ? time : adaptersTab)
 
       return h("div", { ref: rootRef, style: css.wrap },
