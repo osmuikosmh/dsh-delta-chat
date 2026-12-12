@@ -94,6 +94,8 @@ export class OukCore {
     this.sentIds = new Set()
     this.outbound = new Outbound(this, { logger: this.logger })
     this.running = false
+    /** Online is a fact the adapter owns; the core only says when to flip it. */
+    this.presence = { online: false, at: 0, reason: '' }
     this.saveChain = Promise.resolve()
     this.saveSeq = 0
   }
@@ -306,6 +308,29 @@ export class OukCore {
     if (!/^[a-z0-9_]{2,64}$/i.test(name)) throw new Error('method must look like snake_case')
     if (!Array.isArray(params)) throw new Error('params must be an array')
     return record.adapter.rpcCall(name, params)
+  }
+
+  /**
+   * Ask every adapter that knows how to be present to show the bot as online
+   * or offline. Whether that is a real status, a seen-ping or a typing
+   * indicator is the adapter's business.
+   */
+  async setPresence(online, { reason = '' } = {}) {
+    const next = Boolean(online)
+    if (this.presence.online === next && this.presence.reason === reason) return this.presence
+    this.presence = { online: next, at: Date.now(), reason }
+    if (!this.setting('presence')) return this.presence
+    for (const record of this.adapters.values()) {
+      if (!record.capabilities?.presence) continue
+      if (typeof record.adapter.setOnline !== 'function') continue
+      try {
+        await record.adapter.setOnline(next, { reason })
+      } catch (error) {
+        this.logger?.warn?.(`[ouk:${record.id}] presence: ${error?.message || error}`)
+      }
+    }
+    this.audit('presence', { online: next, reason })
+    return this.presence
   }
 
   isAdapterEnabled(id) {
@@ -894,6 +919,7 @@ export class OukCore {
       adapters: [...this.adapters.values()].map((record) => ({ ...record.status })),
       people: Object.keys(this.state.people).length,
       conversations: Object.keys(this.state.conversations).length,
+      presence: { ...this.presence },
     }
   }
 
@@ -907,6 +933,7 @@ export class OukCore {
       `适配器：${adapters.length ? adapters.map((r) => `${r.id}(${r.state}${r.adapter.addr ? ` ${r.adapter.addr}` : ''})`).join('、') : '无（只装内核）'}`,
       `用户：${people.length} 个，会话 ${Object.keys(this.state.conversations).length} 个`,
       `主人：${owner ? `${owner.name || owner.id}（${(owner.identities || []).map((item) => item.address).join(' / ')}）` : '未绑定'}`,
+      `在线：${this.presence.online ? '在线' : '离线'}${this.presence.reason ? `（${this.presence.reason}）` : ''}`,
     ]
     return lines.join('\n')
   }

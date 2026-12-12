@@ -48,7 +48,7 @@ export class DeltaChatAdapter {
     this.createRpc = createRpc
     this.id = 'delta-chat'
     this.displayName = 'Delta Chat'
-    this.capabilities = { files: true, typing: true, readReceipts: true, groups: true, contacts: true, rpc: true }
+    this.capabilities = { files: true, typing: true, readReceipts: true, groups: true, contacts: true, rpc: true, presence: true }
     this.rpcHelp = [
       'Delta Chat JSON-RPC: every call takes [accountId, ...args]. Examples:',
       '  get_config(accountId, "displayname") - one config key',
@@ -73,6 +73,8 @@ export class DeltaChatAdapter {
     this.pollTimer = null
     this.seen = new Set()
     this.selfContactId = null
+    this.online = false
+    this.presenceTimer = null
   }
 
   // ── lifecycle ───────────────────────────────────────────────────────────
@@ -116,9 +118,51 @@ export class DeltaChatAdapter {
     return this
   }
 
+  /**
+   * Delta Chat has no presence: the old trick is to react to the last message
+   * of every single chat with an empty reaction list. Nothing appears in the
+   * UI, but the core records activity, so the other side sees the bot as
+   * recently online instead of asleep.
+   */
+  async setOnline(online, { reason = '' } = {}) {
+    this.online = Boolean(online)
+    if (this.presenceTimer) {
+      clearInterval(this.presenceTimer)
+      this.presenceTimer = null
+    }
+    if (!this.online || !this.running) return
+    const every = Number(this.settings.get('seenPingSeconds')) || 0
+    if (!(every > 0)) return
+    this.#seenPing().catch(() => {})
+    this.presenceTimer = setInterval(() => {
+      this.#seenPing().catch(() => {})
+    }, every * 1000)
+    this.presenceTimer.unref?.()
+    this.core.audit('adapter.delta.online', { reason, every })
+  }
+
+  async #seenPing() {
+    if (!this.running || !this.rpc) return
+    const accountId = this.accountId
+    const entries = await this.rpc.call('get_chatlist_entries', [accountId, 0, null, null], { timeoutMs: 20_000 })
+    const items = await this.rpc.call('get_chatlist_items_by_entries', [accountId, entries], { timeoutMs: 20_000 })
+    let sent = 0
+    for (const item of Object.values(items || {})) {
+      if (item?.kind !== 'ChatListItem') continue
+      if (item.chatType !== 'Single' || item.isDeviceChat) continue
+      if (!item.lastMessageId) continue
+      try {
+        await this.rpc.call('send_reaction', [accountId, item.lastMessageId, []], { timeoutMs: 15_000 })
+        sent += 1
+      } catch { /* a chat that refuses the reaction is simply skipped */ }
+    }
+    if (sent) this.core.audit('adapter.delta.seen_ping', { chats: sent })
+  }
+
   async stop() {
     if (!this.running) return
     this.running = false
+    if (this.presenceTimer) { clearInterval(this.presenceTimer); this.presenceTimer = null }
     this.abort?.abort()
     this.abort = null
     try { await this.rpc?.stop?.() } catch {}

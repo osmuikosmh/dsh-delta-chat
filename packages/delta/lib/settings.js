@@ -7,6 +7,7 @@ export const DELTA_SETTINGS = [
   { key: 'pollIntervalMs', label: '收消息间隔（毫秒）', kind: 'number', fallback: 2500, min: 500, max: 60_000 },
   { key: 'selfStatus', label: '签名/状态', kind: 'text', fallback: '' },
   { key: 'avatarFile', label: '头像文件名（放数据目录）', kind: 'text', fallback: 'avatar.png' },
+  { key: 'seenPingSeconds', label: '假装在线：多久刷新一次（秒，0=关）', kind: 'number', fallback: 20, min: 0, max: 600 },
   { key: 'maxAttachmentMb', label: '附件上限（MB）', kind: 'number', fallback: 50, min: 1, max: 1000 },
 ]
 

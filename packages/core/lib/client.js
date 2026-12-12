@@ -434,13 +434,15 @@ const TAB_ICONS = {
         h("div", { style: css.muted }, TEXTS.settingsHint),
         (state?.settings || []).filter((field) => !field.hidden).map((field) => h("div", { key: field.key, style: css.row },
           h("span", { style: css.label }, field.label),
-          h(TextField, {
-            type: field.kind === "number" ? "number" : "text",
-            value: draft[field.key] ?? "",
-            min: field.min,
-            max: field.max,
-            onChange: (event) => setDraft({ ...draft, [field.key]: event.target.value }),
-          }))),
+          field.kind === "bool"
+            ? h(Toggle, { checked: Boolean(draft[field.key]), onChange: (next) => setDraft({ ...draft, [field.key]: next }) })
+            : h(TextField, {
+              type: field.kind === "number" ? "number" : "text",
+              value: draft[field.key] ?? "",
+              min: field.min,
+              max: field.max,
+              onChange: (event) => setDraft({ ...draft, [field.key]: event.target.value }),
+            }))),
         h(Button, { variant: "primary", size: "sm", disabled: busy === "config", onClick: saveConfig }, busy === "config" ? TEXTS.saving : TEXTS.save),
         h("div", { style: css.muted }, TEXTS.adaptersHint))
 

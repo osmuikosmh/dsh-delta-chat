@@ -36,7 +36,7 @@ pnpm dsh plugin add /data/data/com.termux/files/home/dsh_ext/packages/delta
 | schedule / schedules / schedule_cancel / wakeup | 同名 `ouk_*` | core（`lib/schedule.js`） |
 | session_search / self / evolve | 同名 `ouk_*` | core |
 | memory（`ouk_memory`） | 记忆由 `MemoryKeeper` 自动压缩，读用 `ouk_recall` | core |
-| — | 引用、@、贴纸随消息进入转写；附件落到 `inbox/` | 适配器 + core |
+| — | 引用、@、贴纸随消息进入转写；附件落到 `inbox/`；在线状态由适配器实现 | 适配器 + core |
 | relay / send_file / owner / delete / move / contacts | 同名 `ouk_*` | delta 适配器 |
 | rpc / `ouk_rpc` | `ouk_rpc`：调用适配器原生 RPC，描述由适配器提供；好友只读 | 各适配器 |
 | send_file | `ouk_send_file`（默认发主人最近会话） | delta 适配器 |

@@ -21,6 +21,8 @@ export const CORE_SETTINGS = [
   { key: 'continueText', label: '续答指令', kind: 'text', fallback: '接着上面没说完的继续说完，不要重复已经说过的。' },
   { key: 'quietStart', label: '免打扰开始（HH:MM，空=关）', kind: 'text', fallback: '' },
   { key: 'quietEnd', label: '免打扰结束（HH:MM，空=关）', kind: 'text', fallback: '' },
+  { key: 'presence', label: '像人在线（适配器决定怎么做）', kind: 'bool', fallback: true },
+  { key: 'presenceIdleMinutes', label: '没人说话多久后离线（分钟）', kind: 'number', fallback: 10, min: 1, max: 1440 },
   { key: 'retryEveryMinutes', label: '适配器重试间隔（分钟）', kind: 'number', fallback: 30, min: 1, max: 1440 },
   { key: 'retryMax', label: '适配器最多重试几次', kind: 'number', fallback: 8, min: 0, max: 100 },
   // Model choices are edited through the model pickers, not as raw text: the
@@ -37,6 +39,11 @@ export const CORE_SETTINGS = [
 const BY_KEY = new Map(CORE_SETTINGS.map((item) => [item.key, item]))
 
 function coerce(spec, value) {
+  if (spec.kind === 'bool') {
+    if (typeof value === 'boolean') return value
+    const text = String(value ?? '').trim().toLowerCase()
+    return text === '1' || text === 'true' || text === 'yes' || text === 'on'
+  }
   if (spec.kind === 'number') {
     const number = Number(value)
     if (!Number.isFinite(number)) return spec.fallback

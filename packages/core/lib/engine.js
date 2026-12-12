@@ -22,6 +22,7 @@ export class Engine {
     this.queues = new Map()
     this.unsubscribe = null
     this.turns = 0
+    this.offlineTimer = null
   }
 
   start() {
@@ -76,12 +77,30 @@ export class Engine {
     const previous = this.queues.get(key) || Promise.resolve()
     const next = previous.then(() => this.#turn(message)).finally(() => {
       if (this.queues.get(key) === next) this.queues.delete(key)
+      this.#maybeGoOffline()
     })
     this.queues.set(key, next)
     return next
   }
 
+  #goOnline() {
+    if (this.offlineTimer) { clearTimeout(this.offlineTimer); this.offlineTimer = null }
+    this.core.setPresence(true, { reason: 'talking' }).catch(() => {})
+  }
+
+  #maybeGoOffline() {
+    if (this.offlineTimer) clearTimeout(this.offlineTimer)
+    const idleMinutes = Math.max(1, Number(this.core.setting('presenceIdleMinutes')) || 10)
+    this.offlineTimer = setTimeout(() => {
+      this.offlineTimer = null
+      if (this.queues.size) return
+      this.core.setPresence(false, { reason: 'idle' }).catch(() => {})
+    }, idleMinutes * 60_000)
+    this.offlineTimer.unref?.()
+  }
+
   async #turn(message) {
+    this.#goOnline()
     const conversation = this.core.conversation(message.adapterId, message.chat.id)
     if (!conversation) return null
     const person = this.core.person(message.personId)
