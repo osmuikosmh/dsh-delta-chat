@@ -7,6 +7,45 @@ window.__ModuleLoader__.load({
 
     const API = "/dsh-ouk/api"
   const TAB_IDS = ["core", "people", "prompts", "memory", "time", "adapters"]
+
+  const TAB_ICONS = {
+    core: [
+      ["path", { d: "M4 7h16" }],
+      ["path", { d: "M4 17h16" }],
+      ["circle", { cx: 9, cy: 7, r: 2 }],
+      ["circle", { cx: 15, cy: 17, r: 2 }],
+    ],
+    people: [
+      ["circle", { cx: 12, cy: 8, r: 3.2 }],
+      ["path", { d: "M5 20c0-3.6 3-5.6 7-5.6s7 2 7 5.6" }],
+    ],
+    prompts: [
+      ["path", { d: "M4 5h16v10H9l-5 4z" }],
+    ],
+    memory: [
+      ["ellipse", { cx: 12, cy: 6, rx: 7, ry: 3 }],
+      ["path", { d: "M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6" }],
+    ],
+    time: [
+      ["circle", { cx: 12, cy: 12, r: 8 }],
+      ["path", { d: "M12 8v4l3 2" }],
+    ],
+    adapters: [
+      ["path", { d: "M9 3v6M15 3v6M7 9h10v3a5 5 0 0 1-10 0z" }],
+      ["path", { d: "M12 17v4" }],
+    ],
+  }
+
+  function tabIcon(id) {
+    const parts = TAB_ICONS[id] || []
+    return h("svg", {
+      width: 16, height: 16, viewBox: "0 0 24 24", fill: "none",
+      stroke: "currentColor", strokeWidth: 1.9,
+      strokeLinecap: "round", strokeLinejoin: "round",
+      "aria-hidden": true,
+    }, parts.map(([tag, props], index) => h(tag, { key: index, ...props })))
+  }
+
     let CLIENT_CTX = null
 
     const TEXTS = {
@@ -47,26 +86,26 @@ window.__ModuleLoader__.load({
       wrap: { display: "flex", flexDirection: "column", gap: 14, height: "100%", minHeight: 0, overflowY: "auto", paddingRight: 6 },
       intro: { color: "var(--dsw-alias-label-tertiary)", fontSize: 13, lineHeight: 1.6 },
       tabs: {
-        display: "flex",
-        flexWrap: "wrap",
+        display: "grid",
+        gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
         gap: 4,
         padding: 4,
-        borderRadius: 12,
+        borderRadius: 14,
         background: "var(--dsw-alias-bg-l2, rgba(127,127,127,0.08))",
         border: "1px solid var(--dsw-alias-border-l1)",
       },
       tab: {
-        flex: "0 1 auto",
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
-        height: 30,
-        minHeight: 30,
-        maxHeight: 30,
+        gap: 7,
+        height: 40,
+        minHeight: 40,
+        maxHeight: 40,
         boxSizing: "border-box",
         margin: 0,
         border: "none",
-        borderRadius: 9,
+        borderRadius: 10,
         background: "transparent",
         color: "var(--dsw-alias-label-secondary)",
         padding: "0 12px",
@@ -219,7 +258,7 @@ window.__ModuleLoader__.load({
         type: "button",
         style: { ...css.tab, ...(tab === id ? css.tabOn : {}) },
         onClick: () => selectTab(id),
-      }, TEXTS.tabs[id])
+      }, tabIcon(id), h("span", null, TEXTS.tabs[id]))
 
       const core = h("div", { style: css.wrap },
         h("div", { style: css.card },
