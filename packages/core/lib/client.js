@@ -4,6 +4,12 @@ window.__ModuleLoader__.load({
     const React = require("react")
     const { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } = React
     const h = React.createElement
+    // The settings panel sits inside a transformed container, which makes
+    // position:fixed resolve against it. A portal puts the context menu on
+    // <body> so it lands exactly where the pointer is.
+    const ReactDOM = (() => {
+      try { return require("react-dom") } catch { return null }
+    })()
 
     const API = "/dsh-ouk/api"
 
@@ -125,6 +131,7 @@ const TAB_ICONS = {
       confirmDelete: "确认删除",
       download: "下载",
       sticker: "[贴纸]",
+      expired: "已过期",
       levelLabel: "等级",
       weightLabel: "权重",
       edit: "编辑",
@@ -181,6 +188,11 @@ const TAB_ICONS = {
       attachIcon: { display: "inline-flex", color: "var(--dsw-alias-label-tertiary)", flex: "none" },
       attachName: {
         fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0,
+      },
+      attachExpired: {
+        position: "absolute", inset: 0, zIndex: 2, display: "flex",
+        alignItems: "center", justifyContent: "center", fontSize: 12,
+        color: "#fff", background: "rgba(0,0,0,.55)",
       },
       attachDownload: {
         position: "absolute", right: 4, bottom: 4, display: "inline-flex", alignItems: "center",
@@ -729,7 +741,7 @@ const TAB_ICONS = {
 
       const menuLeft = menu ? Math.max(8, Math.min(menu.x, (window.innerWidth || 800) - 152)) : 0
       const menuTop = menu ? Math.max(8, Math.min(menu.y, (window.innerHeight || 800) - 96)) : 0
-      const contextMenu = menu ? h("div", {
+      const menuNode = menu ? h("div", {
         style: { ...css.menu, left: menuLeft, top: menuTop },
         onMouseLeave: () => setMenu(null),
         onClick: (event) => event.stopPropagation(),
@@ -748,6 +760,9 @@ const TAB_ICONS = {
             setMenu(null)
           },
         }, menu.confirm ? TEXTS.confirmDelete : TEXTS.delete)) : null
+      const contextMenu = menuNode && ReactDOM?.createPortal
+        ? ReactDOM.createPortal(menuNode, document.body)
+        : menuNode
 
       return h("div", { style: css.wrap },
         h("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 } },
@@ -914,6 +929,7 @@ const TAB_ICONS = {
       const [total, setTotal] = useState(Number(initial?.total) || 0)
       const [loading, setLoading] = useState(false)
       const [failed, setFailed] = useState("")
+      const [expired, setExpired] = useState(() => new Set())
       const listRef = useRef(null)
       const loadingRef = useRef(false)
 
@@ -962,11 +978,19 @@ const TAB_ICONS = {
 
       const attachment = (file, mine) => {
         const downloadUrl = `${file.url}${file.url.includes("?") ? "&" : "?"}download=1`
+        const gone = file.exists === false || expired.has(file.name)
+        const markGone = () => setExpired((previous) => {
+          if (previous.has(file.name)) return previous
+          const next = new Set(previous)
+          next.add(file.name)
+          return next
+        })
         const inner = file.kind === "image"
           ? h("img", {
             src: file.url,
             loading: "lazy",
             alt: file.name,
+            onError: markGone,
             style: { display: "block", maxWidth: "100%", maxHeight: 180, borderRadius: 8 },
           })
           : h("div", { style: css.attachRow },
@@ -974,6 +998,10 @@ const TAB_ICONS = {
             h("span", { style: { ...css.attachName, flex: 1 } }, file.name),
             file.size ? h("span", { style: css.muted }, formatSize(file.size)) : null)
         return h("div", { key: file.name, style: css.attachCard },
+          gone
+            ? h("div", { style: css.attachExpired },
+              h("span", null, TEXTS.expired))
+            : null,
           h("a", {
             href: file.url,
             target: "_blank",
@@ -982,7 +1010,7 @@ const TAB_ICONS = {
           }, inner, file.kind === "video"
             ? h("span", { style: css.playOverlay }, icon("M8 5l12 7-12 7V5Z", 22))
             : null),
-          h("a", {
+          gone ? null : h("a", {
             href: downloadUrl,
             download: file.name,
             style: { ...css.attachDownload, alignItems: mine ? "flex-start" : "flex-end" },

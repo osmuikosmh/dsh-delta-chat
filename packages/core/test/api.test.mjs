@@ -280,6 +280,7 @@ test('attachments are listed in the transcript and served from the workspace', a
   assert.equal(entry.quote.text, '前一句')
   assert.equal(entry.attachments[0].kind, 'image')
   assert.equal(entry.attachments[0].name, '猫.png')
+  assert.equal(entry.attachments[0].exists, true)
 
   const url = new URL(entry.attachments[0].url, 'http://local')
   const handler = web.handler('/dsh-ouk/api/file')

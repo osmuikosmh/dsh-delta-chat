@@ -306,6 +306,9 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
                     name: String(file?.name || path.basename(String(file?.path || 'file'))),
                     size: Number(file?.size) || 0,
                     kind: attachmentKind(file?.name, entry.viewType),
+                    // Downloads expire with the transport's cache: say so in the
+                    // UI instead of handing out a link that 404s.
+                    exists: fs.existsSync(path.join(core.personDir(person.id), 'workspace', 'inbox', String(file?.name || path.basename(String(file?.path || 'file'))))),
                     url: `/dsh-ouk/api/file?personId=${encodeURIComponent(person.id)}&name=${encodeURIComponent(String(file?.name || path.basename(String(file?.path || 'file'))))}`,
                   })),
                 })),
