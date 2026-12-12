@@ -1,4 +1,5 @@
-import fs from 'node:fs/promises'
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 
 import { CORE_SETTINGS } from './settings.js'
@@ -42,6 +43,28 @@ function forbidden(ctx, req) {
   } catch {
     return 403
   }
+}
+
+const CONTENT_TYPES = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.gif': 'image/gif', '.svg': 'image/svg+xml', '.bmp': 'image/bmp',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska',
+  '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.m4a': 'audio/mp4',
+  '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
+  '.json': 'application/json', '.zip': 'application/zip',
+}
+
+function contentTypeOf(name) {
+  return CONTENT_TYPES[path.extname(String(name)).toLowerCase()] || 'application/octet-stream'
+}
+
+function attachmentKind(name, viewType) {
+  const type = String(viewType || '').toLowerCase()
+  const ext = path.extname(String(name || '')).toLowerCase()
+  if (type === 'image' || ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].includes(ext)) return 'image'
+  if (type === 'video' || ['.mp4', '.webm', '.mov', '.mkv'].includes(ext)) return 'video'
+  if (type === 'audio' || type === 'voice' || ['.mp3', '.ogg', '.wav', '.m4a'].includes(ext)) return 'audio'
+  return 'file'
 }
 
 /** Person memories live as `{ version, items }`; older shapes are tolerated. */
@@ -159,11 +182,57 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
     config: core.settings.all(),
     settings: CORE_SETTINGS,
     prompts: {
-      persona: await fs.readFile(personaFile, 'utf8').catch(() => ''),
-      style: await fs.readFile(styleFile, 'utf8').catch(() => ''),
+      persona: await fsp.readFile(personaFile, 'utf8').catch(() => ''),
+      style: await fsp.readFile(styleFile, 'utf8').catch(() => ''),
     },
     paths: { root: core.root, persona: personaFile, style: styleFile, state: core.stateFile },
   })
+
+  // Attachments live in the person's workspace inbox; this is the only way the
+  // settings page can read them, and it never leaves that directory.
+  const fileHandler = async (req, res) => {
+    if (forbidden(ctx, req)) return reply(res, 403, { ok: false, error: 'forbidden' })
+    const url = new URL(String(req.url || ''), 'http://local')
+    const personId = String(url.searchParams.get('personId') || '')
+    const name = path.basename(String(url.searchParams.get('name') || ''))
+    const person = personId ? core.person(personId) : null
+    if (!person || !name) return reply(res, 404, { ok: false, error: '没有这个文件' })
+    const file = path.join(core.personDir(person.id), 'workspace', 'inbox', name)
+    if (!file.startsWith(path.join(core.personDir(person.id), 'workspace', 'inbox'))) return reply(res, 403, { ok: false, error: 'forbidden' })
+    let stat = null
+    try { stat = fs.statSync(file) } catch { return reply(res, 404, { ok: false, error: '没有这个文件' }) }
+    const type = contentTypeOf(name)
+    const download = url.searchParams.get('download') === '1'
+    res.statusCode = 200
+    res.setHeader('Content-Type', type)
+    res.setHeader('Cache-Control', 'private, max-age=60')
+    res.setHeader('Content-Disposition', `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`)
+    res.setHeader('Accept-Ranges', 'bytes')
+    const range = String(req.headers?.range || '')
+    const match = /bytes=(\d*)-(\d*)/.exec(range)
+    if (match) {
+      const start = match[1] ? Number(match[1]) : 0
+      const end = match[2] ? Math.min(Number(match[2]), stat.size - 1) : stat.size - 1
+      if (start >= stat.size) { res.statusCode = 416; res.setHeader('Content-Range', `bytes */${stat.size}`); res.end(); return undefined }
+      res.statusCode = 206
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`)
+      res.setHeader('Content-Length', String(end - start + 1))
+      if (typeof res.once !== 'function') {
+        res.end(await fsp.readFile(file).then((buffer) => buffer.subarray(start, end + 1)))
+        return undefined
+      }
+      fs.createReadStream(file, { start, end }).pipe(res)
+      return undefined
+    }
+    res.setHeader('Content-Length', String(stat.size))
+    if (typeof res.once !== 'function') {
+      res.end(await fsp.readFile(file))
+      return undefined
+    }
+    fs.createReadStream(file).pipe(res)
+    return undefined
+  }
+  webServer.register({ kind: 'exact', path: '/dsh-ouk/api/file', handler: fileHandler })
 
   return webServer.register({
     kind: 'exact',
@@ -182,12 +251,12 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
         if (req.method === 'POST') {
           const body = JSON.parse((await readBody(req)) || '{}')
           if (body.action === 'savePersona') {
-            await fs.writeFile(personaFile, String(body.text ?? ''))
+            await fsp.writeFile(personaFile, String(body.text ?? ''))
             core.audit('settings.persona', { chars: String(body.text ?? '').length })
             return reply(res, 200, { ok: true, state: await state() })
           }
           if (body.action === 'saveStyle') {
-            await fs.writeFile(styleFile, String(body.text ?? ''))
+            await fsp.writeFile(styleFile, String(body.text ?? ''))
             core.audit('settings.style', { chars: String(body.text ?? '').length })
             return reply(res, 200, { ok: true, state: await state() })
           }
@@ -228,6 +297,17 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
                   role: entry.role,
                   text: String(entry.text || ''),
                   ts: entry.ts || 0,
+                  sticker: Boolean(entry.sticker),
+                  viewType: entry.viewType || null,
+                  quote: entry.quote?.text
+                    ? { text: String(entry.quote.text), author: String(entry.quote.author || '') }
+                    : null,
+                  attachments: (entry.attachments || []).map((file) => ({
+                    name: String(file?.name || path.basename(String(file?.path || 'file'))),
+                    size: Number(file?.size) || 0,
+                    kind: attachmentKind(file?.name, entry.viewType),
+                    url: `/dsh-ouk/api/file?personId=${encodeURIComponent(person.id)}&name=${encodeURIComponent(String(file?.name || path.basename(String(file?.path || 'file'))))}`,
+                  })),
                 })),
               })
             }

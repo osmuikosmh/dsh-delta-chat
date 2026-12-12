@@ -123,6 +123,10 @@ const TAB_ICONS = {
       historyCard: "对话记录",
       longMemoryPlaceholder: "输入长期记忆内容…",
       confirmDelete: "确认删除",
+      download: "下载",
+      sticker: "[贴纸]",
+      levelLabel: "等级",
+      weightLabel: "权重",
       edit: "编辑",
       editMemoryItem: "编辑记忆条目",
       editHistoryEntry: "编辑原文",
@@ -145,6 +149,58 @@ const TAB_ICONS = {
     }
 
     const css = {
+      chatList: {
+        display: "flex", flexDirection: "column", minWidth: 0, maxWidth: "100%",
+        padding: "2px 0",
+      },
+      bubble: {
+        maxWidth: "100%", padding: "8px 12px", borderRadius: 12, fontSize: 13, lineHeight: 1.6,
+        border: "1px solid var(--dsw-alias-border-l4)", minWidth: 0, cursor: "context-menu",
+      },
+      bubbleAi: {
+        background: "var(--dsw-alias-bg-layer-3)",
+        borderTopLeftRadius: 4,
+      },
+      bubbleUser: {
+        background: "var(--dsw-alias-state-business-primary)",
+        color: "#fff",
+        borderColor: "transparent",
+        borderTopRightRadius: 4,
+      },
+      quoteBox: {
+        fontSize: 11, lineHeight: 1.5, opacity: 0.75, marginBottom: 6,
+        paddingLeft: 8, borderLeft: "2px solid currentColor",
+        overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box",
+        WebkitLineClamp: 2, WebkitBoxOrient: "vertical",
+      },
+      attachCard: {
+        position: "relative", maxWidth: 260, borderRadius: 10, overflow: "hidden",
+        border: "1px solid var(--dsw-alias-border-l4)", background: "var(--dsw-alias-bg-layer-3)",
+      },
+      attachRow: { display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", minWidth: 0 },
+      attachIcon: { display: "inline-flex", color: "var(--dsw-alias-label-tertiary)", flex: "none" },
+      attachName: {
+        fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0,
+      },
+      attachDownload: {
+        position: "absolute", right: 4, bottom: 4, display: "inline-flex", alignItems: "center",
+        justifyContent: "center", width: 24, height: 24, borderRadius: 6, color: "#fff",
+        background: "rgba(0,0,0,.5)", textDecoration: "none",
+      },
+      playOverlay: {
+        position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center",
+        color: "#fff", background: "rgba(0,0,0,.35)",
+      },
+      menu: {
+        position: "fixed", zIndex: 50, display: "flex", flexDirection: "column", minWidth: 128,
+        padding: 4, borderRadius: 10, border: "1px solid var(--dsw-alias-border-l4)",
+        background: "var(--dsw-alias-bg-layer-1)", boxShadow: "var(--dsw-elevation-soft)",
+      },
+      menuItem: {
+        textAlign: "left", padding: "7px 10px", border: "none", borderRadius: 6, background: "none",
+        color: "inherit", font: "inherit", cursor: "pointer",
+      },
+      menuDanger: { color: "var(--dsw-alias-state-error-primary, #c0392b)" },
       memSection: {
         border: "1px solid var(--dsw-alias-border-l4)",
         borderRadius: "var(--dsw-radius-md)",
@@ -450,6 +506,19 @@ const TAB_ICONS = {
       const [reload, setReload] = useState(0)
       const [loadingSection, setLoadingSection] = useState("")
       const [preload, setPreload] = useState({})
+      const [menu, setMenu] = useState(null)
+
+      // A right-click menu closes as soon as anything else is touched.
+      useEffect(() => {
+        if (!menu) return undefined
+        const close = () => setMenu(null)
+        window.addEventListener("click", close)
+        window.addEventListener("scroll", close, true)
+        return () => {
+          window.removeEventListener("click", close)
+          window.removeEventListener("scroll", close, true)
+        }
+      }, [menu])
 
       const refreshStats = useCallback(async () => {
         const data = await call("readMemory", { personId: person.id, section: "stats" })
@@ -633,14 +702,15 @@ const TAB_ICONS = {
           spellCheck: false,
           onChange: (event) => setDraft({ ...draft, text: event.target.value }),
         }),
-        editing.kind === "item" ? h("div", { style: { display: "flex", gap: 8, minWidth: 0 } },
+        editing.kind === "item" ? h("div", { style: { display: "grid", gridTemplateColumns: "auto minmax(0, 1fr) auto minmax(0, 1fr)", alignItems: "center", gap: 8 } },
+          h("span", { style: css.muted }, TEXTS.levelLabel),
           h(TextField, { type: "number", min: 1, max: 3, value: draft.level, onChange: (event) => setDraft({ ...draft, level: Number(event.target.value) || 1 }) }),
-          h(TextField, { type: "number", min: 0, max: 1000, value: draft.weight, onChange: (event) => setDraft({ ...draft, weight: Number(event.target.value) || 0 }) }),
-          h(TextField, { type: "text", placeholder: TEXTS.triggers, value: draft.triggers, onChange: (event) => setDraft({ ...draft, triggers: event.target.value }) }))
+          h("span", { style: css.muted }, TEXTS.weightLabel),
+          h(TextField, { type: "number", min: 0, max: 1000, value: draft.weight, onChange: (event) => setDraft({ ...draft, weight: Number(event.target.value) || 0 }) }))
           : null,
+        editing.kind === "item" ? h(TextField, { type: "text", placeholder: TEXTS.triggers, value: draft.triggers, onChange: (event) => setDraft({ ...draft, triggers: event.target.value }) }) : null,
         h("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8 } },
           h(Button, { variant: "outline", size: "sm", onClick: () => setEditing(null) }, TEXTS.cancel),
-          deleteButton({ kind: editing.kind, id: editing.id, seq: editing.seq }),
           h(Button, { variant: "primary", size: "sm", disabled: busy === "save", onClick: save }, busy === "save" ? TEXTS.saving : TEXTS.save)))
         : null
 
@@ -657,15 +727,27 @@ const TAB_ICONS = {
           h("button", { type: "button", style: css.iconButton, title: TEXTS.edit, onClick: () => beginItem(item) }, icon("M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z")),
           deleteButton({ kind: "item", id: item.id })))
 
-      const historyCard = (entry) => h("div", { key: `${entry.seq}-${entry.role}`, style: css.memCard },
-        h("div", { style: { display: "flex", alignItems: "center", gap: 6, paddingRight: 56 } },
-          h("span", { style: { ...css.value, fontSize: 13 } }, `${TEXTS.historyCard} #${entry.seq ?? "-"}`),
-          h("span", { style: css.badge }, entry.role === "me" ? "我" : "对方")),
-        h("div", { style: css.memText }, String(entry.text || "")),
-        h("div", { style: css.memFoot }, h("span", { style: css.muted }, CARD_DATE((entry.ts || 0) * 1000))),
-        h("div", { style: css.memActions },
-          h("button", { type: "button", style: css.iconButton, title: TEXTS.edit, onClick: () => beginHistory(entry) }, icon("M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z")),
-          deleteButton({ kind: "history", seq: entry.seq })))
+      const menuLeft = menu ? Math.max(8, Math.min(menu.x, (window.innerWidth || 800) - 152)) : 0
+      const menuTop = menu ? Math.max(8, Math.min(menu.y, (window.innerHeight || 800) - 96)) : 0
+      const contextMenu = menu ? h("div", {
+        style: { ...css.menu, left: menuLeft, top: menuTop },
+        onMouseLeave: () => setMenu(null),
+        onClick: (event) => event.stopPropagation(),
+      },
+        h("button", {
+          type: "button",
+          style: css.menuItem,
+          onClick: () => { beginHistory(menu.entry); setMenu(null) },
+        }, TEXTS.edit),
+        h("button", {
+          type: "button",
+          style: menu.confirm ? { ...css.menuItem, ...css.menuDanger } : css.menuItem,
+          onClick: () => {
+            if (!menu.confirm) return setMenu({ ...menu, confirm: true })
+            remove({ kind: "history", seq: menu.entry.seq })
+            setMenu(null)
+          },
+        }, menu.confirm ? TEXTS.confirmDelete : TEXTS.delete)) : null
 
       return h("div", { style: css.wrap },
         h("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 } },
@@ -698,13 +780,14 @@ const TAB_ICONS = {
           section("history", TEXTS.history, loadingSection === "history" ? TEXTS.loading : `${stats.history} 条`),
           h(Fold, { open: open === "history" }, open === "history" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
             editForm,
-            h(VirtualGrid, {
+            h(ChatList, {
               resetKey: `history-${reload}`,
               load: loadHistory,
-              renderCard: historyCard,
               initial: preload.history,
+              onMenu: (entry, x, y) => setMenu({ entry, x, y, confirm: false }),
             }))
-            : null)))
+            : null)),
+        contextMenu)
     }
 
     /**
@@ -804,6 +887,131 @@ const TAB_ICONS = {
         failed ? h("div", { style: css.error }, failed) : null,
         !items.length && !failed ? h("div", { style: css.muted }, loading ? TEXTS.loading : TEXTS.emptyMemory) : null,
         blocks,
+        items.length && items.length < total ? h("div", { style: css.muted }, loading ? TEXTS.loading : "") : null)
+    }
+
+    const formatSize = (bytes) => {
+      const value = Number(bytes) || 0
+      if (value < 1024) return `${value} B`
+      if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
+      return `${(value / 1024 / 1024).toFixed(1)} MB`
+    }
+
+    const formatClock = (ts) => {
+      const date = new Date((Number(ts) || 0) * 1000)
+      if (Number.isNaN(date.getTime())) return ""
+      return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
+    }
+
+    /**
+     * Transcript as a chat: the bot on the left, the person on the right,
+     * with quotes and attachment cards under the bubble they belong to.
+     * Bubbles are variable height, so this list pages by scroll instead of
+     * virtualising by row height.
+     */
+    function ChatList({ load, resetKey = "", initial = null, onMenu }) {
+      const [items, setItems] = useState(initial?.items || [])
+      const [total, setTotal] = useState(Number(initial?.total) || 0)
+      const [loading, setLoading] = useState(false)
+      const [failed, setFailed] = useState("")
+      const listRef = useRef(null)
+      const loadingRef = useRef(false)
+
+      const fetchPage = useCallback(async (offset) => {
+        if (loadingRef.current) return
+        loadingRef.current = true
+        setLoading(true)
+        setFailed("")
+        try {
+          const data = await load(offset)
+          setItems((previous) => (offset === 0 ? data.items : [...previous, ...data.items]))
+          setTotal(Number(data.total) || 0)
+        } catch (error) {
+          setFailed(String(error?.message || error))
+        } finally {
+          loadingRef.current = false
+          setLoading(false)
+        }
+      }, [load])
+
+      useEffect(() => {
+        if (initial) {
+          setItems(initial.items || [])
+          setTotal(Number(initial.total) || 0)
+          return
+        }
+        setItems([])
+        setTotal(0)
+        fetchPage(0)
+      }, [resetKey, fetchPage, initial])
+
+      useEffect(() => {
+        const onScroll = () => {
+          const node = listRef.current
+          if (!node || loadingRef.current || items.length >= total) return
+          const rect = node.getBoundingClientRect()
+          if (rect.bottom < (window.innerHeight || 800) + 200) fetchPage(items.length)
+        }
+        window.addEventListener("scroll", onScroll, true)
+        window.addEventListener("resize", onScroll)
+        return () => {
+          window.removeEventListener("scroll", onScroll, true)
+          window.removeEventListener("resize", onScroll)
+        }
+      }, [items.length, total, fetchPage])
+
+      const attachment = (file, mine) => {
+        const downloadUrl = `${file.url}${file.url.includes("?") ? "&" : "?"}download=1`
+        const inner = file.kind === "image"
+          ? h("img", {
+            src: file.url,
+            loading: "lazy",
+            alt: file.name,
+            style: { display: "block", maxWidth: "100%", maxHeight: 180, borderRadius: 8 },
+          })
+          : h("div", { style: css.attachRow },
+            h("span", { style: css.attachIcon }, icon(file.kind === "video" ? "M8 5l12 7-12 7V5Z" : "M6 3h9l5 5v13H6z")),
+            h("span", { style: { ...css.attachName, flex: 1 } }, file.name),
+            file.size ? h("span", { style: css.muted }, formatSize(file.size)) : null)
+        return h("div", { key: file.name, style: css.attachCard },
+          h("a", {
+            href: file.url,
+            target: "_blank",
+            rel: "noreferrer",
+            style: { display: "block", textDecoration: "none", color: "inherit" },
+          }, inner, file.kind === "video"
+            ? h("span", { style: css.playOverlay }, icon("M8 5l12 7-12 7V5Z", 22))
+            : null),
+          h("a", {
+            href: downloadUrl,
+            download: file.name,
+            style: { ...css.attachDownload, alignItems: mine ? "flex-start" : "flex-end" },
+            title: TEXTS.download,
+          }, icon("M12 4v10m0 0l-4-4m4 4l4-4M5 19h14")))
+      }
+
+      const bubble = (entry) => {
+        const mine = entry.role === "me"
+        return h("div", {
+          key: entry.seq,
+          style: { display: "flex", justifyContent: mine ? "flex-start" : "flex-end", marginBottom: 10 },
+        },
+          h("div", { style: { maxWidth: "80%", display: "flex", flexDirection: "column", gap: 6, alignItems: mine ? "flex-start" : "flex-end", minWidth: 0 } },
+            h("div", {
+              style: { ...css.bubble, ...(mine ? css.bubbleAi : css.bubbleUser) },
+              onContextMenu: (event) => { event.preventDefault(); onMenu?.(entry, event.clientX, event.clientY) },
+            },
+              entry.quote ? h("div", { style: css.quoteBox }, `${entry.quote.author || ""}${entry.quote.author ? "：" : ""}${entry.quote.text}`) : null,
+              entry.text ? h("div", { style: { whiteSpace: "pre-wrap", wordBreak: "break-word" } }, entry.text) : null,
+              entry.sticker ? h("div", { style: css.muted }, TEXTS.sticker) : null),
+            (entry.attachments || []).map((file) => attachment(file, mine)),
+            h("div", { style: css.muted }, formatClock(entry.ts))))
+      }
+
+      return h("div", { ref: listRef, style: css.chatList },
+        failed ? h("div", { style: css.error }, failed) : null,
+        !items.length && !failed ? h("div", { style: css.muted }, loading ? TEXTS.loading : TEXTS.emptyMemory) : null,
+        items.map(bubble),
         items.length && items.length < total ? h("div", { style: css.muted }, loading ? TEXTS.loading : "") : null)
     }
 

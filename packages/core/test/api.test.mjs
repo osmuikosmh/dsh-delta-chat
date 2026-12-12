@@ -249,3 +249,49 @@ test('memory counts are available before a section is expanded', async () => {
   assert.equal(stats.body.longMemoryChars, 4)
   await core.stop()
 })
+
+test('attachments are listed in the transcript and served from the workspace', async () => {
+  const home = tempDir('ouk-api-file-')
+  process.env.DSH_HOME = home
+  const fs = await import('node:fs')
+  const path = await import('node:path')
+  const { appendHistory } = await import('../lib/history.js')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  await core.attachAdapter(loopbackAdapter())
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'a@b', name: '小明' })
+  const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'c1', name: '小明' })
+  conversation.personId = person.personId
+  const inbox = path.join(core.personDir(person.personId), 'workspace', 'inbox')
+  fs.mkdirSync(inbox, { recursive: true })
+  fs.writeFileSync(path.join(inbox, '猫.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+  appendHistory(conversation, {
+    role: 'friend',
+    text: '看猫',
+    ts: 10,
+    attachments: [{ name: '猫.png', path: path.join(inbox, '猫.png'), size: 4 }],
+    quote: { text: '前一句', author: '大肥鱼' },
+  })
+
+  const history = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'readMemory', personId: person.personId, section: 'history', offset: 0, limit: 5 } })
+  const entry = history.body.items[0]
+  assert.equal(entry.quote.text, '前一句')
+  assert.equal(entry.attachments[0].kind, 'image')
+  assert.equal(entry.attachments[0].name, '猫.png')
+
+  const url = new URL(entry.attachments[0].url, 'http://local')
+  const handler = web.handler('/dsh-ouk/api/file')
+  const chunks = []
+  const res = {
+    setHeader(name, value) { this.headers = { ...(this.headers || {}), [name]: value } },
+    end(chunk) { if (chunk) chunks.push(String(chunk)) },
+    on() {},
+  }
+  handler({ url: url.pathname + url.search, headers: {}, on() {} }, res)
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.equal(res.statusCode, 200)
+  assert.match(String(res.headers['Content-Type']), /image\/png/)
+  await core.stop()
+})
