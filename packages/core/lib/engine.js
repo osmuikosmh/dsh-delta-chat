@@ -157,6 +157,7 @@ export class Engine {
 
   async #absorbMemory(conversation, person = null) {
     if (!this.memory?.absorb) return
+    if (this.core.setting('memoryAuto') !== true) return
     try {
       await this.memory.absorb(conversation, person)
     } catch (error) {

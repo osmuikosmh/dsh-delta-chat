@@ -334,7 +334,7 @@ export class DeltaChatAdapter {
   async contacts() {
     if (!this.accountId) return []
     let list = []
-    try { list = await this.rpc.call('get_contacts', [this.accountId], { timeoutMs: 20_000 }) } catch { return [] }
+    try { list = await this.rpc.call('get_contacts', [this.accountId, 0, ''], { timeoutMs: 20_000 }) } catch { return [] }
     const items = Array.isArray(list) ? list : Array.isArray(list?.contacts) ? list.contacts : []
     return items.map((item) => ({
       id: item?.id ?? null,
@@ -499,6 +499,9 @@ export class DeltaChatAdapter {
         id: message.sender?.id ?? message.fromId ?? null,
         address: sender,
         name: message.sender?.displayName || '',
+        // Delta knows the contact key; the core merges people by it, so the
+        // same human stays one person even if they write from another address.
+        fingerprint: await this.#fingerprintOf(message.sender?.id ?? message.fromId ?? null),
       },
       message: {
         id: messageId,
@@ -511,6 +514,23 @@ export class DeltaChatAdapter {
         viewType: message.viewType ? String(message.viewType) : null,
       },
     })
+  }
+
+  /**
+   * This Delta build only exposes fingerprints as text ("Messages are end-to-end
+   * encrypted.\nFingerprints:\n\n小明 (a@b):\nABCD EF01 ..."), so parse the first
+   * block — the contact's — and normalise it to 40 hex chars.
+   */
+  async #fingerprintOf(contactId) {
+    if (!contactId) return null
+    let text = ''
+    try {
+      text = await this.rpc.call('get_contact_encryption_info', [this.accountId, Number(contactId)], { timeoutMs: 10_000 })
+    } catch {
+      return null
+    }
+    const match = String(text || '').match(/(?:[0-9A-F]{4}[\s:]){7,}[0-9A-F]{4}/i)
+    return match ? match[0].replace(/[^0-9a-f]/gi, '').toUpperCase() : null
   }
 
   #describe(message, attachments) {

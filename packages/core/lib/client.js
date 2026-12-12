@@ -106,12 +106,14 @@ const TAB_ICONS = {
       saved: "已保存",
       settings: "内核设置",
       settingsHint: "这些是内核的旋钮：节奏、记忆上限、子智能体限制。适配器的设置在各适配器卡片里。",
-      memoryHint: "每个会话的长期记忆由子智能体自己压缩；点右侧「编辑」可查看、修改记忆与原文。",
+      memoryHint: "这里是人，不是会话：它想记的时候会用 ouk_note 写下来，没有条数门槛。点「编辑」可以改长期记忆。",
       edit: "编辑",
       cancel: "取消",
       memoryLabel: "记忆（压缩后）",
       transcriptLabel: "原文（一行一条，我: / 对方:）",
       memorySaved: "记忆已保存",
+      notes: "条笔记",
+      emptyMemory: "还没记下什么",
       turns: "条原文",
       memoryChars: "字记忆",
       noMemory: "还没有压缩记忆",
@@ -296,6 +298,9 @@ const TAB_ICONS = {
           + "@keyframes ouk-tab-in-back{0%{opacity:0;filter:blur(5px);transform:translateX(-10px)}55%{opacity:.85;filter:blur(2px)}100%{opacity:1;filter:blur(0);transform:none}}"
           + "@keyframes ouk-tab-out{0%{opacity:1;filter:blur(0);transform:none}100%{opacity:0;filter:blur(5px);transform:translateX(-8px)}}"
           + "@keyframes ouk-tab-out-back{0%{opacity:1;filter:blur(0);transform:none}100%{opacity:0;filter:blur(5px);transform:translateX(8px)}}"
+          // Always reserve the scrollbar: switching tabs changes height, and a
+          // scrollbar appearing/disappearing shifts the whole page sideways.
+          + "html{scrollbar-gutter:stable}body{overflow-y:scroll}"
         document.head.appendChild(style)
       }, [])
       const [persona, setPersona] = useState("")
@@ -320,7 +325,22 @@ const TAB_ICONS = {
         }
       }, [])
 
-      useEffect(() => { load() }, [load])
+      // The plugin starts asynchronously after a restart: retry until the API
+      // answers, otherwise the page would sit on an empty list until reopened.
+      useEffect(() => {
+        let cancelled = false
+        let attempt = 0
+        const tick = async () => {
+          await load()
+          if (cancelled) return
+          attempt += 1
+          if (!state && attempt < 15) setTimeout(tick, Math.min(4000, 300 + attempt * 300))
+        }
+        tick()
+        const onFocus = () => load()
+        window.addEventListener("focus", onFocus)
+        return () => { cancelled = true; window.removeEventListener("focus", onFocus) }
+      }, [load])
 
       const save = async (action, text, key) => {
         setBusy(key)
@@ -465,20 +485,18 @@ const TAB_ICONS = {
 
       const memory = h("div", { style: css.wrap },
         h("div", { style: css.muted }, TEXTS.memoryHint),
-        conversations.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : conversations.map((conversation) => {
-          const open = memoryEdit?.key === conversation.key
-          return h("div", { key: conversation.key, style: css.card },
+        people.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : people.map((person) => {
+          const open = memoryEdit?.key === person.id
+          const notes = Object.entries(person.memories || {})
+          return h("div", { key: person.id, style: css.card },
             h("div", { style: { ...css.row, borderBottom: "none" } },
-              h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, `${conversation.name || conversation.key}${conversation.isGroup ? "（群）" : ""}`),
-              h("span", { style: css.muted }, `${conversation.turns} ${TEXTS.turns} · ${conversation.memoryChars} ${TEXTS.memoryChars}`),
+              h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, person.name || person.id),
+              h("span", { style: css.muted }, `${notes.length} ${TEXTS.notes} · ${String(person.longMemory || "").length} ${TEXTS.memoryChars}`),
               h(Button, {
                 variant: "outline", size: "sm",
-                onClick: () => setMemoryEdit(open ? null : {
-                  key: conversation.key,
-                  memory: conversation.memory || "",
-                  transcript: conversation.transcript || "",
-                }),
+                onClick: () => setMemoryEdit(open ? null : { key: person.id, memory: person.longMemory || "", notes: notes.map(([, line]) => line).join("\n") }),
               }, open ? TEXTS.cancel : TEXTS.edit)),
+            h("div", { style: { ...css.muted, marginTop: 4 } }, notes.slice(0, 4).map(([word, line]) => `${word}: ${line}`).join("\n") || (person.longMemory ? String(person.longMemory).slice(0, 120) : TEXTS.emptyMemory)),
             open ? h("div", { style: { ...css.wrap, marginTop: 8 } },
               h("div", { style: css.label }, TEXTS.memoryLabel),
               h("textarea", {
@@ -486,101 +504,15 @@ const TAB_ICONS = {
                 value: memoryEdit.memory,
                 onChange: (event) => setMemoryEdit({ ...memoryEdit, memory: event.target.value }),
               }),
-              h("div", { style: css.label }, TEXTS.transcriptLabel),
-              h("textarea", {
-                className: "ouk-textarea", style: { minHeight: 160 }, spellCheck: false,
-                value: memoryEdit.transcript,
-                onChange: (event) => setMemoryEdit({ ...memoryEdit, transcript: event.target.value }),
-              }),
               h(Button, {
-                variant: "primary", size: "sm", disabled: busy === "saveMemory",
+                variant: "primary", size: "sm", disabled: busy === "setPersonLongMemory",
                 onClick: async () => {
-                  await runAction("saveMemory", { key: memoryEdit.key, memory: memoryEdit.memory, transcript: memoryEdit.transcript })
+                  await runAction("setPersonLongMemory", { personId: memoryEdit.key, text: memoryEdit.memory })
                   setMemoryEdit(null)
                 },
-              }, busy === "saveMemory" ? TEXTS.saving : TEXTS.save))
-              : null,
-            h("div", { style: css.muted }, conversation.mood ? `${conversation.mood}` : "")
-          )
+              }, busy === "setPersonLongMemory" ? TEXTS.saving : TEXTS.save))
+              : null)
         }))
-
-      const time = h("div", { style: css.wrap }, h("div", { style: css.muted }, TEXTS.timeHint))
-
-      const peopleTab = h("div", { style: css.wrap },
-        h("div", { style: css.muted }, TEXTS.peopleHint),
-        people.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : people.map((person) => {
-          const form = merge[person.id] || { adapterId: "", address: "" }
-          return h("div", { key: person.id, style: css.card },
-            h("div", { style: { ...css.row, borderBottom: "none" } },
-              h("span", { style: css.value }, `${person.name || person.id}${person.isOwner ? " · 主人" : ""}`),
-              person.isOwner ? null : h(Button, {
-                variant: "outline", size: "sm", disabled: busy === "setOwner",
-                onClick: () => runAction("setOwner", { personId: person.id }),
-              }, TEXTS.setOwner)),
-            (person.identities || []).map((identity) => h("div", { key: `${identity.adapterId}:${identity.address}`, style: css.muted }, `${identity.adapterId} · ${identity.address}`)),
-            h("div", { style: { ...css.row, gap: 8, alignItems: "center" } },
-              h("span", { style: css.label }, TEXTS.model),
-              h("span", { style: { display: "flex", gap: 8, flex: 1, minWidth: 0 } },
-                modelSelect(person.model, (next) => runAction("setPersonModel", { personId: person.id, selection: next }), true),
-                effortSelect(person.model, (next) => runAction("setPersonModel", { personId: person.id, selection: next })))),
-            (conversations.filter((item) => item.personId === person.id).length
-              ? h("div", { style: css.muted }, conversations.filter((item) => item.personId === person.id)
-                .map((item) => `${item.sessionId ? "会话 " + String(item.sessionId).slice(0, 8) : "还没有会话"} · ${item.turns} ${TEXTS.turns}`).join(" / "))
-              : null),
-            h("div", { style: css.muted }, TEXTS.merge),
-            h("div", { style: { display: "flex", gap: 6, alignItems: "center" } },
-              h(TextField, { placeholder: TEXTS.adapterId, value: form.adapterId, onChange: (event) => setMerge({ ...merge, [person.id]: { ...form, adapterId: event.target.value } }) }),
-              h(TextField, { placeholder: TEXTS.address, value: form.address, onChange: (event) => setMerge({ ...merge, [person.id]: { ...form, address: event.target.value } }) }),
-              h(Button, { variant: "outline", size: "sm", disabled: busy === "linkIdentity", onClick: () => runAction("linkIdentity", { personId: person.id, adapterId: form.adapterId, address: form.address }) }, TEXTS.merge)))
-        }))
-
-      const adapterTree = (() => {
-        try { return sectionProps?.renderSlot?.("ouk.settings.tab") || null } catch { return null }
-      })()
-      const adapterList = adapters.length === 0
-        ? h("div", { style: css.muted }, TEXTS.adapterMissing)
-        : adapters.map((adapter, index) => {
-          // The transport's own settings belong to the transport's card: the
-          // unfold control sits in the card header and never moves.
-          const foldable = index === 0 && adapterTree
-          return h("div", { key: adapter.id, style: css.card },
-            h("div", { style: { ...css.row, borderBottom: "none", alignItems: "center" } },
-              h("span", { style: css.value }, adapter.id),
-              h("span", { style: { display: "flex", gap: 8, alignItems: "center" } },
-                h("span", { style: css.muted }, adapterStateText(adapter.state)),
-                h(Toggle, {
-                  checked: adapter.enabled !== false,
-                  disabled: busy === `adapter:${adapter.id}`,
-                  label: adapter.id,
-                  onChange: (next) => runAction("setAdapterEnabled", { id: adapter.id, enabled: next === true || next?.target?.checked === true }),
-                }),
-                foldable
-                  ? h("button", {
-                    type: "button",
-                    "aria-expanded": openAdapter,
-                    style: css.foldLink,
-                    onClick: () => setOpenAdapter(!openAdapter),
-                  },
-                    h("span", null, openAdapter ? TEXTS.foldClose : TEXTS.foldOpen),
-                    h("span", { style: { ...css.chevron, transform: openAdapter ? "none" : "rotate(180deg)" } },
-                      h("svg", {
-                        width: 10, height: 10, viewBox: "0 0 24 24", fill: "none",
-                        stroke: "currentColor", strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round",
-                        "aria-hidden": true,
-                      }, h("path", { d: "M6 9l6 6 6-6" }))))
-                  : null)),
-            adapter.addr ? h("div", { style: { ...css.muted, wordBreak: "break-all" } }, adapter.addr) : null,
-            foldable
-              ? h("div", { style: { height: foldable ? adapterBodyHeight : 0, overflow: "hidden", transition: "height 220ms cubic-bezier(.22,.68,.25,1)" } },
-                h("div", { ref: adapterBodyRef, style: { minWidth: 0, paddingTop: 8 } }, adapterTree))
-              : null,
-            null)
-        })
-
-      const adaptersTab = h("div", { style: css.wrap },
-        h("div", { style: css.muted }, TEXTS.adaptersHint),
-        adapterList)
-
       const contentFor = (id) => (id === "core" ? core : id === "people" ? peopleTab : id === "prompts" ? prompts : id === "memory" ? memory : id === "time" ? time : adaptersTab)
 
       return h("div", { style: css.wrap },

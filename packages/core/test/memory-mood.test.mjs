@@ -36,6 +36,7 @@ test('a stale mood fades away', () => {
 test('engine keeps the last window verbatim and folds the rest into longMemory', async () => {
   const { core, adapter } = await setup()
   const asked = []
+  await core.saveSettings({ memoryAuto: true })
   const memory = new MemoryKeeper({ ask: async (prompt) => { asked.push(prompt); return '他是写代码的，喜欢猫。' } })
   const engine = new Engine(core, { brain: async () => null, memory, gapMs: 0, logger: quiet.logger })
   engine.start()

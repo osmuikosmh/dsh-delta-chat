@@ -14,6 +14,9 @@ export const CORE_SETTINGS = [
   { key: 'wakeMinMinutes', label: '最快多久醒一次（分钟）', kind: 'number', fallback: 1, min: 1, max: 120 },
   { key: 'transcriptLimit', label: '最近保留多少条原文', kind: 'number', fallback: 16, min: 2, max: 200 },
   { key: 'memoryChars', label: '长期记忆上限（字）', kind: 'number', fallback: 3000, min: 200, max: 20_000 },
+  // Off by default: memory is what the model chose to write with ouk_note, not
+  // what a threshold decided to compress.
+  { key: 'memoryAuto', label: '自动压缩旧对话进长期记忆', kind: 'bool', fallback: false },
   { key: 'agentMaxTokens', label: '子智能体输出上限（token）', kind: 'number', fallback: 8000, min: 0, max: 200_000 },
   { key: 'agentTimeoutSeconds', label: '子智能体超时（秒）', kind: 'number', fallback: 600, min: 30, max: 7200 },
   { key: 'sessionTurns', label: '同一会话最多多少轮后换新', kind: 'number', fallback: 20, min: 2, max: 200 },

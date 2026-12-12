@@ -61,17 +61,23 @@ const deadline = Date.now() + 120_000
 let sawPing = false
 let sawPong = false
 let conversation = null
+let fingerprints = 0
 while (Date.now() < deadline) {
   for (const item of Object.values(core.state.conversations)) {
     const texts = (item.history || []).map((line) => line.text)
-    if (texts.includes('e2e ping')) { conversation = item; sawPing = true; sawPong ||= texts.includes('pong') }
+    if (texts.includes('e2e ping')) {
+      conversation = item
+      sawPing = true
+      sawPong ||= texts.includes('pong')
+      fingerprints = (core.person(item.personId)?.fingerprints || []).length
+    }
   }
   if (sawPing && sawPong) break
   await sleep(2000)
 }
 engine.stop()
-console.log(JSON.stringify({ adapter: core.adapters.get('delta-chat')?.state, sawPing, sawPong, turns: conversation?.history?.length || 0 }, null, 2))
+console.log(JSON.stringify({ adapter: core.adapters.get('delta-chat')?.state, sawPing, sawPong, turns: conversation?.history?.length || 0, fingerprints }, null, 2))
 await B.stop()
 await core.stop()
-if (!sawPing || !sawPong) process.exitCode = 1
+if (!sawPing || !sawPong || !fingerprints) process.exitCode = 1
 console.log(sawPing && sawPong ? 'e2e receive ok' : 'e2e receive FAILED')

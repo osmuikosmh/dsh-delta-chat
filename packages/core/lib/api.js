@@ -85,6 +85,9 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
       isOwner: Boolean(person.isOwner),
       identities: person.identities || [],
       model: person.model || null,
+      // What the bot chose to remember: the note lines it wrote itself.
+      memories: { ...(person.memories || {}) },
+      longMemory: String(person.longMemory || ""),
     })),
     defaults: { model: core.defaultSelection(), utility: core.utilitySelection() },
     catalog: await core.modelCatalog(),
