@@ -83,10 +83,13 @@ window.__ModuleLoader__.load({
     }
 
     const css = {
-      wrap: { display: "flex", flexDirection: "column", gap: 14, height: "100%", minHeight: 0, overflowY: "auto", paddingRight: 6 },
+      wrap: { display: "flex", flexDirection: "column", gap: 14, height: "100%", minHeight: 0, minWidth: 0, width: "100%", boxSizing: "border-box", overflowY: "auto", paddingRight: 6 },
       intro: { color: "var(--dsw-alias-label-tertiary)", fontSize: 13, lineHeight: 1.6 },
       tabs: {
         position: "relative",
+        width: "100%",
+        boxSizing: "border-box",
+        minWidth: 0,
         display: "grid",
         gridTemplateColumns: "repeat(auto-fit, minmax(88px, 1fr))",
         gap: 4,
@@ -134,13 +137,13 @@ window.__ModuleLoader__.load({
         color: "var(--dsw-alias-label-primary)",
         fontWeight: 600,
       },
-      card: { border: "1px solid var(--dsw-alias-border-l1)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 8 },
+      card: { border: "1px solid var(--dsw-alias-border-l1)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 8, minWidth: 0 },
       label: { fontSize: 12, color: "var(--dsw-alias-label-tertiary)" },
       value: { fontSize: 14, color: "var(--dsw-alias-label-primary)", wordBreak: "break-all" },
       input: { width: 120, textAlign: "right", borderRadius: 8, border: "1px solid var(--dsw-alias-border-l1)", background: "transparent", color: "inherit", padding: "4px 8px", fontSize: 13 },
       textarea: { width: "100%", minHeight: 200, borderRadius: 10, border: "1px solid var(--dsw-alias-border-l1)", background: "transparent", color: "inherit", padding: 10, fontSize: 13, lineHeight: 1.6, fontFamily: "inherit" },
       btn: { alignSelf: "flex-start", border: "1px solid var(--dsw-alias-border-l2)", background: "transparent", color: "inherit", padding: "6px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13 },
-      row: { display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", borderBottom: "1px dashed var(--dsw-alias-border-l1)" },
+      row: { display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", borderBottom: "1px dashed var(--dsw-alias-border-l1)", minWidth: 0 },
       muted: { color: "var(--dsw-alias-label-tertiary)", fontSize: 12, overflowWrap: "anywhere" },
       entryScroll: { maxHeight: 420, overflowY: "auto", paddingRight: 4 },
     }
