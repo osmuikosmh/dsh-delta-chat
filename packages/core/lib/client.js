@@ -535,6 +535,9 @@ const TAB_ICONS = {
         Object.assign(box.style, {
           position: "fixed", zIndex: 2147483000, display: "flex", flexDirection: "column",
           minWidth: "128px", padding: "4px", borderRadius: "10px", margin: 0,
+          // The UA sheet centres a modal dialog with inset:0 + margin:auto;
+          // clearing inset is what lets left/top put it under the pointer.
+          inset: "auto",
           border: "1px solid rgba(128,128,128,.35)",
           background: "var(--dsw-alias-bg-layer-1, #2a2b2e)",
           boxShadow: "0 8px 24px rgba(0,0,0,.35)", color: "inherit",
@@ -566,6 +569,7 @@ const TAB_ICONS = {
         }))
         document.body.appendChild(box)
         try { if (box.tagName === "DIALOG") box.showModal() } catch {}
+        place()
         const close = () => setMenu(null)
         const onScroll = () => setMenu(null)
         const timer = setTimeout(() => document.addEventListener("click", close), 0)
