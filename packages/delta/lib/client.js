@@ -71,6 +71,23 @@ window.__ModuleLoader__.load({
       }, [])
 
       useEffect(() => { load() }, [load])
+      // The core pushes adapter state changes; re-read this card's own view of
+      // the adapter when that happens instead of showing a stale 已停止.
+      useEffect(() => {
+        let source = null
+        let timer = null
+        const refresh = () => { clearTimeout(timer); timer = setTimeout(() => { load() }, 250) }
+        try {
+          source = new EventSource("/dsh-ouk/api?stream=1")
+          source.addEventListener("change", refresh)
+        } catch {}
+        const poll = setInterval(() => load(), 20_000)
+        return () => {
+          clearTimeout(timer)
+          clearInterval(poll)
+          try { source?.close() } catch {}
+        }
+      }, [load])
 
       const run = async (action) => {
         setBusy(action)
