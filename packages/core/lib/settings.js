@@ -8,6 +8,9 @@ import path from 'node:path'
  * editing the profile's cordis patch (which is deployment, not taste).
  */
 export const CORE_SETTINGS = [
+  // Master switch: off means the core is completely silent (adapters stopped,
+  // messages ignored, timers paused) while every piece of data stays put.
+  { key: 'enabled', label: '总开关', kind: 'bool', fallback: true, hidden: true, hint: '关掉后内核完全静默：适配器停用、不再收消息、定时器暂停，数据不动。' },
   { key: 'displayName', label: '名字', kind: 'text', fallback: '大肥鱼' },
   { key: 'replyDebounceMs', label: '回复前等多久（毫秒）', kind: 'number', fallback: 1200, min: 0, max: 10_000 },
   { key: 'wakeEveryMinutes', label: '每个会话多久醒一次（分钟）', kind: 'number', fallback: 20, min: 1, max: 1440 },

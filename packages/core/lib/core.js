@@ -305,7 +305,7 @@ export class OukCore {
     record.retries = 0
     // The core owns the on/off switch: an adapter switched off stays registered
     // (so its card keeps showing) but is never started until switched on.
-    const enabled = this.isAdapterEnabled(id)
+    const enabled = this.isAdapterEnabled(id) && this.enabled
     record.status.enabled = enabled
     this.audit('adapter.attach', { adapterId: id, enabled })
     if (!enabled) {
@@ -469,6 +469,38 @@ export class OukCore {
     record.retryTimer.unref?.()
   }
 
+  /** Master switch. Off is silence, never data loss. */
+  get enabled() {
+    return this.setting('enabled') !== false
+  }
+
+  async setEnabled(on) {
+    const want = Boolean(on)
+    await this.saveSettings({ enabled: want })
+    this.audit('core.enabled', { enabled: want })
+    if (!want) {
+      for (const record of this.adapters.values()) {
+        if (record.retryTimer) clearTimeout(record.retryTimer)
+        record.retryTimer = null
+        try { await record.adapter.stop?.() } catch (error) {
+          this.logger?.warn?.(`[ouk:${record.id}] stop on disable: ${error?.message || error}`)
+        }
+        record.state = 'disabled'
+        record.status.state = 'disabled'
+        record.status.enabled = this.isAdapterEnabled(record.id)
+      }
+    } else {
+      for (const record of this.adapters.values()) {
+        if (!this.isAdapterEnabled(record.id)) continue
+        record.state = 'starting'
+        record.status.state = 'starting'
+        if (!(await this.#tryStart(record))) this.#scheduleRetry(record)
+      }
+    }
+    this.#notify('enabled', { enabled: want })
+    return { enabled: want, adapters: [...this.adapters.keys()] }
+  }
+
   /** A transport reports its own failure (RPC process died, network gone). */
   markAdapterDown(adapterId, reason = '') {
     const record = this.adapters.get(checkAdapterId(adapterId))
@@ -547,6 +579,10 @@ export class OukCore {
    * nothing: processing is queued by whoever listens through {@link onMessage}.
    */
   receiveMessage(event = {}) {
+    if (this.loaded && !this.enabled) {
+      this.audit('message.ignored', { adapterId: event.adapterId, chatId: event.chat?.id ?? null, reason: 'core-disabled' })
+      return null
+    }
     if (!this.loaded) {
       // Nothing may be written before the state is read; keep the message and
       // replay it once the core is up (bounded, so a stuck start cannot grow).

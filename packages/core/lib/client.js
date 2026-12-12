@@ -115,6 +115,8 @@ const TAB_ICONS = {
       transcriptLabel: "原文（一行一条，我: / 对方:）",
       memorySaved: "记忆已保存",
       notes: "条笔记",
+      masterSwitch: "总开关",
+      masterSwitchHint: "关掉后内核完全静默：适配器停用、不再收消息、定时器暂停，数据不会动。",
       emptyMemory: "还没记下什么",
       turns: "条原文",
       memoryChars: "字记忆",
@@ -555,6 +557,25 @@ const TAB_ICONS = {
 
       const core = h("div", { style: css.wrap },
         h("div", { style: css.card },
+          h("div", { style: css.row },
+            h("span", { style: { ...css.label, flex: 1 } }, TEXTS.masterSwitch),
+            h(Toggle, {
+              checked: state ? state.enabled !== false : true,
+              disabled: busy === "enabled",
+              label: TEXTS.masterSwitch,
+              onChange: async (next) => {
+                setBusy("enabled")
+                try {
+                  await call("setEnabled", { enabled: next === true || next?.target?.checked === true })
+                  await load()
+                } catch (err) {
+                  setError(String(err?.message || err))
+                } finally {
+                  setBusy("")
+                }
+              },
+            })),
+          h("div", { style: css.muted }, TEXTS.masterSwitchHint),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.status), h("span", { style: css.value }, state ? (state.running ? TEXTS.running : TEXTS.stopped) : "…")),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.dataDir), h("span", { style: css.value }, state?.root || "…")),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.owner), h("span", { style: css.value }, owner ? `${owner.name || owner.id} · ${(owner.identities || []).map((item) => item.address).join(" / ")}` : TEXTS.unbound)),

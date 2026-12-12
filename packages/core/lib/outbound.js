@@ -72,6 +72,11 @@ export class Outbound {
     const list = (Array.isArray(texts) ? texts : [texts]).map((text) => String(text ?? '')).filter((text) => text.length > 0)
     const sent = []
     if (!list.length) return sent
+    // The master switch may be flipped mid-turn: stop sending, keep the data.
+    if (this.core.enabled === false) {
+      this.core.audit('out.blocked', { chatId: conversation.chatId, reason: 'core-disabled' })
+      return sent
+    }
     this.#adapter(conversation)
     for (const text of list) {
       const result = await this.#withRetry(conversation, () => this.core.adapters.get(conversation.adapterId).adapter.send(

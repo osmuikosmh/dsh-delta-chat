@@ -184,3 +184,38 @@ test('messages that arrive before start are replayed once the engine subscribes'
   assert.deepEqual(seen, ['早'])
   await core.stop()
 })
+
+test('the master switch silences the core without touching data', async () => {
+  const home = tempDir('ouk-switch-')
+  process.env.DSH_HOME = home
+  const { loopbackAdapter } = await import('./adapters/loopback.mjs')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const adapter = loopbackAdapter()
+  await core.attachAdapter(adapter)
+  const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'c1', name: '小明' })
+  core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'c1', name: '小明' },
+    sender: { address: 'a@b', name: '小明' },
+    message: { id: 1, text: '在吗' },
+  })
+  const before = conversation.history.length
+
+  await core.setEnabled(false)
+  assert.equal(core.enabled, false)
+  assert.equal(core.adapters.get('loopback').state, 'disabled')
+  const dropped = core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'c1', name: '小明' },
+    sender: { address: 'a@b', name: '小明' },
+    message: { id: 2, text: '还不在' },
+  })
+  assert.equal(dropped, null)
+  assert.equal(core.conversation('loopback', 'c1').history.length, before)
+  assert.equal(Object.keys(core.state.people).length > 0, true)
+
+  await core.setEnabled(true)
+  assert.equal(core.adapters.get('loopback').state, 'up')
+  await core.stop()
+})

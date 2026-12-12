@@ -84,6 +84,7 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
 
   const stateBody = async () => ({
     ok: true,
+    enabled: core.enabled,
     running: core.running,
     root: core.root,
     status: core.statusText(),
@@ -193,6 +194,10 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
             const person = core.linkIdentity({ personId: body.personId, adapterId: body.adapterId, address: body.address })
             await core.save()
             return reply(res, 200, { ok: true, person: { id: person.id, name: person.name, identities: person.identities || [] }, state: await state() })
+          }
+          if (body.action === 'setEnabled') {
+            const result = await core.setEnabled(body.enabled !== false)
+            return reply(res, 200, { ok: true, enabled: result.enabled, state: await state() })
           }
           if (body.action === 'saveConfig') {
             const values = await core.saveSettings(body.values || {})

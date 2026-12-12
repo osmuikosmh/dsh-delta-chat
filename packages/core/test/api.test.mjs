@@ -160,3 +160,23 @@ test('the change stream pushes adapter state changes', async () => {
     await core.stop()
   }
 })
+
+test('the API can flip the master switch and reports it', async () => {
+  const home = tempDir('ouk-api-switch-')
+  process.env.DSH_HOME = home
+  const { loopbackAdapter } = await import('./adapters/loopback.mjs')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  await core.attachAdapter(loopbackAdapter())
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+
+  const off = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'setEnabled', enabled: false } })
+  assert.equal(off.code, 200)
+  assert.equal(off.body.enabled, false)
+  assert.equal(off.body.state.enabled, false)
+
+  const state = await request(web.handler('/dsh-ouk/api'))
+  assert.equal(state.body.enabled, false)
+  await core.stop()
+})
