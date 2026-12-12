@@ -52,6 +52,7 @@ export function apply(ctx, rawConfig = {}) {
     logger: ctx.logger,
     gapMs: core.setting('replyDebounceMs'),
   })
+  core.engine = engine
   const book = new ScheduleBook(core)
   const startLoops = () => {
     engine.start()

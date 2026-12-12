@@ -527,6 +527,7 @@ export class OukCore {
       this.logger?.warn?.(`[ouk:${key}] stop failed: ${error?.message || error}`)
     }
     unmountAdapterTools(record)
+    this.engine?.resetAdapter?.(key)
     this.audit('adapter.detach', { adapterId: key })
     this.#notify('adapter', { adapterId: key, state: 'absent' })
     return true

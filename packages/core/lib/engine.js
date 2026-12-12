@@ -47,6 +47,14 @@ export class Engine {
     this.brain = brain
   }
 
+  /** Drop queued work for one adapter: its RPC may be gone mid-turn. */
+  resetAdapter(adapterId) {
+    const prefix = `${adapterId}:`
+    for (const key of [...this.queues.keys()]) {
+      if (key.startsWith(prefix)) this.queues.delete(key)
+    }
+  }
+
   /**
    * A timed message came due: the model reads the situation again and decides
    * whether to speak. The schedule text is context, not a message from anyone,
@@ -75,10 +83,25 @@ export class Engine {
     return texts
   }
 
+  /** A turn must never wedge its conversation: a transport can be detached
+   *  mid-await, and then nothing would ever resolve. */
+  #limitMs() {
+    const seconds = Number(this.core.setting('agentTimeoutSeconds'))
+    return Math.max(60_000, (Number.isFinite(seconds) && seconds > 0 ? seconds : 300) * 1000 + 30_000)
+  }
+
   #enqueue(message) {
     const key = message.conversationKey
     const previous = this.queues.get(key) || Promise.resolve()
-    const next = previous.then(() => this.#turn(message)).finally(() => {
+    const limit = this.#limitMs()
+    const next = previous.then(() => {
+      let timer = null
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('turn timeout')), limit)
+        timer.unref?.()
+      })
+      return Promise.race([this.#turn(message), timeout]).finally(() => clearTimeout(timer))
+    }).finally(() => {
       if (this.queues.get(key) === next) this.queues.delete(key)
       this.#maybeGoOffline()
     })
