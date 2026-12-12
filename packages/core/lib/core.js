@@ -433,9 +433,11 @@ export class OukCore {
       record.state = 'disabled'
       record.status.state = 'disabled'
       delete record.status.error
+      this.#notify('adapter', { adapterId: key, state: 'disabled' })
     } else {
       record.state = 'starting'
       record.status.state = 'starting'
+      this.#notify('adapter', { adapterId: key, state: 'starting' })
       const ok = await this.#tryStart(record)
       if (!ok) this.#scheduleRetry(record)
     }
