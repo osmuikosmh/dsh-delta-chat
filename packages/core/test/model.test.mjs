@@ -3,11 +3,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
 
 function fresh() {
-  process.env.DSH_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-model-'))
+  process.env.DSH_HOME = tempDir('ouk-model-')
   return new OukCore({ logger: { warn() {} }, llm: undefined })
 }
 

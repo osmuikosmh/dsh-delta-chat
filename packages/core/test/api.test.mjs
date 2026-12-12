@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
 const { registerCoreApi } = await import('../lib/api.js')
@@ -50,7 +51,7 @@ function request(handler, { method = 'GET', body = null } = {}) {
 }
 
 test('the settings API reports state and saves prompts', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-api-'))
+  const home = tempDir('ouk-api-')
   process.env.DSH_HOME = home
   const core = new OukCore({ logger: { warn() {} } })
   await core.start()
@@ -96,7 +97,7 @@ test('the settings API reports state and saves prompts', async () => {
 })
 
 test('memory is read on demand, transcript edits still work', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-api-mem-'))
+  const home = tempDir('ouk-api-mem-')
   process.env.DSH_HOME = home
   const { appendHistory } = await import('../lib/history.js')
   const core = new OukCore({ logger: { warn() {} } })

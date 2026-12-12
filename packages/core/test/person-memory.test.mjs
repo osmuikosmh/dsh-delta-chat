@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
 const { MemoryKeeper } = await import('../lib/memory.js')
@@ -11,7 +12,7 @@ const { registerCoreTools } = await import('../lib/tools.js')
 const { loopbackAdapter } = await import('./adapters/loopback.mjs')
 
 function freshCore(prefix) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+  const home = tempDir(prefix)
   process.env.DSH_HOME = home
   return new OukCore({ logger: { warn() {} } })
 }
@@ -53,7 +54,7 @@ test('one person, two adapters: memory and notes are shared', async () => {
 })
 
 test('state v2 memory is lifted onto the person', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-mig-'))
+  const home = tempDir('ouk-mig-')
   process.env.DSH_HOME = home
   const stateFile = path.join(home, 'ouk', 'state.json')
   fs.mkdirSync(path.dirname(stateFile), { recursive: true })

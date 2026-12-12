@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { coreSettingsFromLegacy, deltaSettingsFromLegacy, seedSettingsFromLegacy } = await import('../lib/legacy-settings.js')
 const { OukCore } = await import('../lib/core.js')
@@ -43,7 +44,7 @@ test('1.x values map onto the 2.0 keys, with the odd ones translated', () => {
 })
 
 test('a fresh core seeds its settings from the legacy config once', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-legacy-settings-'))
+  const home = tempDir('ouk-legacy-settings-')
   process.env.DSH_HOME = home
   fs.mkdirSync(path.join(home, 'delta-chat'), { recursive: true })
   fs.writeFileSync(path.join(home, 'delta-chat', 'config.json'), JSON.stringify(LEGACY))
@@ -66,7 +67,7 @@ test('a fresh core seeds its settings from the legacy config once', async () => 
 })
 
 test('seeding is skipped when no legacy config exists', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-legacy-none-'))
+  const home = tempDir('ouk-legacy-none-')
   const report = await seedSettingsFromLegacy({ home, coreSettings: { file: path.join(home, 'nope.json'), save() {} } })
   assert.equal(report.seeded, false)
   assert.equal(report.reason, 'no-legacy-config')

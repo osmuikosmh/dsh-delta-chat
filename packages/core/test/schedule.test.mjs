@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
 const { ScheduleBook } = await import('../lib/schedule.js')
@@ -13,7 +14,7 @@ const { loopbackAdapter } = await import('./adapters/loopback.mjs')
 const quiet = { logger: { warn() {} } }
 
 async function setup({ now } = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-sched-'))
+  const home = tempDir('ouk-sched-')
   process.env.DSH_HOME = home
   const core = new OukCore(quiet)
   await core.start()

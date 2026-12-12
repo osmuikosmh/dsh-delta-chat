@@ -9,9 +9,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { tempDir } from '../packages/core/test/tmp.mjs'
 
 const here = path.dirname(new URL(import.meta.url).pathname)
-process.env.DSH_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-e2e-recv-'))
+process.env.DSH_HOME = tempDir('ouk-e2e-recv-')
 
 const { OukCore } = await import(`${here}/../packages/core/lib/core.js`)
 const { DeltaChatAdapter } = await import(`${here}/../packages/delta/lib/adapter.js`)

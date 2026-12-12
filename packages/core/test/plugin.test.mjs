@@ -3,8 +3,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-plugin-'))
+const home = tempDir('ouk-plugin-')
 process.env.DSH_HOME = home
 
 const plugin = await import('../index.js')

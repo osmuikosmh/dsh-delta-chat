@@ -3,13 +3,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
 const { createBrain } = await import('../lib/brain.js')
 const { loopbackAdapter } = await import('./adapters/loopback.mjs')
 
 function fresh(prefix) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+  const home = tempDir(prefix)
   process.env.DSH_HOME = home
   return new OukCore({ logger: { warn() {} } })
 }

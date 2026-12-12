@@ -3,11 +3,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from '../../core/test/tmp.mjs'
 
 const { AdapterSettings, DELTA_SETTINGS } = await import('../lib/settings.js')
 
 test('adapter settings clamp, persist and ignore unknown keys', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oukdelta-'))
+  const dir = tempDir('oukdelta-')
   const file = path.join(dir, 'settings.json')
   const settings = new AdapterSettings(file)
   assert.equal(settings.get('pollIntervalMs'), 2500)

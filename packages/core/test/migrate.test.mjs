@@ -3,12 +3,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { migrateLegacy, transformLegacyState } = await import('../lib/migrate.js')
 const { OukCore } = await import('../lib/core.js')
 
 function legacyTree() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-migrate-'))
+  const home = tempDir('ouk-migrate-')
   const root = path.join(home, 'delta-chat')
   fs.mkdirSync(path.join(root, 'users', 'boss@x', 'inbox'), { recursive: true })
   fs.mkdirSync(path.join(root, 'users', 'boss@x', 'memory'), { recursive: true })
@@ -97,7 +98,7 @@ test('core.start migrates on first run and keeps people/conversations', async ()
 })
 
 test('messages land in one conversation per chat and carry the person', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-conv-'))
+  const home = tempDir('ouk-conv-')
   process.env.DSH_HOME = home
   const core = new OukCore({ logger: { warn() {} } })
   await core.start()

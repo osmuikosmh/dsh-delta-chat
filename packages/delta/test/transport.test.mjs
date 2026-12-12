@@ -3,12 +3,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from '../../core/test/tmp.mjs'
 
 const { DeltaChatAdapter } = await import('../lib/adapter.js')
 const { OukCore } = await import('../../core/lib/core.js')
 
 async function makeAdapter(calls = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-delta-'))
+  const home = tempDir('ouk-delta-')
   process.env.DSH_HOME = home
   const core = new OukCore({ logger: { warn() {} } })
   await core.start()

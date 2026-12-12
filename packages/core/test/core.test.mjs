@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
 
@@ -10,7 +11,7 @@ const quiet = { logger: { warn() {} } }
 
 /** Every test gets its own DSH_HOME, so state files never overlap. */
 function freshHome() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-core-'))
+  const dir = tempDir('ouk-core-')
   process.env.DSH_HOME = dir
   return dir
 }

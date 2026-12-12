@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
 const { composeSystemPrompt } = await import('../lib/persona.js')
@@ -21,7 +22,7 @@ function context() {
 }
 
 test('an adapter\'s tools are mounted, owner-gated and unmounted on detach', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-adaptools-'))
+  const home = tempDir('ouk-adaptools-')
   process.env.DSH_HOME = home
   const ctx = context()
   const core = new OukCore({ ...ctx, logger: { warn() {} } })

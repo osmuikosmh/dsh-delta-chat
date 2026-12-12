@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { tempDir } from '../../core/test/tmp.mjs'
 
 const { OukCore } = await import('../../core/lib/core.js')
 const { Engine } = await import('../../core/lib/engine.js')
@@ -72,7 +73,7 @@ class FakeRpc extends EventEmitter {
 }
 
 async function setup({ messages, selfAddr = 'bot@x', group = false, brain = async () => 'pong' } = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-delta-'))
+  const home = tempDir('ouk-delta-')
   process.env.DSH_HOME = home
   const core = new OukCore(quiet)
   await core.start()

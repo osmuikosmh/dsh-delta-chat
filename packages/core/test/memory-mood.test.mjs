@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
 const { Engine } = await import('../lib/engine.js')
@@ -13,7 +14,7 @@ const { loopbackAdapter, drain } = await import('./adapters/loopback.mjs')
 const quiet = { logger: { warn() {} } }
 
 async function setup() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-mm-'))
+  const home = tempDir('ouk-mm-')
   process.env.DSH_HOME = home
   const core = new OukCore(quiet)
   await core.start()

@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
 const { Engine, normalizeReply } = await import('../lib/engine.js')
@@ -11,7 +12,7 @@ const { loopbackAdapter, drain } = await import('./adapters/loopback.mjs')
 const quiet = { logger: { warn() {} } }
 
 function freshHome() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-pipe-'))
+  const dir = tempDir('ouk-pipe-')
   process.env.DSH_HOME = dir
   return dir
 }

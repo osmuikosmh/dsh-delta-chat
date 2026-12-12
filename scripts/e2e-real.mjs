@@ -6,8 +6,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { tempDir } from '../packages/core/test/tmp.mjs'
 
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-e2e-'))
+const home = tempDir('ouk-e2e-')
 process.env.DSH_HOME = home
 
 const { OukCore } = await import('../packages/core/lib/core.js')

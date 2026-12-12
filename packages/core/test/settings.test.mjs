@@ -3,12 +3,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { SettingsFile, CORE_SETTINGS } = await import('../lib/settings.js')
 const { OukCore } = await import('../lib/core.js')
 
 test('settings fall back to defaults, clamp numbers, and persist', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'oukset-'))
+  const home = tempDir('oukset-')
   const file = path.join(home, 'settings.json')
   const settings = new SettingsFile(file)
   assert.equal(settings.get('wakeEveryMinutes'), 20)
@@ -23,7 +24,7 @@ test('settings fall back to defaults, clamp numbers, and persist', async () => {
 })
 
 test('core displayName follows the settings file', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'oukset2-'))
+  const home = tempDir('oukset2-')
   const old = process.env.DSH_HOME
   process.env.DSH_HOME = home
   try {

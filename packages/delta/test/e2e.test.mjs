@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from '../../core/test/tmp.mjs'
 
 const { DeltaChatAdapter } = await import('../lib/adapter.js')
 const { OukCore } = await import('../../core/lib/core.js')
@@ -63,7 +64,7 @@ function fakeRpc() {
 }
 
 test('a Delta Chat message flows through the adapter, the core and back out', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-e2e-'))
+  const home = tempDir('ouk-e2e-')
   process.env.DSH_HOME = home
   const core = new OukCore({ logger: { warn() {} } })
   await core.start()

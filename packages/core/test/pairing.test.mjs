@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
 const { ensurePairCode, handlePair, pairCode } = await import('../lib/pairing.js')
@@ -10,7 +11,7 @@ const { runCommand } = await import('../lib/commands.js')
 const { loopbackAdapter } = await import('./adapters/loopback.mjs')
 
 async function setup() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-pair-'))
+  const home = tempDir('ouk-pair-')
   process.env.DSH_HOME = home
   const core = new OukCore({ logger: { warn() {} } })
   const sent = []

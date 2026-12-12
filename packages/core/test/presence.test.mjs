@@ -3,13 +3,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
 
 const quiet = { logger: { warn() {} } }
 
 async function setup() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-presence-'))
+  const home = tempDir('ouk-presence-')
   process.env.DSH_HOME = home
   const core = new OukCore(quiet)
   await core.start()

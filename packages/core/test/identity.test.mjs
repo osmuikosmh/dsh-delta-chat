@@ -3,11 +3,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
 
 test('the same fingerprint is one person, even from a new address', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouk-id-'))
+  const home = tempDir('ouk-id-')
   process.env.DSH_HOME = home
   const core = new OukCore({ logger: { warn() {} } })
   await core.start()
