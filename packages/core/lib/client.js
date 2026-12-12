@@ -2,7 +2,7 @@ window.__ModuleLoader__.load({
   id: "dsh-ouk-core",
   factory: (require) => {
     const React = require("react")
-    const { useCallback, useEffect, useMemo, useState } = React
+    const { useCallback, useEffect, useMemo, useRef, useState } = React
     const h = React.createElement
 
     const API = "/dsh-ouk/api"
@@ -742,7 +742,7 @@ const TAB_ICONS = {
         setLeaveBg(pageBackground(contentRef.current))
         // A static HTML snapshot fades out; the live page stays mounted once.
         setLeaving({ html: contentRef.current?.innerHTML || '', seq: Date.now() })
-        if (next.editor === undefined) setTab(next.tab)
+        setTab(next.tab)
         setEditor(next.editor)
       }
 
@@ -756,7 +756,7 @@ const TAB_ICONS = {
         navigate({ tab: id }, next > now)
       }
 
-      const openEditor = (person) => navigate({ editor: { personId: person.id, name: person.name || person.id }, tab }, true)
+      const openEditor = (person) => navigate({ editor: { id: person.id, name: person.name || person.id }, tab }, true)
       const closeEditor = () => navigate({ tab, editor: null }, false)
 
       useEffect(() => {
@@ -1170,7 +1170,7 @@ const TAB_ICONS = {
             }, h("div", { dangerouslySetInnerHTML: { __html: leaving.html } }))
             : null,
           h("div", {
-            key: editor ? `editor-${editor.personId}` : tab,
+            key: editor ? `editor-${editor.id}` : tab,
             style: {
               animation: `ouk-tab-in${direction < 0 ? "-back" : ""} 160ms cubic-bezier(.22,.68,.25,1) 40ms both`,
               willChange: "opacity, transform",

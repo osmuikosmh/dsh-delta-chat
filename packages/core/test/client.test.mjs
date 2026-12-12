@@ -25,6 +25,16 @@ function load(filePath) {
   return { ...definition.factory((name) => react), bundleId: definition.id }
 }
 
+test('every bare hook the bundle uses is destructured from React', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  const imported = source.match(/const \{([^}]*)\} = React/)?.[1] || ''
+  for (const hook of ['useState', 'useEffect', 'useCallback', 'useMemo', 'useRef', 'useLayoutEffect']) {
+    const bare = new RegExp(`(^|[^.\\w])${hook}\\s*\\(`, 'm').test(source)
+    if (!bare) continue
+    assert.ok(imported.includes(hook), `${hook} is used but not destructured: it would be undefined at runtime`)
+  }
+})
+
 test('core client registers the Ouk core settings section', () => {
   const mod = load(file)
   assert.equal(mod.bundleId, 'dsh-ouk-core', 'bundle id must match the package name')
