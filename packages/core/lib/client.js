@@ -76,15 +76,16 @@ const TAB_ICONS = {
       adapterCard: {
         display: "flex",
         flexDirection: "column",
-        minHeight: 44,
         width: "100%",
         boxSizing: "border-box",
         minWidth: 0,
         padding: "10px 12px 8px",
-        border: "0.5px solid var(--dsw-alias-border-l1)",
+        border: "0.5px solid var(--dsw-alias-border-l2)",
         borderRadius: "var(--dsw-radius-md, 10px)",
         background: "var(--dsw-alias-bg-layer-3)",
       },
+      cardHead: { display: "flex", alignItems: "center", minWidth: 0, paddingBottom: 2 },
+      cardTitle: { fontSize: 13, fontWeight: 500, color: "var(--dsw-alias-label-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
       cardFoot: {
         display: "flex",
         alignItems: "center",
@@ -92,7 +93,6 @@ const TAB_ICONS = {
         paddingTop: 6,
         borderTop: "0.5px solid var(--dsw-alias-border-l1)",
       },
-      foldGrid: { display: "grid", minWidth: 0, transition: "grid-template-rows 220ms cubic-bezier(.22,.68,.25,1)" },
       foldToggle: {
         appearance: "none",
         WebkitAppearance: "none",
@@ -244,7 +244,9 @@ const TAB_ICONS = {
  * card only takes space when opened.
  */
     function AdapterTabs({ renderSlot }) {
-      const [openIds, setOpenIds] = useState({})
+      const [openKey, setOpenKey] = useState(null)
+      const [bodyHeight, setBodyHeight] = useState(0)
+      const bodyRef = React.useRef(null)
       let entries = []
       let tree = null
       try {
@@ -258,36 +260,38 @@ const TAB_ICONS = {
         tree = entries.map((entry, index) =>
           entry?.Component ? h(entry.Component, { key: entry.options?.id || index, options: entry.options }) : null)
       }
-      if (!tree || (Array.isArray(tree) && tree.length === 0)) {
-        return h("div", { style: css.muted }, "还没有适配器")
-      }
       const labels = entries
         .map((entry) => {
           const label = entry?.options?.label
           try { return typeof label === "function" ? label() : label } catch { return null }
         })
         .filter(Boolean)
-      const cardKey = labels.join(" · ") || "适配器"
-      const open = Boolean(openIds[cardKey])
+      const cardKey = entries.map((entry) => entry?.options?.id).filter(Boolean).join(",") || "adapter"
+      const open = openKey === cardKey
+
+      // Measure instead of relying on grid 0fr/1fr: some WebViews drop the
+      // whole transition and leave the body visible.
+      React.useLayoutEffect(() => {
+        const height = open ? (bodyRef.current?.scrollHeight || 0) : 0
+        setBodyHeight(height)
+      }, [open, cardKey])
+
+      if (!tree || (Array.isArray(tree) && tree.length === 0)) {
+        return h("div", { style: css.muted }, "还没有适配器")
+      }
       return h("div", { style: css.adapterCard },
-        h("div", { style: { ...css.foldGrid, gridTemplateRows: open ? "1fr" : "0fr" } },
-          h("div", { style: { minHeight: 0, overflow: "hidden" } }, tree)),
+        h("div", { style: css.cardHead },
+          h("span", { style: css.cardTitle }, labels.join(" · ") || "适配器")),
+        h("div", { style: { height: bodyHeight, overflow: "hidden", transition: "height 220ms cubic-bezier(.22,.68,.25,1)" } },
+          h("div", { ref: bodyRef, style: { minHeight: 0 } }, tree)),
         h("div", { style: css.cardFoot },
           h("button", {
             type: "button",
             "aria-expanded": open,
             style: css.foldToggle,
-            onMouseEnter: (event) => {
-              event.currentTarget.style.background = "var(--dsw-alias-interactive-bg-hover)"
-              event.currentTarget.style.color = "var(--dsw-alias-label-primary)"
-            },
-            onMouseLeave: (event) => {
-              event.currentTarget.style.background = "var(--dsw-alias-bg-layer-2)"
-              event.currentTarget.style.color = "var(--dsw-alias-label-secondary)"
-            },
-            onClick: () => setOpenIds({ ...openIds, [cardKey]: !open }),
+            onClick: () => setOpenKey(open ? null : cardKey),
           },
-            h("span", { style: { ...css.chevron, transform: open ? "rotate(90deg)" : "none" } },
+            h("span", { style: { ...css.chevron, transform: open ? "rotate(180deg)" : "none" } },
               h("svg", {
                 width: 12, height: 12, viewBox: "0 0 24 24", fill: "none",
                 stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round",
