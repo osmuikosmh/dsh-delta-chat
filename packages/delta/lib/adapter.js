@@ -50,7 +50,7 @@ export class DeltaChatAdapter {
     this.createRpc = createRpc
     this.id = 'delta-chat'
     this.displayName = 'Delta Chat'
-    this.capabilities = { files: true, typing: true, readReceipts: true, groups: true, contacts: true, rpc: true, presence: true }
+    this.capabilities = { files: true, typing: true, readReceipts: true, groups: true, contacts: true, rpc: true, presence: true, reactions: true }
     this.rpcHelp = [
       'Delta Chat JSON-RPC: every call takes [accountId, ...args]. Examples:',
       '  get_config(accountId, "displayname") - one config key',
@@ -275,6 +275,28 @@ export class DeltaChatAdapter {
     await this.rpc.call('delete_transport', [this.accountId, hit.addr], { timeoutMs: 60_000 })
     this.core.audit('adapter.delta.relay_remove', { addr: hit.addr })
     return hit.addr
+  }
+
+  /** Members of a group chat (id, name, address); empty for 1:1 chats. */
+  async chatMembers(ref, limit = 50) {
+    if (!this.accountId || !ref?.chatId) return []
+    let chat = null
+    try { chat = await this.rpc.call('get_full_chat_by_id', [this.accountId, Number(ref.chatId)], { timeoutMs: 15_000 }) } catch { return [] }
+    const ids = Array.isArray(chat?.memberIds) ? chat.memberIds : []
+    const out = []
+    for (const id of ids.slice(0, limit)) {
+      const contact = await this.rpc.call('get_contact', [this.accountId, Number(id)], { timeoutMs: 15_000 }).catch(() => null)
+      if (contact) out.push({ id: Number(id), name: String(contact.name || contact.displayName || ''), address: String(contact.address || '') })
+    }
+    return out
+  }
+
+  /** Tap a reaction onto one message; returns false when the transport has none. */
+  async sendReaction(ref, messageId, emoji) {
+    if (!this.accountId || !messageId) return false
+    await this.rpc.call('send_reaction', [this.accountId, Number(messageId), String(emoji || '')], { timeoutMs: 20_000 })
+    this.core.audit('adapter.delta.reaction', { messageId: Number(messageId), emoji: String(emoji || '') })
+    return true
   }
 
   /** Recent chats, normalised: what a model needs to pick one, nothing more. */

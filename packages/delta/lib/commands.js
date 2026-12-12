@@ -39,5 +39,24 @@ export function createDeltaCommands({ adapter }) {
     },
   }
 
-  return [relay, del]
+  /**
+   * Ask for a new address on another relay and make it the default. This is
+   * "move where new friends write to", not a mailbox migration: old chats stay
+   * on the old address, deltachat keeps both transports.
+   */
+  const move = {
+    name: 'move',
+    aliases: ['迁移'],
+    description: '把新朋友入口迁到另一个中转：/move nine.testrun.org',
+    ownerOnly: true,
+    async run({ arg }) {
+      const host = String(arg || '').trim()
+      if (!host) return '用法：/move nine.testrun.org（先 add 再 set）'
+      const added = await adapter.relayAdd(host)
+      await adapter.relaySet(added.addr)
+      return `新地址是 ${added.addr}，以后新朋友写这里；旧对话仍在原来的地址上。`
+    },
+  }
+
+  return [relay, del, move]
 }

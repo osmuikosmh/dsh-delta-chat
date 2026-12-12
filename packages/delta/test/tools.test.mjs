@@ -72,3 +72,42 @@ test('contacts are one line each', () => {
 function createTools(adapter) {
   return adapter.tools()
 }
+
+test('members and reactions go through adapter methods', async () => {
+  const calls = []
+  const adapter = adapterWith({
+    async call(method, params) {
+      calls.push([method, params])
+      if (method === 'get_full_chat_by_id') return { memberIds: [3, 4] }
+      if (method === 'get_contact') return { name: '小明', address: 'x@y' }
+      return true
+    },
+  })
+  const tools = createTools(adapter)
+  const members = tools.find((tool) => tool.name === 'ouk_members')
+  const listed = await members.execute({ chatId: '42' }, {})
+  assert.match(listed.text, /2 个成员/)
+  assert.match(listed.text, /小明/)
+
+  const react = tools.find((tool) => tool.name === 'ouk_react')
+  const result = await react.execute({ messageId: 99, emoji: '👍', chatId: '42' }, {})
+  assert.equal(result.ok, true)
+  assert.deepEqual(calls.at(-1), ['send_reaction', [7, 99, '👍']])
+})
+
+test('move asks for a new relay and makes it the default', async () => {
+  const calls = []
+  const adapter = adapterWith({
+    async call(method, params) {
+      calls.push([method, params])
+      if (method === 'list_transports') {
+        return params[0] === 7 && calls.filter(([m]) => m === 'add_transport_from_qr').length ? [{ addr: 'me@chatmail.uk' }, { addr: 'new@nine.testrun.org' }] : [{ addr: 'me@chatmail.uk' }]
+      }
+      return null
+    },
+  })
+  const move = adapter.commands().find((command) => command.name === 'move')
+  const answer = await move.run({ arg: 'nine.testrun.org' })
+  assert.match(answer, /new@nine\.testrun\.org/)
+  assert.ok(calls.some(([method]) => method === 'batch_set_config'))
+})

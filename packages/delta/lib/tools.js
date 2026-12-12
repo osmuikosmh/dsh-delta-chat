@@ -143,7 +143,49 @@ export function createDeltaTools({ adapter }) {
     },
   }
 
-  return [relay, contacts, sendFile, remove, chatList]
+  const members = {
+    name: 'ouk_members',
+    description: 'List the members of the current group chat (id, name, address). Empty for private chats.',
+    parameters: {
+      type: 'object',
+      properties: { chatId: { type: 'string', description: 'Group chat id; defaults to this conversation' } },
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT, render },
+    async execute(args = {}, exec) {
+      const ref = resolveRef(adapter, args, exec)
+      if (!ref) return { ok: false, text: '不知道是哪个群' }
+      const list = await adapter.chatMembers(ref)
+      if (!list.length) return { ok: true, text: '这个对话没有其他成员（私聊）' }
+      return { ok: true, text: `${list.length} 个成员\n${list.map((item) => `${item.id}\t${item.name || '(no name)'}\t${item.address}`).join('\n')}` }
+    },
+  }
+
+  const react = {
+    name: 'ouk_react',
+    description: 'Put a reaction (emoji) on one message in the current chat.',
+    parameters: {
+      type: 'object',
+      properties: {
+        messageId: { type: 'number', description: 'Message id to react to' },
+        emoji: { type: 'string', description: 'One emoji, e.g. 👍' },
+        chatId: { type: 'string', description: 'Chat id; defaults to this conversation' },
+      },
+      required: ['messageId'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT, render },
+    async execute(args = {}, exec) {
+      const messageId = Number(args.messageId)
+      if (!Number.isFinite(messageId)) return { ok: false, text: '要给消息 id' }
+      const emoji = String(args.emoji || '👍').slice(0, 8)
+      if (!adapter.capabilities?.reactions) return { ok: false, text: '这个传输不支持表情回应' }
+      await adapter.sendReaction({ chatId: String(args.chatId || '') }, messageId, emoji)
+      return { ok: true, text: `已在消息 ${messageId} 上回 ${emoji}` }
+    },
+  }
+
+  return [relay, contacts, sendFile, remove, chatList, members, react]
 }
 
 /**
