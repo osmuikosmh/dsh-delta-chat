@@ -528,8 +528,10 @@ const TAB_ICONS = {
           background: "var(--dsw-alias-bg-layer-1, #2a2b2e)",
           boxShadow: "0 8px 24px rgba(0,0,0,.35)",
         })
-        box.style.left = `${Math.max(8, Math.min(menu.x, window.innerWidth - 152))}px`
-        box.style.top = `${Math.max(8, Math.min(menu.y, window.innerHeight - 96))}px`
+        // DIAGNOSTIC: pinned to the top-left while we confirm the menu opens
+        // at all; the mouse position comes back once that is verified.
+        box.style.left = "8px"
+        box.style.top = "8px"
         const entry = (label, danger, run) => {
           const button = document.createElement("button")
           button.type = "button"
@@ -993,7 +995,9 @@ const TAB_ICONS = {
         const node = listRef.current
         if (!node || !onMenu) return undefined
         const handler = (event) => {
-          const hit = event.target instanceof Element ? event.target.closest("[data-ouk-entry]") : null
+          const target = event.target
+          if (!target || typeof target.closest !== "function") return
+          const hit = target.closest("[data-ouk-entry]")
           if (!hit) return
           const seq = hit.getAttribute("data-ouk-entry")
           const entry = items.find((item) => String(item.seq) === seq)
@@ -1002,8 +1006,14 @@ const TAB_ICONS = {
           event.stopPropagation()
           onMenu(entry, event.clientX, event.clientY)
         }
-        node.addEventListener("contextmenu", handler)
-        return () => node.removeEventListener("contextmenu", handler)
+        // Capture phase on the document: a host-level handler that calls
+        // stopPropagation would otherwise hide the event from this node.
+        const capture = (event) => {
+          if (!node.contains(event.target)) return
+          handler(event)
+        }
+        document.addEventListener("contextmenu", capture, true)
+        return () => document.removeEventListener("contextmenu", capture, true)
       }, [items, onMenu])
 
       const attachment = (file, mine) => {
