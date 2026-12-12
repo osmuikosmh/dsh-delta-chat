@@ -138,22 +138,12 @@ test('a four-bubble answer stays four bubbles; the fifth joins the fourth', asyn
   await core.stop()
 })
 
-test('without blank-line splitting one assistant message stays one bubble', async () => {
-  const { parseReplyText } = await import('../lib/brain.js')
-  assert.deepEqual(parseReplyText('在呢\n\n刚睡醒', { splitParagraphs: false }).messages, ['在呢\n\n刚睡醒'])
-  assert.deepEqual(parseReplyText('在呢\n\n刚睡醒').messages, ['在呢', '刚睡醒'])
-})
 
-test('agent replies keep blank lines in one bubble, length does not split them', async () => {
-  const { parseReplyText } = await import('../lib/brain.js')
-  const long = `${'第一段'.repeat(20)}\n\n${'第二段'.repeat(20)}`
-  assert.deepEqual(parseReplyText(long, { splitParagraphs: false, splitLong: false }).messages, [long])
-})
 
-test('U+2028 paragraph separators become real newlines and stay one bubble', async () => {
-  const { sanitizeOutgoing, parseReplyText } = await import('../lib/brain.js')
-  assert.equal(sanitizeOutgoing('第一段\u2028第二段').includes('\n'), true)
-  const text = 'a\u2028b\u2028c\u2028d'
-  const messages = parseReplyText(sanitizeOutgoing(text), { splitParagraphs: false, splitLong: false }).messages
-  assert.deepEqual(messages, ['a\nb\nc\nd'])
+
+test('master semantics: blank lines split, long text splits at punctuation', async () => {
+  const { parseReplyText } = await import('../lib/brain.js')
+  assert.deepEqual(parseReplyText('a\n\nb\n\nc').messages, ['a', 'b', 'c'])
+  const long = '很长的一句话'.repeat(30)
+  assert.ok(parseReplyText(long).messages.length > 1)
 })

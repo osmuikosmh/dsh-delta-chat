@@ -40,9 +40,7 @@ const FILE_LINE = /^\s*[\[【]\s*(?:附件|文件|图片|attachment|file|image)\
 
 /** Strip provider tool-call scaffolding before anything reaches the chat. */
 export function sanitizeOutgoing(raw) {
-  // Paragraph separators from the model are not newlines for Delta Chat: they
-  // render as nothing, so convert them before anything else looks at lines.
-  let text = String(raw ?? '').replace(/[\u2028\u2029]/g, '\n')
+  let text = String(raw ?? '')
   text = text.replace(/<\/?(?:tool_call|tool_calls|arg_value|invoke|parameter|function_call)s?\b[^>]*>/gi, '')
   text = text.replace(/<\|?\|?(?:tool_call|arg_value)[^>]*>/gi, '')
   text = text.replace(/\n{3,}/g, '\n\n')
@@ -259,10 +257,9 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       askMore = () => bridge.followup(core.setting('continueText'))
     }
     text = await finish(text, askMore)
-    // With a real agent, one assistant message is one bubble: newlines and
-    // blank lines inside it are the model's formatting, not a request to send
-    // several messages. Tool boundaries are what split a reply.
-    if (!ask) return parseReplyText(text, { splitParagraphs: false, splitLong: false }).messages
+    // Same as 1.x (master): blank lines separate bubbles, long text is split
+    // at punctuation. Text written before a tool call was already sent as its
+    // own message, so this only handles what came after the last tool call.
     return parseReplyText(text).messages
   }
 }
