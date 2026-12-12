@@ -71,6 +71,8 @@ const TAB_ICONS = {
       up: "运行中",
       down: "已停止",
       starting: "启动中",
+      stopping: "停止中",
+      disabled: "已停用",
       absent: "未接入",
     }[state] || state || "—")
 
@@ -278,17 +280,6 @@ const TAB_ICONS = {
       })
     }
 
-    /** The first opaque background above a node: what the page actually shows. */
-    function pageBackground(node) {
-      let element = node?.parentElement || null
-      while (element) {
-        const color = window.getComputedStyle(element).backgroundColor
-        if (color && color !== "transparent" && !/rgba\(0, 0, 0, 0\)/.test(color)) return color
-        element = element.parentElement
-      }
-      return "var(--dsw-alias-bg-base)"
-    }
-
     function Section(sectionProps) {
       const [state, setState] = useState(null)
       const [error, setError] = useState("")
@@ -299,10 +290,7 @@ const TAB_ICONS = {
       const [openAdapter, setOpenAdapter] = useState(false)
       const [adapterBodyHeight, setAdapterBodyHeight] = useState(0)
       const adapterBodyRef = React.useRef(null)
-      const [leaveHeight, setLeaveHeight] = useState(0)
-      const [leaveBg, setLeaveBg] = useState("transparent")
       const tabsRef = React.useRef(null)
-      const contentRef = React.useRef(null)
       const rootRef = React.useRef(null)
       React.useLayoutEffect(() => {
         setAdapterBodyHeight(openAdapter ? (adapterBodyRef.current?.scrollHeight || 0) : 0)
@@ -331,14 +319,8 @@ const TAB_ICONS = {
         const now = TAB_IDS.indexOf(tab)
         if (next === now) return
         setDirection(next > now ? 1 : -1)
-        // The outgoing page keeps the height it had while it fades. The frame
-        // itself stays in normal flow, so a taller incoming page is never
-        // clipped by an animated (shorter) height.
-        setLeaveHeight(contentRef.current?.offsetHeight || 0)
-        // The snapshot covers the incoming page while it fades; give it the
-        // page's real background instead of guessing a layer token (a wrong
-        // token flashes darker in dark mode).
-        setLeaveBg(pageBackground(contentRef.current))
+        // Pages are never unmounted: the old one just fades out (display:none
+        // afterwards), so scroll position and drafts survive a tab switch.
         setLeaving({ tab, seq: Date.now() })
         setTab(id)
       }
@@ -366,21 +348,32 @@ const TAB_ICONS = {
       const [busy, setBusy] = useState("")
       const [memoryEdit, setMemoryEdit] = useState(null)
 
-      // Like dsh-claude-style: reserve the gutter inside the *host's* settings
-      // scroller, so the scrollbar itself still appears only when needed but
-      // the content does not jump sideways when it does.
+      // The settings dialog scrolls in the first child of its
+      // `[data-slot="settings.section"]` wrapper. `overflow-y: scroll` there
+      // keeps the bar always present, so switching tabs cannot squeeze the
+      // content sideways (the host may mount it slightly later).
       React.useEffect(() => {
-        let node = rootRef.current?.parentElement || null
-        let scroller = null
-        while (node) {
-          const style = window.getComputedStyle(node)
-          if (/(auto|scroll)/.test(style.overflowY)) { scroller = node; break }
-          node = node.parentElement
+        let cancelled = false
+        let target = null
+        let previous = ""
+        let tries = 0
+        const apply = () => {
+          if (cancelled) return
+          const slot = document.querySelector('[data-slot="settings.section"]')
+          const scroller = slot?.firstElementChild || null
+          if (scroller && scroller.style) {
+            target = scroller
+            previous = scroller.style.overflowY
+            scroller.style.overflowY = "scroll"
+            return
+          }
+          if (tries++ < 20) setTimeout(apply, 300)
         }
-        if (!scroller) return undefined
-        const previous = scroller.style.scrollbarGutter
-        scroller.style.scrollbarGutter = "stable"
-        return () => { scroller.style.scrollbarGutter = previous }
+        apply()
+        return () => {
+          cancelled = true
+          if (target) target.style.overflowY = previous
+        }
       }, [])
       const [note, setNote] = useState("")
       const [draft, setDraft] = useState({})
@@ -713,34 +706,24 @@ const TAB_ICONS = {
           }),
           TAB_IDS.map(tabButton)),
         note ? h("div", { style: css.muted }, note) : null,
-        h("div", {
-          ref: contentRef,
-          style: { position: "relative", minWidth: 0 },
-        },
-          leaving
-            ? h("div", {
-              key: `leave-${leaving.seq}`,
-              "aria-hidden": true,
-              // Unmount exactly when the animation ends; the timer below only
-              // catches hosts where animation events never fire.
-              onAnimationEnd: () => setLeaving(null),
+        h("div", { style: { position: "relative", minWidth: 0 } },
+          TAB_IDS.map((id) => {
+            const active = id === tab
+            const fadingOut = id === leaving?.tab && !active
+            if (!active && !fadingOut) return h("div", { key: id, "data-ouk-page": id, style: { display: "none" } }, contentFor(id))
+            return h("div", {
+              key: id,
+              "data-ouk-page": id,
               style: {
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                height: leaveHeight || undefined,
-                pointerEvents: "none",
-                zIndex: 1,
-                background: leaveBg,
-                animation: `ouk-tab-out${direction < 0 ? "-back" : ""} 170ms cubic-bezier(.45,0,.55,1) forwards`,
+                display: "block",
+                animation: active
+                  ? `ouk-tab-in${direction < 0 ? "-back" : ""} 150ms cubic-bezier(.22,.68,.25,1) both`
+                  : `ouk-tab-out${direction < 0 ? "-back" : ""} 150ms cubic-bezier(.45,0,.55,1) forwards`,
+                pointerEvents: active ? "auto" : "none",
               },
-            }, contentFor(leaving.tab))
-            : null,
-          h("div", {
-            key: tab,
-            style: { animation: `ouk-tab-in${direction < 0 ? "-back" : ""} 180ms cubic-bezier(.22,.68,.25,1) both` },
-          }, contentFor(tab))))
+              onAnimationEnd: fadingOut ? () => setLeaving(null) : undefined,
+            }, contentFor(id))
+          })))
     }
 
     function apply(ctx) {
