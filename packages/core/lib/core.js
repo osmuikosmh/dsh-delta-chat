@@ -102,6 +102,8 @@ export class OukCore {
     this.saveSeq = 0
     /** Adapters that arrived before the state was loaded (plugin load order). */
     this.pendingAdapters = new Map()
+    /** adapterId → factory(): transports are discovered, never self-attached */
+    this.adapterFactories = new Map()
     /** Inbound messages that arrived before start() finished. */
     this.pendingMessages = []
     this.startPromise = null
@@ -167,6 +169,10 @@ export class OukCore {
     for (const adapter of [...this.pendingAdapters.values()]) {
       this.pendingAdapters.delete(checkAdapterId(adapter.id))
       await this.attachAdapter(adapter)
+    }
+    // Adapters that registered a factory while the core was booting.
+    for (const [id, factory] of this.adapterFactories) {
+      if (!this.adapters.has(id) && this.isAdapterEnabled(id)) await this.#instantiateAdapter(id, factory)
     }
     // A code to hand the first person who should own this bot.
     ensurePairCode(this)
@@ -404,6 +410,39 @@ export class OukCore {
     return this.presence
   }
 
+  /**
+   * A transport plugin announces itself here; the core decides when to create
+   * and start it, so a transport never attaches behind the core's back and the
+   * settings page owns the switch.
+   */
+  registerAdapter(id, factory) {
+    const key = checkAdapterId(id)
+    if (typeof factory !== 'function') throw new TypeError('registerAdapter needs a factory function')
+    this.adapterFactories.set(key, factory)
+    this.audit('adapter.registered', { adapterId: key })
+    this.#notify('adapter', { adapterId: key, state: 'registered' })
+    if (this.loaded && this.running && this.enabled && this.isAdapterEnabled(key) && !this.adapters.has(key)) {
+      this.#instantiateAdapter(key, factory).catch((error) => {
+        this.logger?.warn?.(`[ouk:${key}] start: ${error?.message || error}`)
+      })
+    }
+    return () => this.unregisterAdapter(key)
+  }
+
+  async unregisterAdapter(id) {
+    const key = checkAdapterId(id)
+    this.adapterFactories.delete(key)
+    if (this.adapters.has(key)) await this.detachAdapter(key).catch(() => {})
+    return true
+  }
+
+  async #instantiateAdapter(id, factory) {
+    if (this.adapters.has(id)) return this.adapters.get(id).status
+    const adapter = await factory({ core: this })
+    if (!adapter) return null
+    return this.attachAdapter(adapter)
+  }
+
   isAdapterEnabled(id) {
     return this.state.adapterEnabled?.[id] !== false
   }
@@ -420,7 +459,14 @@ export class OukCore {
     else this.state.adapterEnabled[key] = false
     await this.save()
     const record = this.adapters.get(key)
-    if (!record) return { id: key, enabled: on, state: 'absent' }
+    if (!record) {
+      const factory = this.adapterFactories.get(key)
+      if (on && factory) {
+        await this.#instantiateAdapter(key, factory)
+        return { id: key, enabled: true, state: this.adapters.get(key)?.state || 'starting' }
+      }
+      return { id: key, enabled: on, state: 'absent' }
+    }
     record.status.enabled = on
     if (record.retryTimer) clearTimeout(record.retryTimer)
     record.retryTimer = null
@@ -1107,7 +1153,7 @@ export class OukCore {
     const people = Object.values(this.state.people)
     const owner = people.find((person) => person.isOwner)
     const lines = [
-      `Ouk core：${this.running ? '运行中' : '已停止'}`,
+      `Ouk core：${!this.running ? '已停止' : this.enabled ? '运行中' : '已关闭（内核开关）：适配器已暂停'}`,
       `数据：${this.root}`,
       `适配器：${adapters.length ? adapters.map((r) => `${r.id}(${r.state}${r.adapter.addr ? ` ${r.adapter.addr}` : ''})`).join('、') : '无（只装内核）'}`,
       `用户：${people.length} 个，会话 ${Object.keys(this.state.conversations).length} 个`,

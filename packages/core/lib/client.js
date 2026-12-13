@@ -89,6 +89,7 @@ const TAB_ICONS = {
       address: "地址",
       status: "状态",
       running: "运行中",
+      paused: "已关闭",
       stopped: "已停止",
       dataDir: "数据目录",
       owner: "主人",
@@ -277,10 +278,10 @@ const TAB_ICONS = {
         width: "100%",
         boxSizing: "border-box",
         minWidth: 0,
-        display: "flex",
-        // Wrap instead of shrinking: on a phone a single row truncated the
-        // labels ("核…"). The glow overlay tracks offsetTop, so rows are fine.
-        flexWrap: "wrap",
+        // auto-fit stretches the tabs across the row on a wide window and
+        // wraps them on a phone, without ever truncating a label.
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(84px, 1fr))",
         gap: 4,
         padding: 4,
         borderRadius: 12,
@@ -1227,10 +1228,10 @@ const TAB_ICONS = {
         // Blur on a full page is what made the transition look like a ghost:
         // the incoming page bled through the fading snapshot. Transform-only
         // (composited) plus a short, front-loaded fade stays smooth on phones.
-        style.textContent = "@keyframes ouk-tab-in{0%{opacity:0;transform:translate3d(14px,0,0)}70%{opacity:1}100%{opacity:1;transform:none}}"
-          + "@keyframes ouk-tab-in-back{0%{opacity:0;transform:translate3d(-14px,0,0)}70%{opacity:1}100%{opacity:1;transform:none}}"
-          + "@keyframes ouk-tab-out{0%{opacity:1;transform:none}100%{opacity:0;transform:translate3d(-10px,0,0)}}"
-          + "@keyframes ouk-tab-out-back{0%{opacity:1;transform:none}100%{opacity:0;transform:translate3d(10px,0,0)}}"
+        // Opacity only: a translate on both layers made the page twitch, and
+        // any delay left a frame with nothing painted.
+        style.textContent = "@keyframes ouk-tab-in{0%{opacity:0}100%{opacity:1}}"
+          + "@keyframes ouk-tab-out{0%{opacity:1}100%{opacity:0}}"
         document.head.appendChild(style)
       }, [])
       const [persona, setPersona] = useState("")
@@ -1447,7 +1448,7 @@ const TAB_ICONS = {
               },
             })),
           h("div", { style: css.muted }, TEXTS.masterSwitchHint),
-          h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.status), h("span", { style: css.value }, state ? (state.running ? TEXTS.running : TEXTS.stopped) : "…")),
+          h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.status), h("span", { style: css.value }, !state ? "…" : state.enabled === false ? TEXTS.paused : state.running ? TEXTS.running : TEXTS.stopped)),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.dataDir), h("span", { style: css.value }, state?.root || "…")),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.owner), h("span", { style: css.value }, owner ? `${owner.name || owner.id} · ${(owner.identities || []).map((item) => item.address).join(" / ")}` : TEXTS.unbound)),
           state?.pairCode ? h("div", { style: css.muted }, `还没有主人：把配对码 ${state.pairCode} 发给愿意当主人的人，让对方在聊天里发 /pair ${state.pairCode}`) : null,
@@ -1615,8 +1616,8 @@ const TAB_ICONS = {
                 pointerEvents: "none",
                 zIndex: 1,
                 background: leaveBg,
-                animation: `ouk-tab-out${direction < 0 ? "-back" : ""} 110ms cubic-bezier(.4,0,.6,1) forwards`,
-                willChange: "opacity, transform",
+                animation: "ouk-tab-out 90ms linear forwards",
+                willChange: "opacity",
                 backfaceVisibility: "hidden",
                 contain: "paint",
               },
@@ -1625,8 +1626,8 @@ const TAB_ICONS = {
           h("div", {
             key: editor ? `editor-${editor.id}` : tab,
             style: {
-              animation: `ouk-tab-in${direction < 0 ? "-back" : ""} 160ms cubic-bezier(.22,.68,.25,1) 40ms both`,
-              willChange: "opacity, transform",
+              animation: "ouk-tab-in 150ms linear both",
+              willChange: "opacity",
               backfaceVisibility: "hidden",
             },
           }, editor

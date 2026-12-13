@@ -23,13 +23,19 @@ const render = (_args, value) => [{ type: 'text', text: String(value?.text || (v
  */
 export function apply(ctx, rawConfig = {}) {
   const core = ctx.oukCore
-  const adapter = new DeltaChatAdapter({ core, config: rawConfig, logger: ctx.logger })
+  let adapter = null
+  const transport = () => {
+    adapter ||= new DeltaChatAdapter({ core, config: rawConfig, logger: ctx.logger })
+    return adapter
+  }
+  // The transport announces itself; the core decides when it runs, so the
+  // kernel switch and the adapter switch stay authoritative.
   ctx.effect(() => {
-    core.attachAdapter(adapter).catch((error) => ctx.logger?.warn?.(`[ouk/delta] attach: ${error?.message || error}`))
-    return () => core.detachAdapter(adapter.id).catch(() => {})
+    const off = core.registerAdapter('delta-chat', async () => transport())
+    return () => { off?.() }
   }, 'ouk:delta-chat')
   const mountApi = (webServer) => {
-    registerDeltaApi({ ctx, core, adapter, webServer, logger: ctx.logger }).catch((error) => {
+    registerDeltaApi({ ctx, core, adapter: transport(), webServer, logger: ctx.logger }).catch((error) => {
       ctx.logger?.warn?.(`[ouk] delta api: ${error?.message || error}`)
     })
   }
@@ -53,14 +59,14 @@ export function apply(ctx, rawConfig = {}) {
     output: { schema: OUTPUT_SCHEMA, render },
     execute: async ({ action = 'list', target = '', address = '' } = {}) => {
       if (action === 'add') {
-        const added = await adapter.relayAdd(target)
+        const added = await transport().relayAdd(target)
         return { ok: true, text: `已在 ${added.host} 拿到地址：${added.addr}` }
       }
       if (action === 'set') {
-        const addr = await adapter.relaySet(address)
+        const addr = await transport().relaySet(address)
         return { ok: true, text: `新好友现在应该写到：${addr}` }
       }
-      const list = await adapter.relays()
+      const list = await transport().relays()
       if (!list.length) return { ok: true, text: '还没有中转站地址（适配器可能没启动）' }
       return { ok: true, text: list.map((item) => `${item.current ? '▶' : ' '} ${item.addr}（${item.host}）`).join('\n') }
     },
@@ -72,7 +78,7 @@ export function apply(ctx, rawConfig = {}) {
     parameters: { type: 'object', properties: {} },
     output: { schema: OUTPUT_SCHEMA, render },
     execute: async () => {
-      const list = await adapter.contacts()
+      const list = await transport().contacts()
       if (!list.length) return { ok: true, text: '没有联系人' }
       return { ok: true, text: list.map((item) => `${item.name || '（没名字）'} <${item.address}>${item.fingerprint ? ` 指纹 ${item.fingerprint}` : ''}`).join('\n') }
     },
@@ -105,7 +111,7 @@ export function apply(ctx, rawConfig = {}) {
       }
       if (!target) return { ok: false, text: '还没有能发的会话' }
       try {
-        const result = await adapter.sendFile({ chatId: target }, { path: file, caption })
+        const result = await transport().sendFile({ chatId: target }, { path: file, caption })
         return result?.messageId
           ? { ok: true, text: `已发送 ${file} 到会话 ${target}` }
           : { ok: false, text: '文件没有发出去，看审计日志里的 attachment.error' }
@@ -128,7 +134,7 @@ export function apply(ctx, rawConfig = {}) {
     output: { schema: OUTPUT_SCHEMA, render },
     execute: async ({ address = '', fingerprint = '' } = {}) => {
       if (address || fingerprint) {
-        const person = core.bindOwner({ adapterId: adapter.id, address, fingerprint, name: address })
+        const person = core.bindOwner({ adapterId: transport().id, address, fingerprint, name: address })
         return { ok: true, text: `主人已设为 ${person.name || person.id}（${(person.identities || []).map((item) => item.address).join(' / ')}）` }
       }
       const person = core.ownerPerson()
@@ -150,11 +156,11 @@ export function apply(ctx, rawConfig = {}) {
     },
     output: { schema: OUTPUT_SCHEMA, render },
     execute: async ({ chatId, count = 1 } = {}) => {
-      const conversation = core.conversation(adapter.id, String(chatId))
+      const conversation = core.conversation(transport().id, String(chatId))
       if (!conversation) return { ok: false, text: `找不到会话 ${chatId}` }
       const ids = conversation.history.slice(-Math.max(1, Number(count) || 1)).map((item) => item.messageId).filter((id) => id !== undefined && id !== null)
       if (!ids.length) return { ok: false, text: '那段历史里没有可删的消息 id' }
-      await adapter.deleteMessages({ chatId }, ids)
+      await transport().deleteMessages({ chatId }, ids)
       return { ok: true, text: `删了 ${ids.length} 条` }
     },
   })
@@ -173,11 +179,11 @@ export function apply(ctx, rawConfig = {}) {
     },
     output: { schema: OUTPUT_SCHEMA, render },
     execute: async ({ fromChatId, toChatId, count = 1 } = {}) => {
-      const conversation = core.conversation(adapter.id, String(fromChatId))
+      const conversation = core.conversation(transport().id, String(fromChatId))
       if (!conversation) return { ok: false, text: `找不到会话 ${fromChatId}` }
       const ids = conversation.history.slice(-Math.max(1, Number(count) || 1)).map((item) => item.messageId).filter((id) => id !== undefined && id !== null)
       if (!ids.length) return { ok: false, text: '那段历史里没有可挪的消息 id' }
-      await adapter.moveMessages({ chatId: fromChatId }, ids, toChatId)
+      await transport().moveMessages({ chatId: fromChatId }, ids, toChatId)
       return { ok: true, text: `挪了 ${ids.length} 条` }
     },
   })
@@ -192,15 +198,15 @@ export function apply(ctx, rawConfig = {}) {
     },
     async execute() {
       const lines = [
-        `适配器：${adapter.running ? '运行中' : '已停止'}`,
-        `账号：${adapter.addr || '未就绪'}`,
-        `accountId：${adapter.accountId ?? '—'}`,
-        `邀请链接：${adapter.invite || '（未生成）'}`,
-        `数据：${adapter.dataDir}`,
+        `适配器：${transport().running ? '运行中' : '已停止'}`,
+        `账号：${transport().addr || '未就绪'}`,
+        `accountId：${transport().accountId ?? '—'}`,
+        `邀请链接：${transport().invite || '（未生成）'}`,
+        `数据：${transport().dataDir}`,
       ]
       return { ok: true, text: lines.join('\n') }
     },
   })
 
-  return adapter
+  return transport()
 }

@@ -1,9 +1,0 @@
-# The transport only. The core is its own bundle (`dsh-ouk-core`); listing it
-# here as well loaded two core instances, which is why the plugin manager
-# showed the core twice and the adapter sometimes attached to the wrong one.
-- insert:
-    - id: dsh-ouk-delta-chat
-      name: dsh-ouk-delta-chat
-      inject: [oukCore]
-      config:
-        displayName: 大肥鱼

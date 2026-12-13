@@ -1,5 +1,13 @@
+# One bundle, two components: the kernel plus the Delta Chat transport it
+# ships with. Adapter plugins register a factory and the kernel starts them.
 - insert:
     - id: dsh-ouk-core
       name: dsh-ouk-core
       config:
         ownerName: 主人
+
+    - id: dsh-ouk-delta-chat
+      name: dsh-ouk-delta-chat
+      inject: [oukCore]
+      config:
+        displayName: 大肥鱼

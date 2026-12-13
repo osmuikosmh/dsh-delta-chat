@@ -142,7 +142,8 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
     status: core.statusText(),
     // Until an owner is bound the page shows the code to give that person.
     pairCode: core.ownerPerson() ? "" : String(core.state.pairCode || ""),
-    adapters: [...core.adapters.values()].map((record) => ({
+    adapters: (() => {
+      const listed = [...core.adapters.values()].map((record) => ({
       id: record.id,
       // The switch is driven by this flag: an adapter can be stopped because
       // the user turned it off, and the page must show it off.
@@ -151,8 +152,22 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
       addr: record.adapter.addr || null,
       invite: record.adapter.invite || null,
       dataDir: record.adapter.dataDir || null,
-      capabilities: record.capabilities,
-    })),
+        capabilities: record.capabilities,
+      }))
+      // A transport that registered a factory but is not running (kernel off,
+      // adapter switched off) must still be visible on the adapters page.
+      for (const id of core.adapterFactories.keys()) {
+        if (listed.some((item) => item.id === id)) continue
+        listed.push({
+          id,
+          enabled: core.isAdapterEnabled(id),
+          state: core.isAdapterEnabled(id) ? 'registered' : 'disabled',
+          addr: null, invite: null, dataDir: null,
+          capabilities: { ...core.capabilities(id) },
+        })
+      }
+      return listed
+    })(),
     people: Object.values(core.state.people).map((person) => ({
       id: person.id,
       name: person.name,
