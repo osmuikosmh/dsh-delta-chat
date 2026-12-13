@@ -162,10 +162,14 @@ export async function runCommand(core, { conversation, person, text }) {
         await say(core, conversation, adapterHelpText(core, conversation.adapterId))
         return true
       }
-      await say(core, conversation, `这个适配器没有 //${parsed.name}。发 //help 看它能做什么。`)
+      // The messenger has no such command: answer with its help rather than
+      // letting the chat model improvise an answer about a command that does
+      // not exist.
+      await say(core, conversation, `没有 //${parsed.name} 这条命令。\n\n${adapterHelpText(core, conversation.adapterId)}`)
       return true
     }
-    return null
+    await say(core, conversation, `没有 /${parsed.name} 这条命令。\n\n${helpText(core)}`)
+    return true
   }
 
   const ownerOnly = command.ownerOnly !== false
@@ -218,6 +222,6 @@ export function adapterHelpText(core, adapterId) {
     const gate = command.ownerOnly === false ? '' : '（主人）'
     lines.push(`//${command.name} ${command.description || ''}${gate}`.trim())
   }
-  lines.push('', `内核的命令是一个斜杠：/help`)
+  lines.push('', `内核的命令是一个斜杠：${KERNEL_COMMANDS.map((item) => `/${item.name}`).join('、')}（发 /help 看说明）`)
   return lines.join('\n')
 }
