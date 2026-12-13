@@ -132,6 +132,10 @@ const TAB_ICONS = {
       modelDefault: "默认（用上面的默认对话模型）",
       effortDefault: "模型默认",
       unbound: "未绑定",
+      pairCode: "配对码",
+      pairCodeCopy: "复制",
+      pairCodeCopied: "已复制",
+      pairCodeHint: "还没有主人。把配对码发给愿意当主人的人，让对方在聊天里发 /pair ×××，只有本机设置页看得到它。",
       people: "人",
       conversations: "会话",
       persona: "人格与说话方式（prompts/persona.md）",
@@ -1590,7 +1594,26 @@ const TAB_ICONS = {
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.status), h("span", { style: css.value }, !state ? "…" : state.enabled === false ? TEXTS.paused : state.running ? TEXTS.running : TEXTS.stopped)),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.dataDir), h("span", { style: css.value }, state?.root || "…")),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.owner), h("span", { style: css.value }, owner ? `${owner.name || owner.id} · ${(owner.identities || []).map((item) => item.address).join(" / ")}` : TEXTS.unbound)),
-          state?.pairCode ? h("div", { style: css.muted }, `还没有主人：把配对码 ${state.pairCode} 发给愿意当主人的人，让对方在聊天里发 /pair ${state.pairCode}`) : null,
+          state?.pairCode
+            ? h(React.Fragment, null,
+              h("div", { style: css.row },
+                h("span", { style: css.label }, TEXTS.pairCode),
+                h("span", { style: { display: "flex", gap: 8, alignItems: "center" } },
+                  h("span", { style: { ...css.value, fontFamily: "var(--ds-font-family-code)", letterSpacing: "2px" } }, state.pairCode),
+                  h(Button, {
+                    variant: "outline",
+                    size: "sm",
+                    onClick: async () => {
+                      try {
+                        await navigator.clipboard?.writeText(state.pairCode)
+                        setNote(TEXTS.pairCodeCopied)
+                      } catch {
+                        setNote(state.pairCode)
+                      }
+                    },
+                  }, TEXTS.pairCodeCopy))),
+              h("div", { style: css.muted }, TEXTS.pairCodeHint))
+            : null,
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.people), h("span", { style: css.value }, String(people.length))),
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.conversations), h("span", { style: css.value }, String(conversations.length)))),
         h("div", { style: css.card },

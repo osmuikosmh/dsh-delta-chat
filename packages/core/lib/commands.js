@@ -9,7 +9,7 @@
  * publishes what it added.
  */
 
-import { handlePair, pairCode } from './pairing.js'
+import { handlePair } from './pairing.js'
 
 const KERNEL = /^[/／]([\w\u4e00-\u9fff-]+)\s*([\s\S]*)$/
 const ADAPTER = /^[/／]{2}([\w\u4e00-\u9fff-]+)\s*([\s\S]*)$/
@@ -113,16 +113,6 @@ const KERNEL_COMMANDS = [
       if (!ids.length) return '本会话没有可搬的消息 id。'
       const result = await adapter.moveMessages({ chatId: conversation.chatId }, ids, target)
       return `搬了 ${result?.moved ?? ids.length} 条到 ${target}`
-    },
-  },
-  {
-    name: 'pair-code',
-    aliases: ['配对码'],
-    description: '把配对码发出来（只在还没有主人时有用）',
-    ownerOnly: false,
-    run: ({ core }) => {
-      const code = pairCode(core)
-      return code ? `配对码：${code}（让主人发 /pair ${code}）` : '已经有主人了。'
     },
   },
 ]
