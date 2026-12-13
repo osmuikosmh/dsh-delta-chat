@@ -184,6 +184,7 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
     catalog: await core.modelCatalog(),
     conversations: Object.values(core.state.conversations).map((conversation) => ({
       sessionId: conversation.sessionId || null,
+      personName: core.person?.(conversation.personId)?.name || '',
       key: conversation.key,
       adapterId: conversation.adapterId,
       chatId: conversation.chatId,
@@ -196,7 +197,9 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
     })),
     schedules: (core.state.schedules || [])
       .slice()
-      .sort((a, b) => Number(a.at) - Number(b.at))
+      // Same ordering the page uses: whatever is closest to now comes first,
+      // so "in twenty minutes" sits above "tomorrow".
+      .sort((a, b) => Math.abs(Number(a.at) - Date.now()) - Math.abs(Number(b.at) - Date.now()))
       .map((entry) => {
         const conversation = core.state.conversations?.[entry.conversationKey] || null
         const person = conversation ? core.person?.(conversation.personId) : null
@@ -447,6 +450,42 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
           if (body.action === 'setPersonModel') {
             const model = await core.setPersonModel(body.personId, body.selection || null)
             return reply(res, 200, { ok: true, model, state: await state() })
+          }
+          if (body.action === 'saveSchedule') {
+            const book = core.schedules
+            if (!book) return reply(res, 503, { ok: false, error: '日程服务没启动' })
+            const id = String(body.id || '')
+            const conversation = body.conversationKey
+              ? core.state.conversations?.[body.conversationKey] || null
+              : null
+            const patch = {
+              text: String(body.text || ''),
+              everySeconds: body.everySeconds === '' || body.everySeconds === undefined ? null : Number(body.everySeconds),
+            }
+            if (body.at) patch.at = String(body.at)
+            if (conversation) {
+              patch.conversationKey = conversation.key
+              patch.adapterId = conversation.adapterId
+              patch.chatId = conversation.chatId
+            }
+            try {
+              if (id) {
+                const updated = book.update(id, patch)
+                if (!updated) return reply(res, 404, { ok: false, error: '没有这条日程' })
+              } else {
+                if (!conversation) return reply(res, 400, { ok: false, error: '先选中要给哪个会话' })
+                if (!patch.at) return reply(res, 400, { ok: false, error: '选一个时间' })
+                book.add({ ...patch, at: patch.at })
+              }
+            } catch (error) {
+              const message = String(error?.message || error)
+              const friendly = message.includes('passed') ? '这个时间已经过去了'
+                : message.includes('empty text') ? '内容不能为空'
+                  : message.includes('bad time') ? '时间格式看不懂'
+                    : message
+              return reply(res, 400, { ok: false, error: friendly })
+            }
+            return reply(res, 200, { ok: true, state: await state() })
           }
           if (body.action === 'cancelSchedule') {
             const id = String(body.id || '')

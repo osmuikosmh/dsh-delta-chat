@@ -45,6 +45,34 @@ export class ScheduleBook {
     return entry
   }
 
+  /** Change a queued timer in place: time, repeat, target chat or text. */
+  update(idPrefix, patch = {}) {
+    const wanted = String(idPrefix || '').trim()
+    if (!wanted) return null
+    const list = this.state.schedules || []
+    const hit = list.find((entry) => entry.id === wanted || entry.id.startsWith(wanted))
+    if (!hit) return null
+    const now = this.now()
+    if (patch.text !== undefined) {
+      const text = String(patch.text || '').trim()
+      if (!text) throw new Error('empty text')
+      hit.text = text.slice(0, 1000)
+    }
+    if (patch.at !== undefined || patch.afterSeconds !== undefined) {
+      const atMs = patch.at ? Date.parse(patch.at) : now + Math.max(1, Number(patch.afterSeconds) || 0) * 1000
+      if (!Number.isFinite(atMs)) throw new Error('bad time')
+      if (atMs <= now) throw new Error('that time has already passed')
+      hit.at = atMs
+    }
+    if (patch.everySeconds !== undefined) hit.everySeconds = patch.everySeconds ? Math.max(30, Number(patch.everySeconds)) : null
+    if (patch.conversationKey !== undefined && patch.conversationKey) hit.conversationKey = String(patch.conversationKey)
+    if (patch.adapterId !== undefined && patch.adapterId) hit.adapterId = String(patch.adapterId)
+    if (patch.chatId !== undefined && patch.chatId) hit.chatId = patch.chatId
+    this.core.audit('schedule.update', { id: hit.id, at: hit.at, every: hit.everySeconds })
+    this.core.save().catch(() => {})
+    return hit
+  }
+
   cancel(idPrefix) {
     const wanted = String(idPrefix || '').trim()
     if (!wanted) return null

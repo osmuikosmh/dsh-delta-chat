@@ -211,6 +211,15 @@ const TAB_ICONS = {
       scheduleOnce: "一次",
       scheduleCancel: "取消",
       scheduleNoTarget: "（未绑定会话）",
+      scheduleAdd: "添加日程",
+      scheduleEditTitle: "编辑日程",
+      scheduleAddTitle: "新建日程",
+      scheduleTarget: "给哪个会话",
+      scheduleTime: "目标时间",
+      scheduleRepeat: "重复间隔（分钟，留空表示一次）",
+      scheduleContent: "到点要做什么",
+      scheduleEdit: "编辑",
+      scheduleSave: "保存",
       adaptersHint: "每个适配器在设置页左侧注册自己的卡片；这里列出内核看到的状态。",
       adapterMissing: "没有安装适配器：只装了内核，收不到任何消息。",
       empty: "（无）",
@@ -1260,6 +1269,7 @@ const TAB_ICONS = {
       const [tab, setTab] = useState("core")
       const [direction, setDirection] = useState(1)
       const [openAdapter, setOpenAdapter] = useState(false)
+      const [scheduleEdit, setScheduleEdit] = useState(null)
       const [adapterBodyHeight, setAdapterBodyHeight] = useState(0)
       const adapterBodyRef = React.useRef(null)
       const tabsRef = React.useRef(null)
@@ -1764,8 +1774,82 @@ const TAB_ICONS = {
         return { when, repeat }
       }
       const schedules = state?.schedules || []
+      const localInput = (ms) => {
+        const at = new Date(Number(ms) || Date.now())
+        const pad = (value) => String(value).padStart(2, "0")
+        return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`
+      }
+      const conversationOptions = conversations || []
+      const openSchedule = (entry) => setScheduleEdit(entry
+        ? {
+          id: entry.id,
+          conversationKey: entry.conversationKey,
+          at: localInput(entry.at),
+          everySeconds: entry.everySeconds ? String(Math.round(entry.everySeconds / 60)) : "",
+          text: entry.text || "",
+        }
+        : { id: "", conversationKey: conversationOptions[0]?.key || "", at: localInput(Date.now() + 60 * 60_000), everySeconds: "", text: "" })
+      const saveSchedule = async () => {
+        if (!scheduleEdit) return
+        setError("")
+        try {
+          const when = new Date(scheduleEdit.at)
+          if (!scheduleEdit.at || Number.isNaN(when.getTime())) throw new Error("选一个时间")
+          const result = await call("saveSchedule", {
+            id: scheduleEdit.id || undefined,
+            conversationKey: scheduleEdit.conversationKey,
+            at: when.toISOString(),
+            everySeconds: scheduleEdit.everySeconds === "" ? null : Number(scheduleEdit.everySeconds) * 60,
+            text: scheduleEdit.text,
+          })
+          if (!result.ok) throw new Error(result.error || "保存失败")
+          setState(result.state || state)
+          setScheduleEdit(null)
+        } catch (err) {
+          setError(String(err?.message || err))
+        }
+      }
+      const scheduleDialog = scheduleEdit
+        ? h("div", { style: css.modalBackdrop, onClick: () => setScheduleEdit(null) },
+          h("div", { style: css.modalPanel, onClick: (event) => event.stopPropagation() },
+            h("div", { style: { ...css.label, fontSize: 15 } }, scheduleEdit.id ? TEXTS.scheduleEditTitle : TEXTS.scheduleAddTitle),
+            h("div", { style: css.label }, TEXTS.scheduleTarget),
+            h("select", {
+              className: "ouk-select",
+              value: scheduleEdit.conversationKey,
+              onChange: (event) => setScheduleEdit({ ...scheduleEdit, conversationKey: event.target.value }),
+            }, conversationOptions.length === 0
+              ? h("option", { value: "" }, TEXTS.scheduleNoTarget)
+              : conversationOptions.map((item) => h("option", { key: item.key, value: item.key },
+                item.personName ? `${item.personName} · ${item.chatName || item.chatId}` : (item.chatName || item.chatId)))),
+            h("div", { style: css.label }, TEXTS.scheduleTime),
+            h("input", {
+              className: "ouk-select",
+              type: "datetime-local",
+              value: scheduleEdit.at,
+              onChange: (event) => setScheduleEdit({ ...scheduleEdit, at: event.target.value }),
+            }),
+            h("div", { style: css.label }, TEXTS.scheduleRepeat),
+            h(TextField, {
+              type: "number",
+              min: 0,
+              value: scheduleEdit.everySeconds,
+              onChange: (event) => setScheduleEdit({ ...scheduleEdit, everySeconds: event.target.value }),
+            }),
+            h("div", { style: css.label }, TEXTS.scheduleContent),
+            h("textarea", {
+              className: "ouk-textarea",
+              value: scheduleEdit.text,
+              onChange: (event) => setScheduleEdit({ ...scheduleEdit, text: event.target.value }),
+            }),
+            h("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8 } },
+              h(Button, { variant: "outline", size: "sm", onClick: () => setScheduleEdit(null) }, TEXTS.cancel),
+              h(Button, { variant: "primary", size: "sm", onClick: saveSchedule }, TEXTS.scheduleSave))))
+        : null
       const time = h("div", { style: css.wrap },
         h("div", { style: css.muted }, TEXTS.timeHint),
+        h("div", { style: { marginTop: 10 } },
+          h(Button, { variant: "outline", size: "sm", onClick: () => openSchedule(null) }, TEXTS.scheduleAdd)),
         h("div", { style: { ...css.label, marginTop: 14, marginBottom: 6 } }, `${TEXTS.schedules} · ${(schedules || []).length}`),
         (schedules || []).length === 0
           ? h("div", { style: css.muted }, TEXTS.schedulesEmpty)
@@ -1777,6 +1861,7 @@ const TAB_ICONS = {
                 h("span", { style: css.badge }, repeat),
                 h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } },
                   entry.personName ? `${entry.personName} · ${entry.chatName}` : (entry.chatName || TEXTS.scheduleNoTarget)),
+                h(Button, { variant: "outline", size: "sm", onClick: () => openSchedule(entry) }, TEXTS.scheduleEdit),
                 h(Button, {
                   variant: "outline", size: "sm",
                   onClick: () => runAction("cancelSchedule", { id: entry.id }).catch((error) => setError?.(String(error?.message || error))),
@@ -1865,6 +1950,7 @@ const TAB_ICONS = {
       const contentFor = (id) => (id === "core" ? core : id === "people" ? peopleTab : id === "prompts" ? prompts : id === "memory" ? memory : id === "time" ? time : adaptersTab)
 
       return h("div", { ref: rootRef, style: css.wrap },
+        createPortal ? createPortal(scheduleDialog, themeHost(rootRef.current) || document.body) : scheduleDialog,
         h("div", null,
           h("div", { style: { display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" } },
             h("div", { style: { fontSize: 16, fontWeight: 500 } }, TEXTS.title),

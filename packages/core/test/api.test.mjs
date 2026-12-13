@@ -327,3 +327,35 @@ test('scheduled timers are listed and can be cancelled from the settings page', 
   assert.equal(cancelled.body.ok, true)
   assert.equal(cancelled.body.state.schedules.length, 0)
 })
+
+test('a schedule can be created and edited from the settings page', async () => {
+  const home = tempDir('ouk-api-sched2-')
+  process.env.DSH_HOME = home
+  const { ScheduleBook } = await import('../lib/schedule.js')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  core.schedules = new ScheduleBook(core)
+  await core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'c1', name: 'Chat' },
+    sender: { id: 'u1', address: 'a@b', name: 'A' },
+    message: { id: 'm1', text: 'hi', at: Date.now() },
+  })
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  const handler = web.handler('/dsh-ouk/api')
+  const conversationKey = Object.keys(core.state.conversations)[0]
+  assert.ok(conversationKey, 'a conversation exists')
+
+  const at = new Date(Date.now() + 45 * 60_000).toISOString()
+  const created = await request(handler, { method: 'POST', body: { action: 'saveSchedule', conversationKey, at, text: '提醒他喝水', everySeconds: 1200 } })
+  assert.equal(created.body.ok, true)
+  assert.equal(created.body.state.schedules.length, 1)
+  const id = created.body.state.schedules[0].id
+
+  const later = new Date(Date.now() + 10 * 60_000).toISOString()
+  const edited = await request(handler, { method: 'POST', body: { action: 'saveSchedule', id, conversationKey, at: later, text: '提醒他吃饭', everySeconds: null } })
+  assert.equal(edited.body.state.schedules.length, 1)
+  assert.equal(edited.body.state.schedules[0].text, '提醒他吃饭')
+  assert.equal(edited.body.state.schedules[0].everySeconds, 0)
+})
