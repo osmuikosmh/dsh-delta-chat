@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+
+const file = path.join(import.meta.dirname, '..', 'lib', 'client.js')
+
+function load(filePath) {
+  const source = fs.readFileSync(filePath, 'utf8')
+  let definition
+  globalThis.window = { __ModuleLoader__: { load: (def) => { definition = def } } }
+  // The bundle is an expression, not a module: evaluate it as a script.
+  new Function(source)() // eslint-disable-line no-new-func
+  assert.ok(definition, 'bundle registers itself with __ModuleLoader__')
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState: (value) => [value, () => {}],
+    useEffect: () => {},
+    useMemo: (fn) => fn(),
+    useCallback: (fn) => fn,
+    useLayoutEffect: () => {},
+    useRef: (value) => ({ current: value }),
+    Fragment: 'fragment',
+  }
+  return { ...definition.factory((name) => react), bundleId: definition.id }
+}
+
+test('every bare hook the bundle uses is destructured from React', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  const imported = source.match(/const \{([^}]*)\} = React/)?.[1] || ''
+  for (const hook of ['useState', 'useEffect', 'useCallback', 'useMemo', 'useRef', 'useLayoutEffect']) {
+    const bare = new RegExp(`(^|[^.\\w])${hook}\\s*\\(`, 'm').test(source)
+    if (!bare) continue
+    assert.ok(imported.includes(hook), `${hook} is used but not destructured: it would be undefined at runtime`)
+  }
+})
+
+test('core client registers the Ouk core settings section', () => {
+  const mod = load(file)
+  assert.equal(mod.bundleId, 'dsh-ouk-core', 'bundle id must match the package name')
+  assert.deepEqual(mod.inject, ['slots'])
+  const sections = []
+  let injections = 0
+  const ctx = {
+    slots: {
+      inject: (name, run) => { injections += 1; assert.equal(name, 'settings.section'); run() },
+      register: (declaration, Component) => { sections.push({ id: declaration.id, label: declaration.label?.(), children: declaration.children, Component }) },
+    },
+  }
+  mod.apply(ctx)
+  assert.equal(injections, 1)
+  assert.equal(sections.length, 1)
+  assert.equal(sections[0].id, 'ouk-core')
+  assert.equal(sections[0].label, 'Ouk core')
+  assert.equal(typeof sections[0].Component, 'function')
+  assert.deepEqual(sections[0].children, { 'ouk.settings.tab': { kind: 'list', scope: 'root' } },
+    'adapters need a declared child slot, or the tab renders "还没有适配器"')
+})
+
+test('the section renders before any data arrives', () => {
+  const mod = load(file)
+  const sections = []
+  mod.apply({ slots: { inject: (n, run) => run(), register: (declaration, Component) => sections.push({ declaration, Component }) } })
+  const tree = sections[0].Component({})
+  assert.equal(tree.type, 'div', 'renders a container instead of throwing')
+})
+
+test('the memory editor dialog is actually mounted, not just built', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  // Building `editForm` and never returning it was a real bug: the pencil icon
+  // flipped state and nothing appeared.
+  assert.match(source, /const editForm = editDialog/, 'editForm is built')
+  assert.match(source, /\n\s+editForm,\n/, 'editForm is rendered by its component')
+  assert.match(source, /createPortal\(editDialog, themeHost\(wrapRef\.current\)/, 'dialog escapes the transformed settings page into the themed ancestor')
+})

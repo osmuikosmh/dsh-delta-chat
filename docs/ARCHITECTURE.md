@@ -1,0 +1,139 @@
+# Ouk 架构：内核 + 聊天适配器
+
+> 适用于 `api` 分支的 2.0（`packages/core` + `packages/delta`）。1.x 的单文件实现仍留在仓库根 `lib/`，只作为对照与迁移来源。
+
+## 1. 一句话
+
+内核只懂「人、会话、记忆、时间、工具权限」，不懂任何聊天软件；
+适配器只懂「某个聊天软件的收发」，不懂人设、记忆和模型。
+
+```
+               ┌──────────────────────── Ouk core ─────────────────────────┐
+Delta Chat ──► │ adapter.receiveMessage() → 人(身份/指纹) → 会话 → 子智能体  │
+(adapter)  ◄── │ ← outbound（回复 / 定时 / 主动 / 文件）                      │
+               │ 数据：人、会话、记忆、提示词、定时、审计                      │
+               └────────────────────────────────────────────────────────────┘
+```
+
+## 2. 职责边界
+
+| 能力 | 内核 | 适配器 |
+| --- | --- | --- |
+| 账号、登录、中转站、联系人 | ✗ | ✓ |
+| 收/发、已读、typing、附件 | 调接口，不实现 | ✓ |
+| 「一个对话」映射到「一个人」 | 规则（指纹/地址） | 提供地址与指纹 |
+| 人设、提示词文件、记忆、心情 | ✓ | ✗ |
+| 子智能体、DSH 会话、工具权限 | ✓ | ✗ |
+| 定时消息、安静时段、presence | ✓ | ✓（提供 `typing`/`setOnline`） |
+| 群判定、@提及、引用、贴纸 | 使用上报字段 | ✓ 上报 |
+| 主人识别（`/pair` 六位码） | ✓ | 只提供联系人与指纹 |
+| 传输专有工具/命令 | 挂载 + owner 闸门 | ✓ 定义与执行 |
+
+硬规则：**内核不 import 任何传输库**；**适配器只能用内核公开 API**（见 `ADAPTER-CONTRACT.md`）。
+
+## 3. 目录
+
+```
+packages/
+  core/            dsh-ouk-core          内核插件（服务名 oukCore）
+    index.js       装配：core + engine + brain + 工具 + 设置 API + 生命周期
+    lib/core.js    状态：人、会话、适配器注册、设置、审计、presence
+    lib/engine.js  每个会话一条队列，串行跑一回合（命令 → 记忆 → 子智能体 → 出站）
+    lib/brain.js   拼提示词、调 AgentBridge、解析回复（拆条/标记/引用）
+    lib/outbound.js 统一出站：typing、已读、逐条发送、重试
+    lib/persona.js 系统提示词、朋友提示词、记忆提示词（含 {{transport}}）
+    lib/memory.js  可选的历史压缩（memoryAuto；默认关）
+    lib/pairing.js /pair 六位码、错误次数锁定
+    lib/commands.js `/name arg` 解析、owner 闸门、/help
+    lib/tools.js   ouk_* 工具；adapter-tools.js 挂载适配器工具
+    lib/api.js     设置页后端 /dsh-ouk/api
+    lib/client.js  设置页（Tab 外壳 + 适配器子槽）
+  delta/           dsh-ouk-delta-chat    内置适配器
+    lib/adapter.js 账号、RPC 进程、轮询、附件、relay、联系人、群成员、reaction
+    lib/tools.js   传输专有工具（relay/contacts/send_file/delete/chatlist/members/react）
+    lib/commands.js 传输专有命令（/relay /delete /move）
+    lib/client.js  适配器卡片（地址、邀请、中转、启停、设置字段）
+```
+
+## 4. 消息流水线
+
+```
+adapter #loop（get_next_msgs）
+  → 去重、过滤自己/设备消息、接受陌生人的联系请求
+  → core.receiveMessage({chat, sender, message})
+      · 指纹/地址 → person（resolvePerson，按 fingerprint 合并）
+      · ensureConversation(adapterId, chatId) → conversation
+      · 记 seen，save()
+  → Engine 队列（同一会话串行，不同会话并行）
+      · runCommand：/pair、/help、适配器命令；命中则本回合结束
+      · appendIncoming → markRead
+      · mood 随时间褪色
+      · brain：系统提示词 + 最近原文 + 记忆 + 此刻 → AgentBridge
+      · 解析：剥 [心情]/[记忆]/[附件]/[不回]，空行拆成最多 4 条（第 5 条并入）
+      · outbound.say：先 typing，再逐条发，每条登记 sentIds 防回声
+      · 可选：memoryAuto 时把旧原文压进 longMemory
+```
+
+子智能体（`AgentBridge`）按「人」建，`cwd = people/<personId>/workspace`，
+`sessionTurns` 轮后换新会话；记忆压缩用独立只读会话（`ouk-memory`）。
+
+## 5. 身份与权限
+
+- **人**：`state.people[id] = {identities:[{adapterId,address}], fingerprints:[], memories{}, longMemory, isOwner}`；
+  同指纹跨地址合并，同地址跨适配器合并。
+- **主人**：没有主人时启动生成 `pairCode`，设置页显示；任何人发 `/pair 123456` 即成为主人，错 5 次锁 10 分钟。
+- **会话权限**：主人 `danger-full-access`；好友默认 `read-only`，可用设置 `friendPermissions`
+  改成 `workspace-write` / `danger-full-access`（Android 没有沙箱，`workspace-write` 实际不可用）。
+- **工具闸门**：内核工具默认 owner-only；适配器工具默认 owner-only，定义里 `access:'friend'|'both'` 才放开。
+
+## 6. 记忆
+
+- 记忆属于**人**，不属于会话：`ouk_note` 写 `person.memories[关键词]` 与心情；
+- 长期记忆 `person.longMemory` 可在设置页手改；
+- 自动压缩（`memoryAuto`，默认关）：历史超过 `transcriptLimit` 且攒够新行时，用只读子智能体压一次；
+- 会话原文仍留在 `state.json`（`transcriptLimit` 控制提示词里带多少条）。
+
+## 7. 数据布局
+
+```
+~/.dsh/ouk/                     内核
+  state.json                    人、会话、原文、定时、seen、pairCode
+  settings.json                 设置（类型化，见 lib/settings.js）
+  prompts/persona.md, style.md  可热改的提示词文件
+  people/<id>/workspace/        子智能体 cwd
+  people/<id>/memory/           记忆页（每人一页）
+  audit.jsonl                   审计（追加写，失败不影响主流程）
+  adapters/delta-chat/          适配器：settings.json、rpc/（dc.db、账号）、inbox/
+```
+
+**迁移**：首次启动把 1.x 的 `state.json`（chats→conversations）、`memory/`、`prompts/`、`audit.jsonl`、
+`config.json` 复制过来，原件不动、幂等；**不复制 Delta 账号数据库**，所以 2.0 会是一个新号，
+旧号的聊天记录在 `~/.dsh/delta-chat/` 里仍完整。
+
+## 8. 设置页
+
+`Ouk core` 卡片 + 顶部 Tab：**核心 / 用户 / 提示词 / 记忆 / 时间 / 适配器**。
+
+- 核心：状态、数据目录、主人、人数、会话数、模型与推理档位、设置字段；
+- 用户：每个用户一张卡（主人标记、身份地址、单独模型、合并身份）；
+- 提示词：persona/style 两个文件编辑；
+- 记忆：按人列出 `ouk_note` 写的笔记与长期记忆，可编辑；
+- 时间：唤醒节奏说明（数值在核心 Tab 的字段里）；
+- 适配器：状态、启停、地址、展开后的适配器卡片（子槽 `ouk.settings.tab`）。
+
+客户端细节：下拉用宿主 `Menu` 组件；滚动容器设 `scrollbar-gutter: stable` 防止切 Tab 抖动；
+离场快照取页面真实背景色，避免深色模式闪暗。
+
+## 9. 兼容与命名
+
+- 工具：`ouk_*` 为准，`delta_chat_*` 仍注册为别名（描述标「旧名」），`legacyToolNames:false` 可关；
+- 包名 `dsh-ouk-core` / `dsh-ouk-delta-chat`，数据目录 `~/.dsh/ouk`，服务名 `oukCore`；
+- 1.x 的 `lib/`、根 `index.js` 保留到 2.0 稳定后删除。
+
+## 10. 决策记录
+
+1. 单仓库 workspaces，根 `package.json` 保留 1.x 入口直到 2.0 稳定；
+2. 工具改 `ouk_*`，旧名保留一个版本；
+3. 数据迁移只搬「人和记忆」，不搬账号（换号是有意的，避免两套数据库同时写一个账号）；
+4. 记忆默认不自动压缩，由模型自己用 `ouk_note` 决定记什么；
+5. 群聊先按「一个会话 + 单人事实」处理，多人发言与成员管理留到 2.x 后续。

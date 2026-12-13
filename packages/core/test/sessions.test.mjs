@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+const sessions = await import('../lib/sessions.js')
+const { personOfWorkspace, tidyWorkspaces, liveSessions } = sessions
+
+test('only person workspaces belong to a person', () => {
+  assert.equal(personOfWorkspace('/x/.dsh/ouk/people/p-abc/workspace'), 'p-abc')
+  assert.equal(personOfWorkspace('\\x\\ouk\\people\\p-1\\workspace\\'), 'p-1')
+  assert.equal(personOfWorkspace('/x/.dsh/ouk/prompts'), null)
+  assert.equal(personOfWorkspace(''), null)
+})
+
+function fakeContext(workspaces) {
+  const archived = []
+  const registry = {
+    archivedSessionIds: [],
+    list: () => workspaces,
+    archiveSession: async (id) => { archived.push(id) },
+  }
+  return { ctx: { get: (name) => (name === 'workspaceRegistry' ? registry : null) }, archived }
+}
+
+test('one live session survives per person, the rest are archived', async () => {
+  const keep = 's-new'
+  const { ctx, archived } = fakeContext([
+    { path: '/r/people/p1/workspace', sessionIds: ['s-old', keep, 's-older'] },
+    { path: '/r/people/p2/workspace', sessionIds: ['s-2a', 's-2b'] },
+    { path: '/somewhere/else', sessionIds: ['x'] },
+  ])
+  const audits = []
+  const core = { audit: (event) => audits.push(event) }
+  const result = await tidyWorkspaces(ctx, core, { keepByPerson: { p1: keep } })
+  assert.equal(result.archived, 3)
+  assert.deepEqual(archived.sort(), ['s-2b', 's-old', 's-older'])
+  assert.ok(audits.includes('sessions.tidied'))
+})
+
+test('the newest session is kept when the conversation has no binding', async () => {
+  const { ctx, archived } = fakeContext([
+    { path: '/r/people/p1/workspace', sessionIds: ['s-newest', 's-old'] },
+  ])
+  await tidyWorkspaces(ctx, { audit() {} })
+  assert.deepEqual(archived, ['s-old'])
+})
+
+test('already archived sessions are left alone', async () => {
+  const registryCalls = []
+  const ctx = {
+    get: () => ({
+      archivedSessionIds: ['s-old'],
+      list: () => [{ path: '/r/people/p1/workspace', sessionIds: ['s-new', 's-old'] }],
+      archiveSession: async (id) => { registryCalls.push(id) },
+    }),
+  }
+  await tidyWorkspaces(ctx, { audit() {} })
+  assert.deepEqual(registryCalls, [])
+})
+
+test('liveSessions maps a person to the session their conversation used', () => {
+  const core = { state: { conversations: {
+    'a:1': { personId: 'p1', agentSessionId: 's1' },
+    'a:2': { personId: 'p1', agentSessionId: 's2' },
+    'a:3': { personId: 'p2' },
+  } } }
+  const map = liveSessions(core)
+  assert.equal(map.p1, 's2')
+  assert.equal(map.p2, undefined)
+})
+
+test('a person workspace is named OC · 名字(适配器 · 会话ID)', () => {
+  const { personWorkspaceTitle } = sessions
+  const core = {
+    adapterLabel: (id) => (id === 'delta-chat' ? 'Delta Chat' : id),
+    state: { conversations: {
+      'delta-chat:12': { personId: 'p1', adapterId: 'delta-chat', chatId: '12', agentSessionId: 's-live', lastIncomingAt: 5 },
+      'delta-chat:14': { personId: 'p1', adapterId: 'delta-chat', chatId: '14', lastIncomingAt: 9 },
+    } },
+  }
+  assert.equal(personWorkspaceTitle(core, { id: 'p1', name: 'osmuikosmh' }), 'OC · osmuikosmh(Delta Chat · 12)')
+})
+
+test('without a conversation the title still names the person', () => {
+  const { personWorkspaceTitle } = sessions
+  const core = { adapterLabel: (id) => id, state: { conversations: {} } }
+  assert.equal(personWorkspaceTitle(core, { id: 'p2', name: 'sb' }), 'OC · sb')
+})
+
+test('title refresh follows the newest friend message', async () => {
+  const { renameSessionTitle } = sessions
+  const renamed = []
+  const core = { audit() {} }
+  const ctx = {
+    get: (name) => (name === 'sessions'
+      ? { get: (id) => ({ id }) }
+      : name === 'sessionTitle'
+        ? { get: () => ({ title: '[对话] 旧的' }), rename: (_session, title) => renamed.push(title) }
+        : null),
+  }
+  const history = [
+    { role: 'friend', text: '别回' },
+    { role: 'me', text: '在吗' },
+    { role: 'friend', text: '今天天气怎么样，帮我看下外面是不是下雨了' },
+  ]
+  assert.equal(renameSessionTitle(ctx, core, 's-1', { kind: 'friend', chat: { history } }), true)
+  assert.equal(renamed[0], '[对话] 今天天气怎么样，帮我看下外面是不是下雨了')
+})
+
+test('ungrouped sessions are exactly the ones no workspace owns', async () => {
+  const { archiveUngrouped } = sessions
+  const archived = []
+  const ctx = {
+    get: (name) => (name === 'sessions'
+      ? { list: () => ['s-owned', 's-loose', 's-gone', 's-live'] }
+      : name === 'workspaceRegistry'
+        ? {
+          list: () => [{ path: '/w', sessionIds: ['s-owned'] }],
+          archivedSessionIds: ['s-gone'],
+          archiveSession: async (id) => { archived.push(id) },
+        }
+        : null),
+  }
+  const result = await archiveUngrouped(ctx, { root: '/nonexistent-ouk/.dsh/ouk', audit() {} }, { keep: ['s-live'] })
+  assert.deepEqual(archived, ['s-loose'])
+  assert.deepEqual(result.candidates, ['s-loose'])
+})

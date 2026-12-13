@@ -1,0 +1,257 @@
+import { appendIncoming } from './history.js'
+import { runCommand } from './commands.js'
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Turns an inbound message into a turn.
+ *
+ * It is deliberately thin: history, mood fade and memory are bookkeeping, and
+ * the actual thinking belongs to a `brain` the caller installs (in production:
+ * a DSH subagent; in tests: any async function). Everything it says goes back
+ * out through {@link Outbound}, so transports never see core state directly.
+ */
+export class Engine {
+  constructor(core, { brain = null, mood = null, memory = null, logger, gapMs = 1200 } = {}) {
+    this.core = core
+    this.brain = brain
+    this.mood = mood
+    this.memory = memory
+    this.logger = logger
+    this.gapMs = gapMs
+    /** @type {Map<string, Promise<any>>} one turn at a time per conversation */
+    this.queues = new Map()
+    this.unsubscribe = null
+    this.turns = 0
+    this.offlineTimer = null
+  }
+
+  start() {
+    if (this.unsubscribe) return
+    this.core.audit('engine.start', { conversations: Object.keys(this.core.state.conversations || {}).length })
+    this.unsubscribe = this.core.onMessage((message) => {
+      this.#enqueue(message).catch((error) => {
+        this.core.audit('turn.error', { adapterId: message.adapterId, chatId: message.chat.id, error: String(error?.message || error) })
+        this.logger?.warn?.(`[ouk] turn: ${error?.message || error}`)
+      })
+    })
+    // Messages that arrived before the core finished loading.
+    this.core.flushPendingMessages?.()
+  }
+
+  stop() {
+    this.unsubscribe?.()
+    this.unsubscribe = null
+  }
+
+  setBrain(brain) {
+    this.brain = brain
+  }
+
+  /** Drop queued work for one adapter: its RPC may be gone mid-turn. */
+  resetAdapter(adapterId) {
+    const prefix = `${adapterId}:`
+    for (const key of [...this.queues.keys()]) {
+      if (key.startsWith(prefix)) this.queues.delete(key)
+    }
+  }
+
+  /**
+   * A timed message came due: the model reads the situation again and decides
+   * whether to speak. The schedule text is context, not a message from anyone,
+   * so it never enters the transcript as an incoming line.
+   */
+  async wake({ conversationKey, text = '', note = '' } = {}) {
+    const conversation = this.core.state.conversations[conversationKey]
+    if (!conversation || !this.brain) return null
+    if (this.core.inQuietHours?.()) {
+      this.core.audit('wake.quiet-hours', { chatId: conversation.chatId })
+      return null
+    }
+    const person = this.core.person(conversation.personId)
+    const started = Date.now()
+    const reply = await this.brain(
+      { message: { text: `[自定日程] ${String(text || '')}${note ? `\n（备忘：${note}）` : ''}` }, personId: conversation.personId },
+      { conversation, person, core: this.core, outbound: this.core.outbound, wake: true },
+    )
+    const texts = normalizeReply(reply)
+    if (!texts.length) {
+      this.core.audit('wake.quiet', { chatId: conversation.chatId, ms: Date.now() - started })
+      return null
+    }
+    await this.core.outbound.say(conversation, texts)
+    this.core.audit('wake.done', { chatId: conversation.chatId, lines: texts.length, ms: Date.now() - started })
+    return texts
+  }
+
+  /** A turn must never wedge its conversation: a transport can be detached
+   *  mid-await, and then nothing would ever resolve. */
+  #limitMs() {
+    const seconds = Number(this.core.setting('agentTimeoutSeconds'))
+    return Math.max(60_000, (Number.isFinite(seconds) && seconds > 0 ? seconds : 300) * 1000 + 30_000)
+  }
+
+  #enqueue(message) {
+    const key = message.conversationKey
+    const previous = this.queues.get(key) || Promise.resolve()
+    const limit = this.#limitMs()
+    const next = previous.then(() => {
+      let timer = null
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('turn timeout')), limit)
+        timer.unref?.()
+      })
+      return Promise.race([this.#turn(message), timeout]).finally(() => clearTimeout(timer))
+    }).finally(() => {
+      if (this.queues.get(key) === next) this.queues.delete(key)
+      this.#maybeGoOffline()
+    })
+    this.queues.set(key, next)
+    return next
+  }
+
+  #goOnline() {
+    if (this.offlineTimer) { clearTimeout(this.offlineTimer); this.offlineTimer = null }
+    this.core.setPresence(true, { reason: 'talking' }).catch(() => {})
+  }
+
+  #maybeGoOffline() {
+    if (this.offlineTimer) clearTimeout(this.offlineTimer)
+    const idleMinutes = Math.max(1, Number(this.core.setting('presenceIdleMinutes')) || 10)
+    this.offlineTimer = setTimeout(() => {
+      this.offlineTimer = null
+      if (this.queues.size) return
+      this.core.setPresence(false, { reason: 'idle' }).catch(() => {})
+    }, idleMinutes * 60_000)
+    this.offlineTimer.unref?.()
+  }
+
+  async #turn(message) {
+    this.#goOnline()
+    const conversation = this.core.conversation(message.adapterId, message.chat.id)
+    if (!conversation) return null
+    const person = this.core.person(message.personId)
+    if (message.message.attachments?.length) {
+      message.message.attachments = await this.core.landAttachments(message.message, message.personId)
+    }
+    const handled = await runCommand(this.core, { conversation, person, text: message.message.text })
+    if (handled) {
+      this.core.audit('turn.command', { chatId: message.chat.id, name: String(message.message.text || '').slice(0, 40) })
+      return null
+    }
+    appendIncoming(conversation, message.message, person)
+    this.#refreshMeta(conversation, person)
+    if (message.message.id !== null && message.message.id !== undefined) {
+      await this.core.outbound.read(conversation, [message.message.id])
+    }
+    this.#fadeMood(conversation)
+    await this.core.save()
+
+    if (!this.brain) {
+      this.core.audit('turn.skipped', { reason: 'no-brain', chatId: message.chat.id })
+      return null
+    }
+    this.turns += 1
+    const started = Date.now()
+    // With a real agent, text before a tool call is spoken as soon as it lands;
+    // the final reply only carries what came after the last tool call.
+    const streamed = []
+    const onChunk = async (chunk) => {
+      const clean = String(chunk || '').trim()
+      if (!clean || streamed.includes(clean)) return
+      streamed.push(clean)
+      await this.core.outbound.say(conversation, [clean]).catch(() => {})
+    }
+    const reply = await this.brain(message, { conversation, person, core: this.core, outbound: this.core.outbound, onChunk })
+    // Mid-turn text is spoken as it lands. The final reply repeats that text
+    // when the last agent step is the one carrying the answer, so anything the
+    // person already received must not be sent twice.
+    const spoken = streamed.join("\n")
+    const texts = normalizeReply(reply).filter((text) => {
+      const line = text.trim()
+      return line && !streamed.includes(line) && !spoken.includes(line)
+    })
+    if (!texts.length && streamed.length) {
+      this.core.audit('turn.streamed', { chatId: message.chat.id, lines: streamed.length })
+      await this.#absorbMemory(conversation, person)
+      return null
+    }
+    if (!texts.length) {
+      this.core.audit('turn.quiet', { chatId: message.chat.id, ms: Date.now() - started })
+      // Staying silent is still a turn: memory must not stall on quiet chats.
+      await this.#absorbMemory(conversation, person)
+      return null
+    }
+    await this.core.outbound.typing(conversation, true)
+    // A tiny pause reads human: typing, then the line, then the next one.
+    // Read per turn: the settings page may change it while the bot runs.
+    // `gapMs: 0` from the host/tests means "no pause"; otherwise the settings
+    // value is authoritative so the page can retune it while running.
+    const raw = this.core.setting('replyDebounceMs')
+    const configured = raw === undefined || raw === null || raw === '' ? this.gapMs : Number(raw) || 0
+    const gap = this.gapMs === 0 ? 0 : configured
+    if (gap) await sleep(Math.min(gap, 3000))
+    await this.core.outbound.say(conversation, texts)
+    await this.core.outbound.typing(conversation, false)
+    this.core.audit('turn.done', { chatId: message.chat.id, lines: texts.length, ms: Date.now() - started })
+    await this.#absorbMemory(conversation, person)
+    return texts
+  }
+
+  #fadeMood(conversation) {
+    if (!this.mood?.fade) return
+    try {
+      const next = this.mood.fade(conversation.mood, conversation.moodAt)
+      if (next && next !== conversation.mood) {
+        conversation.mood = next
+        conversation.moodAt = Date.now()
+      }
+    } catch {}
+  }
+
+  /**
+   * Titles and workspace attachment are bookkeeping around the reply. They are
+   * best-effort: a broken hook here must never stop a message from being
+   * answered (a typo in this path once silenced every turn).
+   */
+  #refreshMeta(conversation, person) {
+    try {
+      const sessionId = conversation.agentSessionId
+      if (!sessionId) return
+      this.core.ensureSessionWorkspace?.(sessionId, conversation.personId)
+      this.core.refreshSessionTitle?.(sessionId, {
+        kind: person?.isOwner ? 'owner' : 'friend',
+        chat: { history: conversation.history },
+      })
+    } catch (error) {
+      this.core.audit?.('meta.refresh_failed', { error: String(error?.message || error) })
+    }
+  }
+
+  async #absorbMemory(conversation, person = null) {
+    if (!this.memory?.absorb) return
+    if (this.core.setting('memoryAuto') !== true) return
+    // Keep the keeper's window and cap in step with the settings page.
+    this.memory.cap = Math.max(200, Number(this.core.setting('memoryChars')) || this.memory.cap)
+    this.memory.keep = Math.max(2, Number(this.core.setting('transcriptLimit')) || this.memory.keep)
+    try {
+      await this.memory.absorb(conversation, person)
+    } catch (error) {
+      this.logger?.warn?.(`[ouk] memory: ${error?.message || error}`)
+    }
+  }
+}
+
+/** The brain may return a string, an array, or `{ texts }`; null/empty = quiet. */
+export function normalizeReply(reply) {
+  if (reply === null || reply === undefined) return []
+  if (typeof reply === 'string') return reply.trim() ? [reply.trim()] : []
+  if (Array.isArray(reply)) {
+    return reply
+      .map((item) => (item && typeof item === 'object' ? String(item.text ?? '') : String(item ?? '')).trim())
+      .filter(Boolean)
+  }
+  if (Array.isArray(reply.texts)) return normalizeReply(reply.texts)
+  if (typeof reply.text === 'string') return normalizeReply(reply.text)
+  return []
+}

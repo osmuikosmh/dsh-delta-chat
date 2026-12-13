@@ -1,0 +1,361 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { tempDir } from './tmp.mjs'
+
+const { OukCore } = await import('../lib/core.js')
+const { registerCoreApi } = await import('../lib/api.js')
+const { loopbackAdapter } = await import('./adapters/loopback.mjs')
+
+function fakeWebServer() {
+  const routes = new Map()
+  return {
+    register(def) {
+      routes.set(def.path, def.handler)
+      return () => routes.delete(def.path)
+    },
+    handler: (p) => routes.get(p),
+  }
+}
+
+function request(handler, { method = 'GET', body = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const listeners = {}
+    const req = {
+      method,
+      url: '/dsh-ouk/api',
+      headers: { 'sec-fetch-site': 'same-origin' },
+      on(event, cb) { listeners[event] = cb; return req },
+      destroy() {},
+    }
+    const res = {
+      statusCode: 200,
+      headers: {},
+      setHeader(k, v) { this.headers[k] = v },
+      end(text) { resolve({ code: this.statusCode, body: JSON.parse(text) }) },
+    }
+    const run = async () => {
+      const pending = handler(req, res)
+      if (body !== null) {
+        setTimeout(() => {
+          listeners.data?.(Buffer.from(JSON.stringify(body)))
+          listeners.end?.()
+        }, 0)
+      }
+      await pending.catch(reject)
+    }
+    run()
+  })
+}
+
+test('the settings API reports state and saves prompts', async () => {
+  const home = tempDir('ouk-api-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  assert.ok(web.handler('/dsh-ouk/api'))
+  await core.attachAdapter(loopbackAdapter())
+
+  const first = await request(web.handler('/dsh-ouk/api'))
+  assert.equal(first.code, 200)
+  assert.equal(first.body.ok, true)
+  assert.equal(first.body.running, true)
+  assert.equal(first.body.adapters[0].id, 'loopback')
+  assert.equal(first.body.adapters[0].state, 'up')
+  assert.ok(fs.existsSync(first.body.paths.persona))
+
+  const saved = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'savePersona', text: '# 新的人格\n' } })
+  assert.equal(saved.code, 200)
+  assert.equal(saved.body.ok, true)
+  assert.equal(fs.readFileSync(path.join(home, 'ouk', 'prompts', 'persona.md'), 'utf8'), '# 新的人格\n')
+  assert.equal(saved.body.state.prompts.persona, '# 新的人格\n')
+
+  const conf = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'saveConfig', values: { wakeEveryMinutes: 5, bogus: 1 } } })
+  assert.equal(conf.code, 200)
+  assert.equal(conf.body.values.wakeEveryMinutes, 5)
+  assert.equal(conf.body.values.bogus, undefined, 'unknown keys are dropped')
+  assert.equal(first.body.settings.find((f) => f.key === 'wakeEveryMinutes').kind, 'number')
+
+  const off = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'setAdapterEnabled', id: 'loopback', enabled: false } })
+  assert.equal(off.code, 200, JSON.stringify(off.body))
+  assert.equal(off.body.state.adapters[0].enabled, false, 'the switch needs the flag it is drawn from')
+  const on = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'setAdapterEnabled', id: 'loopback', enabled: true } })
+  assert.equal(on.body.state.adapters[0].enabled, true)
+
+  const judge = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'setUtility', selection: { provider: 'p', model: 'm', reasoningEffort: 'high' } } })
+  assert.equal(judge.code, 200)
+  assert.deepEqual(judge.body.state.defaults.utility, { provider: 'p', model: 'm', reasoningEffort: 'high' })
+  assert.equal(judge.body.state.settings.find((f) => f.key === 'utilityModel').hidden, true)
+
+  const bad = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'nope' } })
+  assert.equal(bad.code, 400)
+  await core.stop()
+})
+
+test('memory is read on demand, transcript edits still work', async () => {
+  const home = tempDir('ouk-api-mem-')
+  process.env.DSH_HOME = home
+  const { appendHistory } = await import('../lib/history.js')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  await core.attachAdapter(loopbackAdapter())
+  const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'c1', name: '小明' })
+  appendHistory(conversation, { role: 'friend', text: '我叫小明', ts: 1 })
+  conversation.memory = '小明，喜欢猫'
+  conversation.personId = core.resolvePerson({ adapterId: 'loopback', address: 'a@b', name: '小明' }).personId
+  core.person(conversation.personId).longMemory = '怕冷'
+
+  const state = await request(web.handler('/dsh-ouk/api'))
+  const card = state.body.conversations.find((item) => item.key === 'loopback:c1')
+  assert.equal(card.memory, undefined, 'memory is not part of the status payload')
+  assert.equal(card.transcript, undefined)
+  assert.equal(card.memoryChars, undefined)
+
+  const memory = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'readMemory', personId: conversation.personId } })
+  assert.equal(memory.code, 200)
+  assert.equal(memory.body.longMemory, '怕冷')
+
+  const saved = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST',
+    body: { action: 'saveMemory', key: 'loopback:c1', memory: '小明，怕冷', transcript: '对方: 你好\n我: 你好呀\n对方: 我叫小明' },
+  })
+  assert.equal(saved.code, 200)
+  const history = core.conversation('loopback', 'c1').history
+  assert.deepEqual(history.map((item) => item.role), ['friend', 'me', 'friend'])
+  assert.equal(history[1].text, '你好呀')
+})
+
+test('the change stream pushes adapter state changes', async () => {
+  const home = tempDir('ouk-api-sse-')
+  process.env.DSH_HOME = home
+  const { loopbackAdapter } = await import('./adapters/loopback.mjs')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  await core.attachAdapter(loopbackAdapter())
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  const chunks = []
+  const listeners = {}
+  const res = {
+    writeHead(code, headers) { this.statusCode = code; this.headers = headers },
+    write(chunk) { chunks.push(String(chunk)) },
+    end() {},
+    on(name, fn) { listeners[name] = fn },
+  }
+  const req = { url: '/dsh-ouk/api?stream=1', headers: {}, on() {} }
+  try {
+    await web.handler('/dsh-ouk/api')(req, res)
+    assert.equal(res.statusCode, 200)
+    assert.match(res.headers['Content-Type'], /text\/event-stream/)
+    core.markAdapterDown('loopback', 'rpc exited')
+    assert.ok(chunks.some((chunk) => chunk.includes('"state":"down"')), 'pushed a change event')
+  } finally {
+    listeners.close?.()
+    await core.stop()
+  }
+})
+
+test('the API can flip the master switch and reports it', async () => {
+  const home = tempDir('ouk-api-switch-')
+  process.env.DSH_HOME = home
+  const { loopbackAdapter } = await import('./adapters/loopback.mjs')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  await core.attachAdapter(loopbackAdapter())
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+
+  const off = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'setEnabled', enabled: false } })
+  assert.equal(off.code, 200)
+  assert.equal(off.body.enabled, false)
+  assert.equal(off.body.state.enabled, false)
+
+  const state = await request(web.handler('/dsh-ouk/api'))
+  assert.equal(state.body.enabled, false)
+  await core.stop()
+})
+
+test('memory sections are paged and editable', async () => {
+  const home = tempDir('ouk-api-mem2-')
+  process.env.DSH_HOME = home
+  const { appendHistory } = await import('../lib/history.js')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  await core.attachAdapter(loopbackAdapter())
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'a@b', name: '小明' })
+  const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'c1', name: '小明' })
+  conversation.personId = person.personId
+  appendHistory(conversation, { role: 'friend', text: '第一句', ts: 1 })
+  appendHistory(conversation, { role: 'me', text: '第二句', ts: 2 })
+
+  const page = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'readMemory', personId: person.personId, section: 'items', offset: 0, limit: 8 } })
+  assert.equal(page.code, 200)
+  assert.equal(Array.isArray(page.body.items), true)
+
+  const saved = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST',
+    body: { action: 'saveMemoryItem', personId: person.personId, text: '喜欢猫', level: 2, weight: 300, triggers: ['猫'] },
+  })
+  assert.equal(saved.code, 200)
+  assert.equal(saved.body.item.weight, 300)
+  assert.deepEqual(saved.body.item.triggers, ['猫'])
+
+  const history = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'readMemory', personId: person.personId, section: 'history', offset: 0, limit: 10 } })
+  assert.equal(history.body.total, 2)
+  assert.equal(history.body.items[0].text, '第二句')
+
+  const edited = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST',
+    body: { action: 'editHistoryEntry', personId: person.personId, seq: history.body.items[0].seq, text: '改过了' },
+  })
+  assert.equal(edited.code, 200, JSON.stringify(edited.body))
+  assert.equal(core.conversation('loopback', 'c1').history.at(-1).text, '改过了')
+
+  const removed = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'deleteMemoryItem', personId: person.personId, id: saved.body.item.id } })
+  assert.equal(removed.code, 200)
+  await core.stop()
+})
+
+test('memory counts are available before a section is expanded', async () => {
+  const home = tempDir('ouk-api-stats-')
+  process.env.DSH_HOME = home
+  const { appendHistory } = await import('../lib/history.js')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  await core.attachAdapter(loopbackAdapter())
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'a@b', name: '小明' })
+  const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'c1', name: '小明' })
+  conversation.personId = person.personId
+  appendHistory(conversation, { role: 'friend', text: '一句', ts: 1 })
+  core.person(person.personId).longMemory = '记得这句'
+
+  const state = await request(web.handler('/dsh-ouk/api'))
+  const card = state.body.people.find((item) => item.id === person.personId)
+  assert.equal(card.historyCount, 1)
+  assert.equal(card.longMemoryChars, 4)
+
+  const stats = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'readMemory', personId: person.personId, section: 'stats' } })
+  assert.equal(stats.body.history, 1)
+  assert.equal(stats.body.longMemoryChars, 4)
+  await core.stop()
+})
+
+test('attachments are listed in the transcript and served from the workspace', async () => {
+  const home = tempDir('ouk-api-file-')
+  process.env.DSH_HOME = home
+  const fs = await import('node:fs')
+  const path = await import('node:path')
+  const { appendHistory } = await import('../lib/history.js')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  await core.attachAdapter(loopbackAdapter())
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'a@b', name: '小明' })
+  const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'c1', name: '小明' })
+  conversation.personId = person.personId
+  const inbox = path.join(core.personDir(person.personId), 'workspace', 'inbox')
+  fs.mkdirSync(inbox, { recursive: true })
+  fs.writeFileSync(path.join(inbox, '猫.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+  appendHistory(conversation, {
+    role: 'friend',
+    text: '看猫',
+    ts: 10,
+    attachments: [{ name: '猫.png', path: path.join(inbox, '猫.png'), size: 4 }],
+    quote: { text: '前一句', author: '大肥鱼' },
+  })
+
+  const history = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'readMemory', personId: person.personId, section: 'history', offset: 0, limit: 5 } })
+  const entry = history.body.items[0]
+  assert.equal(entry.quote.text, '前一句')
+  assert.equal(entry.attachments[0].kind, 'image')
+  assert.equal(entry.attachments[0].name, '猫.png')
+  assert.equal(entry.attachments[0].exists, true)
+
+  const url = new URL(entry.attachments[0].url, 'http://local')
+  const handler = web.handler('/dsh-ouk/api/file')
+  const chunks = []
+  const res = {
+    setHeader(name, value) { this.headers = { ...(this.headers || {}), [name]: value } },
+    end(chunk) { if (chunk) chunks.push(String(chunk)) },
+    on() {},
+  }
+  handler({ url: url.pathname + url.search, headers: {}, on() {} }, res)
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.equal(res.statusCode, 200)
+  assert.match(String(res.headers['Content-Type']), /image\/png/)
+  await core.stop()
+})
+
+test('scheduled timers are listed and can be cancelled from the settings page', async () => {
+  const home = tempDir('ouk-api-sched-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  core.schedules ||= { add: () => null, cancel: (id) => null, list: () => core.state.schedules || [] }
+  core.state.schedules = [{
+    id: 'abc-123',
+    conversationKey: 'loopback:c1',
+    adapterId: 'loopback',
+    chatId: 'c1',
+    text: '提醒我喝水',
+    at: Date.now() + 20 * 60_000,
+    everySeconds: 1200,
+  }]
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  const handler = web.handler('/dsh-ouk/api')
+
+  const listed = await request(handler)
+  assert.equal(listed.body.schedules.length, 1)
+  assert.equal(listed.body.schedules[0].text, '提醒我喝水')
+  assert.equal(listed.body.schedules[0].everySeconds, 1200)
+
+  const core2 = core
+  core2.schedules = { cancel: (id) => { core2.state.schedules = core2.state.schedules.filter((item) => item.id !== id); return { id } } }
+  const cancelled = await request(handler, { method: 'POST', body: { action: 'cancelSchedule', id: 'abc-123' } })
+  assert.equal(cancelled.body.ok, true)
+  assert.equal(cancelled.body.state.schedules.length, 0)
+})
+
+test('a schedule can be created and edited from the settings page', async () => {
+  const home = tempDir('ouk-api-sched2-')
+  process.env.DSH_HOME = home
+  const { ScheduleBook } = await import('../lib/schedule.js')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  core.schedules = new ScheduleBook(core)
+  await core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'c1', name: 'Chat' },
+    sender: { id: 'u1', address: 'a@b', name: 'A' },
+    message: { id: 'm1', text: 'hi', at: Date.now() },
+  })
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  const handler = web.handler('/dsh-ouk/api')
+  const conversationKey = Object.keys(core.state.conversations)[0]
+  assert.ok(conversationKey, 'a conversation exists')
+
+  const at = new Date(Date.now() + 45 * 60_000).toISOString()
+  const created = await request(handler, { method: 'POST', body: { action: 'saveSchedule', conversationKey, at, text: '提醒他喝水', everySeconds: 1200 } })
+  assert.equal(created.body.ok, true)
+  assert.equal(created.body.state.schedules.length, 1)
+  const id = created.body.state.schedules[0].id
+
+  const later = new Date(Date.now() + 10 * 60_000).toISOString()
+  const edited = await request(handler, { method: 'POST', body: { action: 'saveSchedule', id, conversationKey, at: later, text: '提醒他吃饭', everySeconds: null } })
+  assert.equal(edited.body.state.schedules.length, 1)
+  assert.equal(edited.body.state.schedules[0].text, '提醒他吃饭')
+  assert.equal(edited.body.state.schedules[0].everySeconds, 0)
+})

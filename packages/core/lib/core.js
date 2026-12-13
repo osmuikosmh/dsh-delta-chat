@@ -1,0 +1,1227 @@
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+import { migrateLegacy } from './migrate.js'
+import { seedSettingsFromLegacy } from './legacy-settings.js'
+import { Outbound } from './outbound.js'
+import { ensurePairCode } from './pairing.js'
+import { mountAdapterTools, unmountAdapterTools } from './adapter-tools.js'
+import { CORE_SETTINGS, SettingsFile } from './settings.js'
+
+/** @typedef {{ files?: boolean, typing?: boolean, readReceipts?: boolean, groups?: boolean, contacts?: boolean, relay?: boolean, reactions?: boolean }} Capabilities */
+
+const STATE_VERSION = 3
+const SEEN_LIMIT = 2000
+
+/** A fresh install starts with an empty style file the owner can fill in. */
+const DEFAULT_PERSONA = `# 人设
+
+（在这里写性格、说话方式、边界；保存后下一条消息就用它。内核只规定：你说的每一行都会原样发出去。）
+`
+
+const DEFAULT_CAPABILITIES = Object.freeze({
+  files: false,
+  typing: false,
+  readReceipts: false,
+  groups: false,
+  contacts: false,
+  relay: false,
+  reactions: false,
+})
+
+function home() {
+  return process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
+}
+
+function nowIso() {
+  return new Date().toISOString()
+}
+
+/** Fingerprints arrive spaced ("AB CD") or plain; compare one canonical form. */
+function canonicalFingerprint(value) {
+  return String(value || '').toUpperCase().replace(/[^0-9A-F]/g, '')
+}
+
+function emptyState() {
+  return {
+    version: STATE_VERSION,
+    adapterIds: [],
+    /** Adapter id → false when the user switched it off from the core card. */
+    adapterEnabled: {},
+    people: {},
+    conversations: {},
+    seen: [],
+    schedules: [],
+  }
+}
+
+/** Keep the id namespace predictable: adapters are addressed by string ids. */
+function checkAdapterId(id) {
+  const value = String(id || '').trim()
+  if (!/^[a-z][a-z0-9-]*$/.test(value)) throw new Error(`adapter id 不合法：${id}`)
+  return value
+}
+
+/**
+ * The transport-free half of the bot.
+ *
+ * It owns people (one record per human, no matter which app they write from),
+ * the conversations they have with us, and the code that turns an inbound
+ * message into a turn. It knows nothing about Delta Chat or any other
+ * transport: adapters push events in through {@link OukCore#receiveMessage}
+ * and receive outbound messages through their own `send()`.
+ */
+export class OukCore {
+  constructor(ctx, config = {}) {
+    this.ctx = ctx
+    this.config = config
+    this.logger = ctx?.logger
+    this.root = path.join(home(), 'ouk')
+    this.settingsFile = path.join(this.root, 'settings.json')
+    this.settings = new SettingsFile(this.settingsFile, { logger: ctx.logger }).load()
+    this.stateFile = path.join(this.root, 'state.json')
+    this.auditFile = path.join(this.root, 'audit.jsonl')
+    /** @type {Map<string, any>} */
+    this.adapters = new Map()
+    /** @type {Map<string, any>} */
+    this.commands = new Map()
+    /** @type {Set<Function>} */
+    this.messageHandlers = new Set()
+    /** @type {Set<Function>} */
+    this.adapterListeners = new Set()
+    this.state = emptyState()
+    /** Message ids this core sent; the transport echoing them back is not news. */
+    this.sentIds = new Set()
+    this.outbound = new Outbound(this, { logger: this.logger })
+    this.running = false
+    /** Online is a fact the adapter owns; the core only says when to flip it. */
+    this.presence = { online: false, at: 0, reason: '' }
+    this.saveChain = Promise.resolve()
+    this.saveSeq = 0
+    /** Adapters that arrived before the state was loaded (plugin load order). */
+    this.pendingAdapters = new Map()
+    /** adapterId → factory(): transports are discovered, never self-attached */
+    this.adapterFactories = new Map()
+    /** Inbound messages that arrived before start() finished. */
+    this.pendingMessages = []
+    this.startPromise = null
+    /** Whoever wants to hear that something changed (settings page stream). */
+    this.changeListeners = new Set()
+  }
+
+  /** Subscribe to state changes: adapters starting/stopping, settings, people. */
+  onChange(listener) {
+    if (typeof listener !== 'function') return () => {}
+    this.changeListeners.add(listener)
+    return () => this.changeListeners.delete(listener)
+  }
+
+  #notify(reason, data = {}) {
+    for (const listener of [...this.changeListeners]) {
+      try { listener({ reason, at: Date.now(), ...data }) } catch {}
+    }
+  }
+
+  // ── lifecycle ────────────────────────────────────────────────────────────
+
+  async start() {
+    if (this.running) return this.status()
+    if (this.startPromise) return this.startPromise
+    this.startPromise = this.#start().finally(() => { this.startPromise = null })
+    return this.startPromise
+  }
+
+  async #start() {
+    await fsp.mkdir(this.root, { recursive: true })
+    await fsp.mkdir(path.join(this.root, 'people'), { recursive: true })
+    await fsp.mkdir(path.join(this.root, 'prompts'), { recursive: true })
+    const personaFile = path.join(this.root, 'prompts', 'persona.md')
+    if (!fs.existsSync(personaFile)) await fsp.writeFile(personaFile, DEFAULT_PERSONA)
+    // First run on an install that used the single-transport plugin: bring the
+    // old data over once, without ever touching the source.
+    const hasState = await fsp.stat(this.stateFile).then(() => true, () => false)
+    if (!hasState) {
+      const migration = await migrateLegacy({ home: path.dirname(this.root) }).catch((error) => ({ migrated: false, reason: String(error?.message || error) }))
+      this.audit('core.migrate', migration)
+    }
+    // A 1.x install already has the user's tuned values in config.json; a
+    // fresh settings file inherits them instead of starting from fallbacks.
+    const seeded = await seedSettingsFromLegacy({ home: path.dirname(this.root), coreSettings: this.settings })
+      .catch((error) => ({ seeded: false, reason: String(error?.message || error) }))
+    if (seeded.seeded) {
+      this.audit('core.legacy-settings', seeded)
+      this.settings.load()
+    }
+    this.state = await this.#loadState()
+    // From here on saves are allowed: before this point `state` is the empty
+    // skeleton, and an adapter that attached during plugin load would have
+    // written it over the real file.
+    this.loaded = true
+    this.audit('core.state_loaded', {
+      people: Object.keys(this.state.people || {}).length,
+      conversations: Object.keys(this.state.conversations || {}).length,
+      version: this.state.version,
+    })
+    // Adapters that the transport plugin attached before this point: start
+    // them now, with the real state in hand (they read the enabled flag).
+    for (const adapter of [...this.pendingAdapters.values()]) {
+      this.pendingAdapters.delete(checkAdapterId(adapter.id))
+      await this.attachAdapter(adapter)
+    }
+    // Adapters that registered a factory while the core was booting.
+    for (const [id, factory] of this.adapterFactories) {
+      if (!this.adapters.has(id) && this.isAdapterEnabled(id)) await this.#instantiateAdapter(id, factory)
+    }
+    // A code to hand the first person who should own this bot.
+    ensurePairCode(this)
+    this.running = true
+    this.audit('core.start', { root: this.root, adapters: this.state.adapterIds.length })
+    // Messages that arrived while the state was loading.
+    this.flushPendingMessages()
+    return this.status()
+  }
+
+  /** Manual migration entry point (`migrate({dryRun:true})` prints the plan). */
+  migrate(options = {}) {
+    return migrateLegacy({ home: path.dirname(this.root), ...options })
+  }
+
+  async stop() {
+    if (!this.running) return this.status()
+    for (const id of [...this.adapters.keys()]) await this.detachAdapter(id).catch(() => {})
+    this.running = false
+    this.audit('core.stop', {})
+    return this.status()
+  }
+
+  /** 1.x session ids point at the old plugin's folders; never resume them. */
+  #dropLegacySessions(state) {
+    for (const conversation of Object.values(state.conversations || {})) {
+      const id = String(conversation.agentSessionId || '')
+      if (id && !id.startsWith('ouk-')) {
+        conversation.agentSessionId = null
+        conversation.agentTurns = 0
+      }
+    }
+    return state
+  }
+
+  async #loadState() {
+    try {
+      const raw = await fsp.readFile(this.stateFile, 'utf8')
+      const parsed = JSON.parse(raw)
+      const state = { ...emptyState(), ...parsed }
+      state.people ||= {}
+      state.conversations ||= {}
+      state.version = STATE_VERSION
+      state.seen = Array.isArray(state.seen) ? state.seen : []
+      state.schedules = Array.isArray(state.schedules) ? state.schedules : []
+      state.adapterEnabled ||= {}
+      // Transcripts written before `seq` existed get numbered once, so the
+      // memory keeper knows where to resume without re-reading everything.
+      for (const conversation of Object.values(state.conversations)) {
+        if (!conversation.history?.length) continue
+        let max = Number(conversation.historySeq) || 0
+        for (const entry of conversation.history) {
+          if (!Number(entry.seq)) entry.seq = max + 1
+          max = Math.max(max, Number(entry.seq))
+        }
+        conversation.historySeq = max
+      }
+      // v3: memory belongs to the person, not the conversation. A person is one
+      // human across every adapter, so remembering them must not be locked
+      // inside one transport's chat. Old per-conversation memory is copied up.
+      for (const conversation of Object.values(state.conversations)) {
+        const person = conversation.personId ? state.people[conversation.personId] : null
+        if (!person) continue
+        person.memory ||= ''
+        person.memories ||= {}
+        person.longMemory ||= ''
+        if (!person.memory && conversation.memory) person.memory = conversation.memory
+        for (const [word, line] of Object.entries(conversation.memories || {})) {
+          if (!person.memories[word]) person.memories[word] = line
+        }
+        if (!person.longMemory && conversation.longMemory) person.longMemory = conversation.longMemory
+        conversation.memoryUpto = Number(conversation.memoryUpto) || Number(conversation.historySeq) || 0
+      }
+      return this.#dropLegacySessions(state)
+    } catch (error) {
+      // Never silently start with an empty state: that would overwrite a real
+      // file on the next save. Keep a copy and refuse to start instead.
+      if (error?.code !== 'ENOENT') {
+        const backup = `${this.stateFile}.corrupt-${Date.now()}`
+        await fsp.copyFile(this.stateFile, backup).catch(() => {})
+        throw new Error(`state.json 读不出来（已备份到 ${backup}），拒绝用空状态启动：${error?.message || error}`)
+      }
+      return emptyState()
+    }
+  }
+
+  /** Serialized: many small writes (dedupe, people) queue instead of racing. */
+  save() {
+    if (!this.loaded) return Promise.resolve()
+    const people = Object.keys(this.state.people || {}).length
+    const conversations = Object.keys(this.state.conversations || {}).length
+    if (people === 0 && conversations === 0 && (this._lastPeople || 0) > 0) {
+      this.audit('core.save_emptied', { was: this._lastPeople })
+      this.logger?.warn?.('[ouk] state 从非空被写成了空，已记录 core.save_emptied')
+    }
+    this._lastPeople = people
+    const dir = this.root
+    const target = this.stateFile
+    const body = () => JSON.stringify(this.state, null, 2)
+    this.saveChain = (this.saveChain || Promise.resolve()).then(async () => {
+      await fsp.mkdir(dir, { recursive: true })
+      const tmp = `${target}.${process.pid}.${++this.saveSeq}.tmp`
+      await fsp.writeFile(tmp, body())
+      await fsp.rename(tmp, target)
+    }).catch((error) => {
+      this.logger?.warn?.(`[ouk] save: ${error?.message || error}`)
+    })
+    return this.saveChain
+  }
+
+  audit(event, data = {}) {
+    try {
+      fs.mkdirSync(path.dirname(this.auditFile), { recursive: true })
+      fs.appendFileSync(this.auditFile, `${JSON.stringify({ at: nowIso(), event, ...data })}\n`)
+    } catch {}
+  }
+
+  // ── adapters ─────────────────────────────────────────────────────────────
+
+  /**
+   * Register a transport. The adapter is started here; a failing `start()`
+   * leaves the rest of the core running and shows up in {@link status}.
+   */
+  async attachAdapter(adapter = {}) {
+    const id = checkAdapterId(adapter.id)
+    if (this.adapters.has(id)) return this.adapters.get(id).status
+    // Plugin load order is not guaranteed: the transport often attaches while
+    // the core is still reading its state. Defer the start instead of running
+    // against the empty skeleton.
+    if (!this.loaded) {
+      this.pendingAdapters.set(id, adapter)
+      this.audit('adapter.deferred', { adapterId: id })
+      return { id, displayName: adapter.displayName || id, state: 'waiting', capabilities: { ...DEFAULT_CAPABILITIES, ...(adapter.capabilities || {}) } }
+    }
+    const capabilities = { ...DEFAULT_CAPABILITIES, ...(adapter.capabilities || {}) }
+    const record = {
+      id,
+      adapter,
+      capabilities,
+      state: 'starting',
+      error: null,
+      startedAt: Date.now(),
+      status: { id, displayName: adapter.displayName || id, state: 'starting', capabilities },
+    }
+    this.adapters.set(id, record)
+    if (!this.state.adapterIds.includes(id)) {
+      this.state.adapterIds.push(id)
+      await this.save()
+    }
+    record.retries = 0
+    // The core owns the on/off switch: an adapter switched off stays registered
+    // (so its card keeps showing) but is never started until switched on.
+    const enabled = this.isAdapterEnabled(id) && this.enabled
+    record.status.enabled = enabled
+    this.audit('adapter.attach', { adapterId: id, enabled })
+    if (!enabled) {
+      record.state = 'disabled'
+      record.status.state = 'disabled'
+      record.adapter.setEnabled?.({ core: this, enabled: false })
+      this.#announceAdapter(record)
+      return record.status
+    }
+    const ok = await this.#tryStart(record)
+    record.adapter.setEnabled?.({ core: this, enabled: true })
+    this.#announceAdapter(record)
+    mountAdapterTools(this, record)
+    if (!ok) this.#scheduleRetry(record)
+    return record.status
+  }
+
+  async #tryStart(record) {
+    try {
+      await record.adapter.start?.({ core: this })
+      record.state = 'up'
+      record.error = null
+      record.status.state = 'up'
+      delete record.status.error
+      this.#notify('adapter', { adapterId: record.id, state: 'up', addr: record.adapter?.addr || null })
+      return true
+    } catch (error) {
+      record.state = 'down'
+      record.error = String(error?.message || error)
+      record.status.state = 'down'
+      record.status.error = record.error
+      this.audit('adapter.error', { adapterId: record.id, error: record.error })
+      this.logger?.warn?.(`[ouk:${record.id}] start failed: ${record.error}`)
+      this.#notify('adapter', { adapterId: record.id, state: 'down', error: record.error })
+      return false
+    }
+  }
+
+  /** Listen for adapters coming up (the RPC tool rebuilds its description). */
+  onAdapterAttach(fn) {
+    if (typeof fn !== 'function') return () => {}
+    this.adapterListeners.add(fn)
+    return () => this.adapterListeners.delete(fn)
+  }
+
+  #announceAdapter(record) {
+    for (const fn of this.adapterListeners) {
+      try { fn(record) } catch {}
+    }
+  }
+
+  /** Adapters that can explain their own low-level RPC to the model. */
+  rpcAdapters() {
+    return [...this.adapters.values()]
+      .filter((record) => record.capabilities?.rpc && typeof record.adapter.rpcCall === 'function')
+      .map((record) => ({
+        id: record.id,
+        displayName: record.adapter.displayName || record.id,
+        help: String(record.adapter.rpcHelp || '').trim(),
+      }))
+  }
+
+  /** Call one adapter's native RPC. Only the adapter knows its namespace. */
+  async rpc(adapterId, method, params = []) {
+    const record = this.adapters.get(checkAdapterId(adapterId))
+    if (!record) throw new Error(`no adapter ${adapterId}`)
+    if (!record.capabilities?.rpc || typeof record.adapter.rpcCall !== 'function') {
+      throw new Error(`adapter ${adapterId} does not expose RPC`)
+    }
+    const name = String(method || '').trim()
+    if (!/^[a-z0-9_]{2,64}$/i.test(name)) throw new Error('method must look like snake_case')
+    if (!Array.isArray(params)) throw new Error('params must be an array')
+    return record.adapter.rpcCall(name, params)
+  }
+
+  /**
+   * Ask every adapter that knows how to be present to show the bot as online
+   * or offline. Whether that is a real status, a seen-ping or a typing
+   * indicator is the adapter's business.
+   */
+  async setPresence(online, { reason = '' } = {}) {
+    const next = Boolean(online)
+    if (this.presence.online === next && this.presence.reason === reason) return this.presence
+    this.presence = { online: next, at: Date.now(), reason }
+    if (!this.setting('presence')) return this.presence
+    for (const record of this.adapters.values()) {
+      if (!record.capabilities?.presence) continue
+      if (typeof record.adapter.setOnline !== 'function') continue
+      try {
+        await record.adapter.setOnline(next, { reason })
+      } catch (error) {
+        this.logger?.warn?.(`[ouk:${record.id}] presence: ${error?.message || error}`)
+      }
+    }
+    this.audit('presence', { online: next, reason })
+    return this.presence
+  }
+
+  /**
+   * A transport plugin announces itself here; the core decides when to create
+   * and start it, so a transport never attaches behind the core's back and the
+   * settings page owns the switch.
+   */
+  registerAdapter(id, factory) {
+    const key = checkAdapterId(id)
+    if (typeof factory !== 'function') throw new TypeError('registerAdapter needs a factory function')
+    this.adapterFactories.set(key, factory)
+    this.audit('adapter.registered', { adapterId: key })
+    this.#notify('adapter', { adapterId: key, state: 'registered' })
+    if (this.loaded && this.running && this.enabled && this.isAdapterEnabled(key) && !this.adapters.has(key)) {
+      this.#instantiateAdapter(key, factory).catch((error) => {
+        this.logger?.warn?.(`[ouk:${key}] start: ${error?.message || error}`)
+      })
+    }
+    return () => this.unregisterAdapter(key)
+  }
+
+  async unregisterAdapter(id) {
+    const key = checkAdapterId(id)
+    this.adapterFactories.delete(key)
+    if (this.adapters.has(key)) await this.detachAdapter(key).catch(() => {})
+    return true
+  }
+
+  async #instantiateAdapter(id, factory) {
+    if (this.adapters.has(id)) return this.adapters.get(id).status
+    const adapter = await factory({ core: this })
+    if (!adapter) return null
+    return this.attachAdapter(adapter)
+  }
+
+  isAdapterEnabled(id) {
+    return this.state.adapterEnabled?.[id] !== false
+  }
+
+  /**
+   * Switch an attached adapter on or off. Off stops the transport without
+   * forgetting it; on starts it again. The preference survives restarts.
+   */
+  async setAdapterEnabled(id, enabled = true) {
+    const key = checkAdapterId(id)
+    const on = Boolean(enabled)
+    this.state.adapterEnabled ||= {}
+    if (on) delete this.state.adapterEnabled[key]
+    else this.state.adapterEnabled[key] = false
+    await this.save()
+    const record = this.adapters.get(key)
+    if (!record) {
+      const factory = this.adapterFactories.get(key)
+      if (on && factory) {
+        await this.#instantiateAdapter(key, factory)
+        return { id: key, enabled: true, state: this.adapters.get(key)?.state || 'starting' }
+      }
+      return { id: key, enabled: on, state: 'absent' }
+    }
+    record.status.enabled = on
+    if (record.retryTimer) clearTimeout(record.retryTimer)
+    record.retryTimer = null
+    if (!on) {
+      try {
+        await record.adapter.stop?.()
+      } catch (error) {
+        this.logger?.warn?.(`[ouk:${key}] stop failed: ${error?.message || error}`)
+      }
+      record.state = 'disabled'
+      record.status.state = 'disabled'
+      delete record.status.error
+      this.#notify('adapter', { adapterId: key, state: 'disabled' })
+    } else {
+      record.state = 'starting'
+      record.status.state = 'starting'
+      this.#notify('adapter', { adapterId: key, state: 'starting' })
+      const ok = await this.#tryStart(record)
+      if (!ok) this.#scheduleRetry(record)
+    }
+    record.adapter.setEnabled?.({ core: this, enabled: on })
+    this.audit('adapter.enabled', { adapterId: key, enabled: on })
+    return record.status
+  }
+
+  /** Retry a down adapter now (the timer calls this too). */
+  async retryAdapter(id) {
+    const record = this.adapters.get(checkAdapterId(id))
+    if (!record || record.state === 'up') return record?.status ?? null
+    record.retries = (record.retries || 0) + 1
+    const ok = await this.#tryStart(record)
+    if (!ok) this.#scheduleRetry(record)
+    return record.status
+  }
+
+  #scheduleRetry(record) {
+    if (!this.running || record.retryTimer) return
+    const max = Number(this.settings.get('retryMax')) || 0
+    if ((record.retries || 0) >= max) return
+    const every = Math.max(1, Number(this.settings.get('retryEveryMinutes')) || 30) * 60_000
+    record.retryTimer = setTimeout(() => {
+      record.retryTimer = null
+      if (!this.adapters.has(record.id) || record.state === 'up') return
+      this.retryAdapter(record.id).catch(() => {})
+    }, every)
+    record.retryTimer.unref?.()
+  }
+
+  /** Master switch. Off is silence, never data loss. */
+  get enabled() {
+    return this.setting('enabled') !== false
+  }
+
+  async setEnabled(on) {
+    const want = Boolean(on)
+    await this.saveSettings({ enabled: want })
+    this.audit('core.enabled', { enabled: want })
+    if (!want) {
+      for (const record of this.adapters.values()) {
+        if (record.retryTimer) clearTimeout(record.retryTimer)
+        record.retryTimer = null
+        try { await record.adapter.stop?.() } catch (error) {
+          this.logger?.warn?.(`[ouk:${record.id}] stop on disable: ${error?.message || error}`)
+        }
+        record.state = 'disabled'
+        record.status.state = 'disabled'
+        record.status.enabled = this.isAdapterEnabled(record.id)
+      }
+    } else {
+      for (const record of this.adapters.values()) {
+        if (!this.isAdapterEnabled(record.id)) continue
+        record.state = 'starting'
+        record.status.state = 'starting'
+        if (!(await this.#tryStart(record))) this.#scheduleRetry(record)
+      }
+    }
+    this.#notify('enabled', { enabled: want })
+    return { enabled: want, adapters: [...this.adapters.keys()] }
+  }
+
+  /** A transport reports its own failure (RPC process died, network gone). */
+  markAdapterDown(adapterId, reason = '') {
+    const record = this.adapters.get(checkAdapterId(adapterId))
+    if (!record) return false
+    record.state = 'down'
+    record.error = String(reason || record.error || '')
+    record.status.state = 'down'
+    if (record.error) record.status.error = record.error
+    this.audit('adapter.down', { adapterId: record.id, error: record.error })
+    this.#notify('adapter', { adapterId: record.id, state: 'down', error: record.error })
+    return true
+  }
+
+  async detachAdapter(id) {
+    const key = checkAdapterId(id)
+    const record = this.adapters.get(key)
+    if (!record) return false
+    this.adapters.delete(key)
+    if (record.retryTimer) clearTimeout(record.retryTimer)
+    record.retryTimer = null
+    try {
+      await record.adapter.stop?.()
+    } catch (error) {
+      this.logger?.warn?.(`[ouk:${key}] stop failed: ${error?.message || error}`)
+    }
+    unmountAdapterTools(record)
+    this.engine?.resetAdapter?.(key)
+    this.audit('adapter.detach', { adapterId: key })
+    this.#notify('adapter', { adapterId: key, state: 'absent' })
+    return true
+  }
+
+  capabilities(id) {
+    return this.adapters.get(checkAdapterId(id))?.capabilities || { ...DEFAULT_CAPABILITIES }
+  }
+
+  /** Adapter-specific `[command]` handlers, checked by the core first. */
+  registerCommands(adapterId, handlers = {}) {
+    this.commands.set(checkAdapterId(adapterId), { ...(handlers || {}) })
+    return () => this.commands.delete(adapterId)
+  }
+
+  // ── inbound ──────────────────────────────────────────────────────────────
+
+  registerSentId(adapterId, chatId, messageId) {
+    if (messageId === undefined || messageId === null) return
+    this.sentIds.add(`${adapterId}\u0000${chatId}\u0000${messageId}`)
+    if (this.sentIds.size > SEEN_LIMIT) {
+      const first = this.sentIds.values().next().value
+      this.sentIds.delete(first)
+    }
+  }
+
+  /**
+   * Replay what arrived while the state was still loading. Called by the
+   * engine once it is subscribed, so nothing is lost and nothing runs twice.
+   */
+  flushPendingMessages() {
+    // Nothing to hand the message to yet: keep it for the next call.
+    if (!this.messageHandlers.size) return 0
+    const list = this.pendingMessages.splice(0)
+    for (const event of list) {
+      try {
+        this.receiveMessage(event)
+      } catch (error) {
+        this.audit('message.replay_failed', { error: String(error?.message || error) })
+      }
+    }
+    return list.length
+  }
+
+  onMessage(handler) {
+    this.messageHandlers.add(handler)
+    return () => this.messageHandlers.delete(handler)
+  }
+
+  /**
+   * The one entry point a transport calls when something arrives. Returns
+   * nothing: processing is queued by whoever listens through {@link onMessage}.
+   */
+  receiveMessage(event = {}) {
+    if (this.loaded && !this.enabled) {
+      this.audit('message.ignored', { adapterId: event.adapterId, chatId: event.chat?.id ?? null, reason: 'core-disabled' })
+      return null
+    }
+    if (!this.loaded) {
+      // Nothing may be written before the state is read; keep the message and
+      // replay it once the core is up (bounded, so a stuck start cannot grow).
+      if (this.pendingMessages.length < 200) this.pendingMessages.push(event)
+      return null
+    }
+    const adapterId = checkAdapterId(event.adapterId)
+    const chatId = event.chat?.id
+    if (chatId === undefined || chatId === null) throw new Error('receiveMessage 需要 chat.id')
+    const messageId = event.message?.id
+    const dedupeKey = `${adapterId}\u0000${chatId}\u0000${messageId ?? ''}`
+    if (messageId !== undefined && messageId !== null) {
+      if (this.sentIds.has(dedupeKey)) {
+        this.audit('message.echo', { adapterId, chatId, messageId })
+        return null
+      }
+      if (this.state.seen.includes(dedupeKey)) {
+        this.audit('message.duplicate', { adapterId, chatId, messageId })
+        return null
+      }
+      this.state.seen.push(dedupeKey)
+      if (this.state.seen.length > SEEN_LIMIT) this.state.seen.splice(0, this.state.seen.length - SEEN_LIMIT)
+      this.save().catch(() => {})
+    }
+    const normalized = {
+      adapterId,
+      chat: {
+        id: chatId,
+        name: String(event.chat?.name || ''),
+        isGroup: Boolean(event.chat?.isGroup),
+        address: event.chat?.address ? String(event.chat.address) : null,
+      },
+      sender: {
+        id: event.sender?.id ?? null,
+        address: String(event.sender?.address || ''),
+        name: String(event.sender?.name || ''),
+        fingerprint: event.sender?.fingerprint ? String(event.sender.fingerprint) : null,
+      },
+      message: {
+        id: messageId ?? null,
+        text: String(event.message?.text ?? ''),
+        at: Number(event.message?.at) || Date.now(),
+        attachments: Array.isArray(event.message?.attachments) ? event.message.attachments : [],
+        quote: event.message?.quote && typeof event.message.quote === 'object'
+          ? {
+            text: String(event.message.quote.text || ''),
+            messageId: event.message.quote.messageId ?? null,
+            authorId: event.message.quote.authorId ?? null,
+            author: String(event.message.quote.author || ''),
+          }
+          : null,
+        quotedId: event.message?.quotedId ?? event.message?.quote?.messageId ?? null,
+        mentions: Array.isArray(event.message?.mentions) ? event.message.mentions : [],
+        sticker: Boolean(event.message?.sticker),
+        viewType: event.message?.viewType ? String(event.message.viewType) : null,
+      },
+      raw: event.raw ?? null,
+      receivedAt: Date.now(),
+    }
+    const person = this.resolvePerson({
+      adapterId,
+      address: normalized.sender.address,
+      name: normalized.sender.name,
+      fingerprint: normalized.sender.fingerprint,
+    })
+    const conversation = this.ensureConversation({
+      adapterId,
+      chatId,
+      name: normalized.chat.name,
+      isGroup: normalized.chat.isGroup,
+      address: normalized.chat.address || normalized.sender.address,
+      personId: normalized.chat.isGroup ? null : person.personId,
+    })
+    conversation.lastIncomingAt = normalized.message.at || Date.now()
+    normalized.personId = person.personId
+    normalized.conversationKey = conversation.key
+    this.audit('message.in', {
+      adapterId,
+      chatId,
+      messageId: normalized.message.id,
+      chars: normalized.message.text.length,
+      attachments: normalized.message.attachments.length,
+    })
+    for (const handler of this.messageHandlers) {
+      try {
+        const result = handler(normalized)
+        if (result?.catch) result.catch((error) => this.logger?.warn?.(`[ouk] message handler: ${error?.message || error}`))
+      } catch (error) {
+        this.logger?.warn?.(`[ouk] message handler: ${error?.message || error}`)
+      }
+    }
+    return normalized
+  }
+
+  // ── conversations ───────────────────────────────────────────────────────
+
+  /** Name used in prompts: settings override, then plugin config, then default. */
+  /** How a transport calls itself, for prompts that say where the bot is. */
+  adapterLabel(adapterId) {
+    const record = this.adapters.get(String(adapterId || ''))
+    return String(record?.status?.displayName || record?.id || 'a messenger')
+  }
+
+  displayName() {
+    return String(this.state.settings?.displayName || this.settings.get('displayName') || this.config.displayName || '大肥鱼')
+  }
+
+  /** One typed knob; see CORE_SETTINGS for the full list. */
+  setting(key) {
+    return this.settings.get(key)
+  }
+
+  /** Persist a settings patch and return the whole typed set. */
+  async saveSettings(patch) {
+    const values = await this.settings.save(patch)
+    // `displayName` is also mirrored into state.settings for old readers.
+    if ('displayName' in patch) {
+      this.state.settings = this.state.settings || {}
+      this.state.settings.displayName = values.displayName
+    }
+    this.audit('settings.save', { keys: Object.keys(patch) })
+    return values
+  }
+
+  async setDisplayName(name) {
+    const displayName = String(name || '').trim()
+    await this.saveSettings({ displayName })
+    await this.save()
+  }
+
+  static conversationKey(adapterId, chatId) {
+    return `${adapterId}:${chatId}`
+  }
+
+  /** Conversations by their own id (state maps are keyed `adapterId:chatId`). */
+  conversationById(chatId) {
+    const wanted = String(chatId)
+    return Object.values(this.state.conversations).find((conversation) => conversation.chatId === wanted) || null
+  }
+
+  /** Which conversation the agent session belongs to (tool calls arrive this way). */
+  /**
+   * What the model needs to know about the transport(s) in use. Adapters own
+   * this text: the core never names a product in its own prompt.
+   */
+  transportBrief(adapterId = null) {
+    const records = adapterId
+      ? [this.adapters.get(adapterId)].filter(Boolean)
+      : [...this.adapters.values()]
+    const labels = records.map((record) => record.status.displayName || record.id).filter(Boolean)
+    const notes = records.map((record) => String(record.adapter.brief?.() || '').trim()).filter(Boolean)
+    return {
+      label: labels.length ? labels.join('、') : '聊天软件',
+      notes: notes.join('\n'),
+    }
+  }
+
+  /** True when the session running this tool call belongs to the owner's chat. */
+  isOwnerExecution(exec) {
+    const session = String(exec?.agent?.session?.id || exec?.agent?.id || exec?.session?.id || '')
+    const conversation = this.conversationForSession(session)
+    return Boolean(conversation && this.person(conversation.personId)?.isOwner)
+  }
+
+  conversationForSession(sessionId) {
+    const wanted = String(sessionId || '')
+    if (!wanted) return null
+    return Object.values(this.state.conversations).find((conversation) => conversation.agentSessionId === wanted) || null
+  }
+
+  setConversationSession(key, sessionId) {
+    const conversation = this.state.conversations[key]
+    if (!conversation || !sessionId) return
+    conversation.agentSessionId = String(sessionId)
+    conversation.agentSessionAt = Date.now()
+    this.save().catch(() => {})
+  }
+
+  setConversationTurns(key, turns) {
+    const conversation = this.state.conversations[key]
+    if (!conversation) return
+    conversation.agentTurns = Number(turns) || 0
+    this.save().catch(() => {})
+  }
+
+  conversation(adapterId, chatId) {
+    return this.state.conversations[OukCore.conversationKey(checkAdapterId(adapterId), chatId)] || null
+  }
+
+  /**
+   * A conversation is one chat in one transport; the person behind it is what
+   * the rest of the core talks about. Created on first contact.
+   */
+  ensureConversation({ adapterId, chatId, name = '', isGroup = false, address = null, personId = null } = {}) {
+    const key = OukCore.conversationKey(checkAdapterId(adapterId), chatId)
+    let conversation = this.state.conversations[key]
+    if (!conversation) {
+      conversation = {
+        key,
+        adapterId,
+        chatId: String(chatId),
+        personId: personId || null,
+        name: String(name || ''),
+        address: address ? String(address) : null,
+        isGroup: Boolean(isGroup),
+        createdAt: Date.now(),
+        lastIncomingAt: 0,
+        lastReplyAt: 0,
+        history: [],
+        longMemory: '',
+        memoryUpto: 0,
+        mood: '',
+        moodAt: 0,
+      }
+      this.state.conversations[key] = conversation
+      this.audit('conversation.create', { adapterId, chatId, personId: conversation.personId })
+      this.save().catch(() => {})
+    } else {
+      if (name) conversation.name = String(name)
+      if (personId) conversation.personId = personId
+      if (address) conversation.address = String(address)
+      conversation.isGroup = Boolean(isGroup)
+    }
+    return conversation
+  }
+
+  // ── people ───────────────────────────────────────────────────────────────
+
+  /**
+   * Which human wrote this? Rules, in order: a known fingerprint (the owner),
+   * an identity already bound to a person, or a brand new person record.
+   */
+  resolvePerson({ adapterId, address = '', name = '', fingerprint = null } = {}) {
+    const id = checkAdapterId(adapterId)
+    const addr = String(address || '').trim().toLowerCase()
+    const fp = canonicalFingerprint(fingerprint)
+    if (fp) {
+      for (const person of Object.values(this.state.people)) {
+        if ((person.fingerprints || []).includes(fp)) {
+          return { personId: person.id, isOwner: Boolean(person.isOwner), known: true }
+        }
+      }
+    }
+    const bound = this.#personByIdentity(id, addr)
+    if (bound) return { personId: bound.id, isOwner: Boolean(bound.isOwner), known: true }
+    const person = {
+      id: `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      name: String(name || addr || 'unknown'),
+      isOwner: false,
+      identities: addr ? [{ adapterId: id, address: addr }] : [],
+      fingerprints: fp ? [fp] : [],
+      memory: '',
+      memories: {},
+      longMemory: '',
+      createdAt: Date.now(),
+    }
+    this.state.people[person.id] = person
+    this.save().catch(() => {})
+    this.ensurePersonDir(person.id).catch(() => {})
+    this.audit('person.create', { personId: person.id, adapterId: id, address: addr })
+    return { personId: person.id, isOwner: false, known: false }
+  }
+
+  /** Bind a second transport identity to an existing person. */
+  linkIdentity({ personId, adapterId, address = '' } = {}) {
+    const person = this.state.people[personId]
+    if (!person) throw new Error(`找不到用户 ${personId}`)
+    const id = checkAdapterId(adapterId)
+    const addr = String(address || '').trim().toLowerCase()
+    person.identities ||= []
+    if (!person.identities.some((item) => item.adapterId === id && item.address === addr)) {
+      person.identities.push({ adapterId: id, address: addr })
+      this.audit('person.link', { personId, adapterId: id, address: addr })
+      this.save().catch(() => {})
+    }
+    return person
+  }
+
+  #personByIdentity(adapterId, address) {
+    if (!address) return null
+    for (const person of Object.values(this.state.people)) {
+      if ((person.identities || []).some((item) => item.adapterId === adapterId && item.address === address)) return person
+    }
+    return null
+  }
+
+  /** Make an existing person the owner; every adapter sees the same flag. */
+  async setOwner(personId) {
+    const person = this.state.people[personId]
+    if (!person) throw new Error(`找不到用户 ${personId}`)
+    for (const other of Object.values(this.state.people)) other.isOwner = other === person
+    this.audit('owner.set', { personId })
+    await this.save()
+    return person
+  }
+
+  /** Forget who the owner is: the next /pair decides again. */
+  async clearOwner() {
+    for (const person of Object.values(this.state.people)) person.isOwner = false
+    this.state.pairCode = ''
+    this.pairAttempts?.clear?.()
+    this.audit('owner.cleared')
+    await this.save()
+    return ensurePairCode(this)
+  }
+
+  /**
+   * The host owns session titles; the plugin only asks for a refresh. Set in
+   * index.js where the plugin ctx (and its sessionTitle service) is in hand.
+   */
+  /** Attach a live session to its person workspace (set in index.js). */
+  ensureSessionWorkspace(sessionId, personId) {
+    if (typeof this.workspaceHook !== 'function' || !sessionId || !personId) return false
+    const key = `${personId}:${sessionId}`
+    const last = this.workspaceAttachedAt?.get?.(key) || 0
+    if (Date.now() - last < 60_000) return true
+    this.workspaceAttachedAt ||= new Map()
+    this.workspaceAttachedAt.set(key, Date.now())
+    try {
+      Promise.resolve(this.workspaceHook(String(sessionId), personId)).catch(() => {})
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  refreshSessionTitle(sessionId, options = {}) {
+    if (typeof this.sessionTitleHook !== 'function') return false
+    try {
+      return this.sessionTitleHook(String(sessionId || ''), options) === true
+    } catch {
+      return false
+    }
+  }
+
+  /** Quiet hours from settings ("HH:MM" strings; empty or invalid = off). */
+  inQuietHours(at = new Date()) {
+    const start = String(this.setting('quietStart') || '').trim()
+    const end = String(this.setting('quietEnd') || '').trim()
+    if (!/^\d{1,2}:\d{2}$/.test(start) || !/^\d{1,2}:\d{2}$/.test(end)) return false
+    const toMinutes = (text) => {
+      const [hours, minutes] = text.split(':').map(Number)
+      return (hours % 24) * 60 + (minutes % 60)
+    }
+    const now = at.getHours() * 60 + at.getMinutes()
+    const from = toMinutes(start)
+    const to = toMinutes(end)
+    if (from === to) return false
+    return from < to ? now >= from && now < to : now >= from || now < to
+  }
+
+  ownerPerson() {
+    return Object.values(this.state.people).find((person) => person.isOwner) || null
+  }
+
+  /**
+   * Bind a human as the owner: the transport gave us an address (and maybe a
+   * fingerprint); whoever matches is promoted, everyone else stays a friend.
+   */
+  bindOwner({ adapterId = null, address = '', fingerprint = null, name = '' } = {}) {
+    // Never default to one transport by name: the first attached adapter is as
+    // good an answer as any, and a deployment with two transports must say.
+    const first = this.adapters.keys().next().value
+    const id = checkAdapterId(adapterId || first)
+    const addr = String(address || '').trim().toLowerCase()
+    const fp = canonicalFingerprint(fingerprint)
+    let person = null
+    if (addr || fp) {
+      const resolved = this.resolvePerson({ adapterId: id, address: addr, name, fingerprint: fp })
+      person = this.state.people[resolved.personId]
+    }
+    if (!person) throw new Error('要给主人一个地址或指纹')
+    for (const other of Object.values(this.state.people)) {
+      if (other !== person) other.isOwner = false
+    }
+    person.isOwner = true
+    if (fp) {
+      person.fingerprints ||= []
+      if (!person.fingerprints.includes(fp)) person.fingerprints.push(fp)
+    }
+    this.audit('owner.bind', { personId: person.id, address: addr, fingerprint: fp })
+    this.save().catch(() => {})
+    return person
+  }
+
+  person(personId) {
+    return this.state.people[personId] || null
+  }
+
+  /** Workspace of one person: the cwd every subagent for them runs in. */
+  personDir(personId) {
+    return path.join(this.root, 'people', String(personId))
+  }
+
+  /**
+   * Attachments arrive as paths the transport wrote somewhere temporary; the
+   * core copies them into the sender's own workspace so the transcript and the
+   * subagent keep working after the transport cleans up.
+   */
+  async landAttachments(message = {}, personId = null) {
+    const items = Array.isArray(message.attachments) ? message.attachments : []
+    if (!items.length || !personId) return items
+    const dir = path.join(this.personDir(personId), 'workspace', 'inbox')
+    await fsp.mkdir(dir, { recursive: true })
+    const landed = []
+    for (const item of items) {
+      const source = String(item?.path || '')
+      if (!source || !fs.existsSync(source)) {
+        landed.push(item)
+        continue
+      }
+      const name = path.basename(item?.name || source)
+      const target = path.join(dir, name)
+      if (path.resolve(source) !== path.resolve(target)) {
+        await fsp.copyFile(source, target).catch(() => {})
+      }
+      landed.push({ ...item, path: target, name })
+      this.audit('attachment.land', { personId, name, size: item?.size ?? null })
+    }
+    return landed
+  }
+
+  // ── prompt files ────────────────────────────────────────────────────────
+
+  promptPath(name) {
+    return path.join(this.root, 'prompts', `${String(name).replace(/[^a-z0-9_-]/gi, '')}.md`)
+  }
+
+  async readPrompt(name) {
+    return fsp.readFile(this.promptPath(name), 'utf8').catch(() => '')
+  }
+
+  async writePrompt(name, text) {
+    await fsp.mkdir(path.join(this.root, 'prompts'), { recursive: true })
+    await fsp.writeFile(this.promptPath(name), String(text ?? ''))
+    this.audit('prompt.write', { name, chars: String(text ?? '').length })
+    return this.promptPath(name)
+  }
+
+  async ensurePersonDir(personId) {
+    const dir = this.personDir(personId)
+    await fsp.mkdir(path.join(dir, 'workspace'), { recursive: true })
+    await fsp.mkdir(path.join(dir, 'memory'), { recursive: true })
+    return dir
+  }
+
+  // ── status ───────────────────────────────────────────────────────────────
+
+  /** Default chat model for everyone; empty means the deployment default. */
+  defaultSelection() {
+    const provider = String(this.setting('chatProvider') || '').trim()
+    const model = String(this.setting('chatModel') || '').trim()
+    if (!provider || !model) return null
+    const effort = String(this.setting('chatEffort') || '').trim()
+    return { provider, model, ...(effort ? { reasoningEffort: effort } : {}) }
+  }
+
+  /**
+   * Model for the plugin's own judgements (memory compression, titles, topic
+   * checks). Empty means "same as the chat model" — see `utilityFor`.
+   */
+  utilitySelection() {
+    const provider = String(this.setting('utilityProvider') || '').trim()
+    const model = String(this.setting('utilityModel') || '').trim()
+    if (!provider || !model) return null
+    const effort = String(this.setting('utilityEffort') || '').trim()
+    return { provider, model, ...(effort ? { reasoningEffort: effort } : {}) }
+  }
+
+  /** The judgement model, falling back to the chat model. */
+  utilityFor(chatSelection) {
+    return this.utilitySelection() || chatSelection || null
+  }
+
+  /** Pin (or clear) the judgement model; `null` falls back to the chat model. */
+  async setUtility(selection) {
+    const provider = String(selection?.provider || '').trim()
+    const model = String(selection?.model || '').trim()
+    if (provider && !model) throw new Error('模型不合法')
+    await this.saveSettings({
+      utilityProvider: provider,
+      utilityModel: model,
+      utilityEffort: String(selection?.reasoningEffort || ''),
+    })
+    this.audit('model.utility', { provider, model })
+    return this.utilitySelection()
+  }
+
+  /** A person's own choice wins over the default. */
+  selectionFor(person) {
+    const own = person?.model
+    if (own?.provider && own?.model) {
+      return { provider: own.provider, model: own.model, ...(own.reasoningEffort ? { reasoningEffort: String(own.reasoningEffort) } : {}) }
+    }
+    return this.defaultSelection()
+  }
+
+  /** Pin (or clear) one person's chat model; `null` falls back to the default. */
+  async setPersonModel(personId, selection) {
+    const person = this.person(personId)
+    if (!person) throw new Error(`没有这个用户：${personId}`)
+    const provider = String(selection?.provider || '').trim()
+    const model = String(selection?.model || '').trim()
+    if (!provider || !model) {
+      delete person.model
+    } else {
+      const effort = String(selection?.reasoningEffort || '').trim()
+      person.model = { provider, model, ...(effort ? { reasoningEffort: effort } : {}) }
+    }
+    person.updatedAt = Date.now()
+    await this.save()
+    this.audit('person.model', { personId: person.id, model: person.model || null })
+    return person.model || null
+  }
+
+  /** Provider/model/effort catalog from the Host LLM registry (30s cache). */
+  async modelCatalog() {
+    const now = Date.now()
+    if (this._catalog && now - this._catalog.at < 30_000) return this._catalog.value
+    const { serviceOf } = await import('./agent-bridge.js')
+    const value = { groups: [], failures: [] }
+    try {
+      const llm = serviceOf(this.ctx, 'llm')
+      if (!llm?.listProviders) throw new Error('llm 服务不可用')
+      for (const provider of llm.listProviders()) {
+        try {
+          const models = await llm.listModels(provider.id)
+          const entries = []
+          for (const model of models) {
+            let reasoning
+            try {
+              const info = await llm.resolveModelInfo(provider.id, model.id)
+              if (info?.reasoning) {
+                reasoning = {
+                  efforts: (info.reasoning.efforts || []).map((effort) => ({ id: effort.id, name: effort.name })),
+                  ...(info.reasoning.defaultEffort ? { defaultEffort: info.reasoning.defaultEffort } : {}),
+                }
+              }
+            } catch {}
+            entries.push({ id: model.id, name: model.name, ...(reasoning ? { reasoning } : {}) })
+          }
+          if (entries.length) value.groups.push({ id: provider.id, name: provider.name || provider.id, models: entries })
+        } catch (error) {
+          value.failures.push({ id: provider.id, message: String(error?.message || error) })
+        }
+      }
+    } catch (error) {
+      value.failures.push({ id: 'llm', message: String(error?.message || error) })
+    }
+    this._catalog = { at: now, value }
+    return value
+  }
+
+  status() {
+    return {
+      running: this.running,
+      root: this.root,
+      adapters: [...this.adapters.values()].map((record) => ({ ...record.status })),
+      people: Object.keys(this.state.people).length,
+      conversations: Object.keys(this.state.conversations).length,
+      presence: { ...this.presence },
+    }
+  }
+
+  statusText() {
+    const adapters = [...this.adapters.values()]
+    const people = Object.values(this.state.people)
+    const owner = people.find((person) => person.isOwner)
+    const lines = [
+      `Ouk core：${!this.running ? '已停止' : this.enabled ? '运行中' : '已关闭（内核开关）：适配器已暂停'}`,
+      `数据：${this.root}`,
+      `适配器：${adapters.length ? adapters.map((r) => `${r.id}(${r.state}${r.adapter.addr ? ` ${r.adapter.addr}` : ''})`).join('、') : '无（只装内核）'}`,
+      `用户：${people.length} 个，会话 ${Object.keys(this.state.conversations).length} 个`,
+      `主人：${owner ? `${owner.name || owner.id}（${(owner.identities || []).map((item) => item.address).join(' / ')}）` : '未绑定'}`,
+      `在线：${this.presence.online ? '在线' : '离线'}${this.presence.reason ? `（${this.presence.reason}）` : ''}`,
+    ]
+    return lines.join('\n')
+  }
+}

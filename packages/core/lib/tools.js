@@ -1,0 +1,492 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+
+import { appendOutgoing } from './history.js'
+import { composeSystemPrompt, ownerSystemPrompt } from './persona.js'
+import { registerTool } from './aliases.js'
+
+const OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['ok', 'text'],
+  properties: {
+    ok: { type: 'boolean' },
+    text: { type: 'string' },
+  },
+}
+const render = (_args, value) => [{ type: 'text', text: String(value?.text || (value?.ok ? '完成' : '失败')) }]
+
+const sessionOf = (exec) => String(exec?.agent?.session?.id || exec?.agent?.id || exec?.session?.id || '')
+
+/**
+ * Tools a chat subagent may call: they act on the conversation that agent is
+ * bound to (core maps session → conversation), never on a chat the model names
+ * on its own, unless it passes a chatId it is known to belong to.
+ */
+export function registerCoreTools(ctx, core, { book = null, config = {} } = {}) {
+  const disposers = []
+  const register = (definition) => {
+    const handle = registerTool(ctx, definition, { legacy: config.legacyToolNames !== false })
+    if (typeof handle === 'function') disposers.push(handle)
+  }
+
+  const target = (args, exec) => {
+    const sessionId = sessionOf(exec)
+    if (args?.chatId !== undefined && args.chatId !== null) return core.conversationById(args.chatId)
+    const own = core.conversationForSession(sessionId)
+    return own || null
+  }
+
+  register({
+    name: 'ouk_note',
+    description:
+      'Record a mood or a memory. Call it after you have said everything you want to say, as the last action of the turn. kind="mood": text is "<emotion> <intensity 1-5>/5: 10-25 words in English saying what happened and why". kind="memory": one concrete sentence in English; optional triggers surface it later.',
+    parameters: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['mood', 'memory'] },
+        text: { type: 'string', description: 'Mood: emotion + intensity + 10-25 words in English. Memory: one concrete sentence.' },
+        triggers: { type: 'array', items: { type: 'string' }, description: 'Memory only: keywords that should surface it later' },
+        chatId: { type: 'number', description: 'Optional chat override' },
+      },
+      required: ['kind', 'text'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      const conversation = target(args, exec)
+      if (!conversation) return { ok: false, text: 'I am not in a chat right now, so there is nothing to write down.' }
+      const text = String(args.text || '').trim()
+      if (!text) return { ok: false, text: 'Nothing to record.' }
+      if (args.kind === 'mood') {
+        conversation.mood = text
+        conversation.moodAt = Date.now()
+        await core.save()
+        return { ok: true, text: 'Mood recorded.' }
+      }
+      const line = text.length > 400 ? `${text.slice(0, 399)}…` : text
+      // Memory follows the human, not the window they happen to be writing
+      // from: two adapters talking to the same person share one notebook.
+      const person = conversation.personId ? core.person(conversation.personId) : null
+      const memory = person || conversation
+      memory.memory = memory.memory ? `${memory.memory}\n${line}` : line
+      memory.memories ||= {}
+      for (const trigger of Array.isArray(args.triggers) ? args.triggers.slice(0, 8) : []) {
+        const word = String(trigger || '').trim()
+        if (word) memory.memories[word] = line
+      }
+      await core.save()
+      return { ok: true, text: 'Added to memory.' }
+    },
+  })
+
+  register({
+    name: 'ouk_recall',
+    description: 'Search this conversation\'s raw transcript for an exact word or phrase (a name, a number, an error). Returns the matching lines around it.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        limit: { type: 'number' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      const conversation = target(args, exec)
+      if (!conversation) return { ok: false, text: 'No conversation to search.' }
+      const query = String(args.query || '').trim()
+      if (!query) return { ok: false, text: 'Need a word to look for.' }
+      const limit = Math.min(10, Math.max(1, Number(args.limit) || 5))
+      const needle = query.toLowerCase()
+      const hits = (conversation.history || [])
+        .map((entry, index) => ({ entry, index }))
+        .filter(({ entry }) => String(entry.text || '').toLowerCase().includes(needle))
+        .slice(-limit)
+        .map(({ entry }) => `${entry.role === 'me' ? '我' : entry.name || '对方'}: ${entry.text}`)
+      return { ok: true, text: hits.length ? hits.join('\n') : `Nothing about "${query}" in this chat.` }
+    },
+  })
+
+  register({
+    name: 'ouk_say',
+    description: 'Send one line now, before the turn ends (a quick acknowledgement while working). The normal reply is still sent separately.',
+    parameters: {
+      type: 'object',
+      properties: { text: { type: 'string' }, chatId: { type: 'number' } },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      const conversation = target(args, exec)
+      const text = String(args.text || '').trim()
+      if (!conversation || !text) return { ok: false, text: 'Nothing to send.' }
+      await core.outbound.say(conversation, [text])
+      appendOutgoing(conversation, text)
+      await core.save()
+      return { ok: true, text: 'Sent.' }
+    },
+  })
+
+  register({
+    name: 'ouk_end_turn',
+    description: 'End your own turn immediately. Only after the message you came to send has actually gone out.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute() {
+      return { ok: true, text: 'Turn ended.' }
+    },
+  })
+
+  register({
+    name: 'ouk_schedule',
+    description: 'Set a timed message for yourself: it wakes later, reads the situation then, and decides what to say (possibly nothing). Use for reminders and routines.',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'Why, what to recall when it is due (not sent verbatim)' },
+        afterSeconds: { type: 'number', description: 'Seconds from now' },
+        everySeconds: { type: 'number', description: 'Optional repeat interval, at least 30' },
+        note: { type: 'string' },
+        chatId: { type: 'number' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      const conversation = target(args, exec)
+      if (!conversation) return { ok: false, text: 'I am not in a chat right now, so I cannot schedule anything.' }
+      if (!book) return { ok: false, text: 'Scheduling is not available in this install.' }
+      try {
+        const entry = book.add({
+          conversationKey: conversation.key,
+          adapterId: conversation.adapterId,
+          chatId: conversation.chatId,
+          text: args.text,
+          note: args.note,
+          afterSeconds: Number(args.afterSeconds) || 60,
+          everySeconds: args.everySeconds,
+        })
+        return { ok: true, text: `Scheduled at ${new Date(entry.at).toISOString()}.` }
+      } catch (error) {
+        return { ok: false, text: `Could not schedule it: ${error?.message || error}` }
+      }
+    },
+  })
+
+  register({
+    name: 'ouk_schedules',
+    description: 'List the timed messages queued in this chat.',
+    parameters: { type: 'object', properties: { chatId: { type: 'number' } }, additionalProperties: false },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      const conversation = target(args, exec)
+      const list = book ? book.list(conversation?.key) : []
+      if (!list.length) return { ok: true, text: 'Nothing queued.' }
+      return {
+        ok: true,
+        text: list
+          .map((entry) => `${entry.id.slice(0, 8)} · ${new Date(entry.at).toISOString()}${entry.everySeconds ? ` · every ${entry.everySeconds}s` : ''} · ${entry.text}`)
+          .join('\n'),
+      }
+    },
+  })
+
+  register({
+    name: 'ouk_schedule_cancel',
+    description: 'Cancel a timed message (id prefix is enough).',
+    parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}) {
+      const hit = book?.cancel(args.id)
+      return hit ? { ok: true, text: `Cancelled ${hit.id.slice(0, 8)}.` } : { ok: false, text: 'No such timed message.' }
+    },
+  })
+
+  register({
+    name: 'ouk_wakeup',
+    description: 'Decide when this chat gets its next free moment: "sooner" (half the usual wait), "later" (1.5x), "same".',
+    parameters: {
+      type: 'object',
+      properties: { direction: { type: 'string', enum: ['sooner', 'later', 'same'] } },
+      required: ['direction'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      const conversation = target(args, exec)
+      if (!conversation) return { ok: false, text: 'No conversation to wake.' }
+      const base = Math.max(1, Number(config.wakeEveryMinutes) || 20) * 60_000
+      const floor = Math.max(1, Number(config.wakeMinMinutes) || 1) * 60_000
+      const factor = args.direction === 'sooner' ? 0.5 : args.direction === 'later' ? 1.5 : 1
+      const wait = Math.max(floor, Math.round(base * factor))
+      conversation.wakeAt = Date.now() + wait
+      await core.save()
+      return { ok: true, text: `Next free moment in ${Math.round(wait / 60_000)} minutes.` }
+    },
+  })
+
+  register({
+    name: 'ouk_session_search',
+    description: 'Search the raw transcripts of every past chat for an exact string (a path, an id, an error). Owner only.',
+    parameters: {
+      type: 'object',
+      properties: { query: { type: 'string' }, limit: { type: 'number' } },
+      required: ['query'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      const sessionId = sessionOf(exec)
+      const own = core.conversationForSession(sessionId)
+      if (!own || !core.person(own.personId)?.isOwner) return { ok: false, text: 'Only the owner can search old transcripts.' }
+      const query = String(args.query || '').trim().toLowerCase()
+      if (!query) return { ok: false, text: 'Need a word to look for.' }
+      const limit = Math.min(20, Math.max(1, Number(args.limit) || 8))
+      const hits = []
+      for (const conversation of Object.values(core.state.conversations)) {
+        for (const entry of conversation.history || []) {
+          if (!String(entry.text || '').toLowerCase().includes(query)) continue
+          hits.push(`${conversation.name || conversation.chatId} · ${new Date((entry.ts || 0) * 1000).toLocaleString('zh-CN')} · ${entry.role === 'me' ? '我' : entry.name || '对方'}: ${entry.text}`)
+          if (hits.length >= limit) break
+        }
+        if (hits.length >= limit) break
+      }
+      return { ok: true, text: hits.length ? hits.join('\n') : `Nothing about "${args.query}".` }
+    },
+  })
+
+  const isOwnerSession = (exec) => {
+    const own = core.conversationForSession(sessionOf(exec))
+    return Boolean(own && core.person(own.personId)?.isOwner)
+  }
+
+  register({
+    name: 'ouk_self',
+    description: 'Change the bot\'s own things: nickname, avatar picture, or its persona file (the character it grows from). Owner only.',
+    parameters: {
+      type: 'object',
+      properties: {
+        nickname: { type: 'string', description: 'New display name' },
+        avatar: { type: 'string', description: 'Absolute path of a picture to use as the account avatar' },
+        persona: { type: 'string', description: 'Full replacement text of the persona file (markdown, at least 200 characters)' },
+      },
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      if (!isOwnerSession(exec)) return { ok: false, text: 'Only the owner can change my own things.' }
+      const done = []
+      if (args.nickname) {
+        await core.setDisplayName(String(args.nickname).trim())
+        done.push(`名字改成 ${args.nickname}`)
+      }
+      if (args.avatar) {
+        const source = String(args.avatar)
+        await fs.copyFile(source, path.join(core.root, 'avatar.png'))
+        core.audit('self.avatar', { source })
+        done.push('头像换了')
+      }
+      if (args.persona) {
+        const text = String(args.persona)
+        if (text.trim().length < 200) return { ok: false, text: '人设太短了（至少 200 字），先别换。' }
+        await core.writePrompt('persona', text)
+        done.push('人设换了')
+      }
+      return done.length ? { ok: true, text: done.join('；') } : { ok: false, text: '没给要改什么。' }
+    },
+  })
+
+  register({
+    name: 'ouk_evolve',
+    description: 'Your notebook of lessons about how to be. show = read it, note = add a rule, forget = drop a rule.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['show', 'note', 'forget'] },
+        text: { type: 'string' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}) {
+      const file = path.join(core.root, 'evolve.md')
+      const current = await fs.readFile(file, 'utf8').catch(() => '')
+      const rules = current.split('\n').map((line) => line.trim()).filter((line) => line.startsWith('- '))
+      if (args.action === 'show') return { ok: true, text: rules.length ? rules.join('\n') : '（本子还是空的）' }
+      const text = String(args.text || '').trim()
+      if (!text) return { ok: false, text: '要写什么？' }
+      if (args.action === 'note') {
+        if (rules.includes(`- ${text}`)) return { ok: true, text: '这条已经在本子里了。' }
+        const next = `${[...rules, `- ${text}`].join('\n')}\n`
+        await fs.writeFile(file, next)
+        core.audit('evolve.note', { text })
+        return { ok: true, text: '记下了。' }
+      }
+      if (args.action === 'forget') {
+        const kept = rules.filter((line) => !line.includes(text))
+        if (kept.length === rules.length) return { ok: false, text: '本子里没有这条。' }
+        await fs.writeFile(file, `${kept.join('\n')}\n`)
+        core.audit('evolve.forget', { text })
+        return { ok: true, text: '划掉了。' }
+      }
+      return { ok: false, text: '不认识这个动作。' }
+    },
+  })
+
+  // ── adapter RPC ─────────────────────────────────────────────────────────
+  // Every adapter explains its own native namespace and which of its methods
+  // are reads; the tool description is built from that text and rebuilt
+  // whenever an adapter comes up. The core itself has no method names.
+  const FALLBACK_READS = new Set(['get_config', 'get_contacts'])
+  let rpcHandle = null
+  const registerRpc = () => {
+    const adapters = core.rpcAdapters()
+    const help = adapters.length
+      ? adapters.map((adapter) => `${adapter.displayName} (${adapter.id}):\n${adapter.help}`).join('\n\n')
+      : '(no adapter is attached yet)'
+    if (typeof rpcHandle === 'function') {
+      try { rpcHandle() } catch {}
+    }
+    rpcHandle = registerTool(ctx, {
+      name: 'ouk_rpc',
+      description:
+        `Call the native RPC of a chat adapter, for things no other tool covers. ` +
+        `Arguments: method (snake_case name) and params (array, passed in order). ` +
+        `For adapters that need the account id first, pass it as the first param. ` +
+        `Reads are always allowed; writes and messages are owner-only.\n\n${help}`,
+      parameters: {
+        type: 'object',
+        properties: {
+          adapter: { type: 'string', description: 'Adapter id; defaults to the adapter of this conversation' },
+          method: { type: 'string', description: 'RPC method, e.g. get_config' },
+          params: { type: 'array', description: 'Arguments in order', items: {} },
+        },
+        required: ['method'],
+        additionalProperties: false,
+      },
+      output: { schema: OUTPUT_SCHEMA, render },
+      async execute(args = {}, exec) {
+        const conversation = target(args, exec)
+        const person = conversation?.personId ? core.person(conversation.personId) : null
+        const rpcAdapters = core.rpcAdapters()
+        const own = conversation?.adapterId && rpcAdapters.some((item) => item.id === conversation.adapterId)
+          ? conversation.adapterId
+          : rpcAdapters[0]?.id
+        const adapterId = String(args.adapter || own || '')
+        if (!adapterId) return { ok: false, text: 'No adapter is attached, so there is no RPC to call.' }
+        const method = String(args.method || '').trim()
+        const record = core.adapters.get(adapterId)
+        const reads = new Set(Array.isArray(record?.adapter?.rpcReadOnly) ? record.adapter.rpcReadOnly : FALLBACK_READS)
+        if (!reads.has(method) && !person?.isOwner) {
+          return { ok: false, text: `${method} is a write or a global call; only the owner may do that.` }
+        }
+        try {
+          const value = await core.rpc(adapterId, method, Array.isArray(args.params) ? args.params : [])
+          const text = typeof value === 'string' ? value : JSON.stringify(value ?? null)
+          return { ok: true, text: text.length > 4000 ? `${text.slice(0, 4000)}…` : text }
+        } catch (error) {
+          return { ok: false, text: `${adapterId}.${method}: ${error?.message || error}` }
+        }
+      },
+    }, { legacy: config.legacyToolNames !== false })
+    if (typeof rpcHandle === 'function') disposers.push(rpcHandle)
+  }
+  registerRpc()
+  const offAdapters = core.onAdapterAttach(() => registerRpc())
+  disposers.push(offAdapters)
+
+  register({
+    name: 'ouk_prompt',
+    description: 'Show the system prompt a chat subagent receives: the hardcoded rules plus the persona file. Use to verify a prompt change.',
+    parameters: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['friend', 'owner'] },
+        chatId: { type: 'number' },
+      },
+      additionalProperties: false,
+    },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(args = {}, exec) {
+      const name = core.displayName()
+      const persona = await core.readPrompt('persona')
+      const brief = core.transportBrief()
+      const text = args.kind === 'owner'
+        ? ownerSystemPrompt(persona, '', '你正在和主人说话。', name, brief)
+        : composeSystemPrompt(persona, '', '', name, brief)
+      const conversation = target(args, exec)
+      const tail = conversation
+        ? `\n\n[memory]\n${conversation.memory || '(空)'}\n[mood] ${conversation.mood || '(无)'}\n[recent] ${(conversation.history || []).length} 条`
+        : ''
+      return { ok: true, text: text + tail }
+    },
+  })
+
+  register({
+    name: 'ouk_archive_sessions',
+    description: 'Tidy the session list: keep one live session per person workspace and archive the rest. Owner only.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(_args = {}, exec) {
+      if (!isOwnerSession(exec)) return { ok: false, text: 'Only the owner can tidy sessions.' }
+      if (typeof core.tidySessions !== 'function') return { ok: false, text: 'Nothing to tidy on this host.' }
+      const result = await core.tidySessions({ stopActivity: true })
+      return { ok: true, text: `Archived ${result.archived || 0}, kept ${result.kept || 0}.` }
+    },
+  })
+
+  register({
+    name: 'ouk_workspaces',
+    description: 'Show where each person\'s agent lives: workspace path, the session it is bound to, and how many conversations it serves. Owner only, diagnostics.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(_args = {}, exec) {
+      if (!isOwnerSession(exec)) return { ok: false, text: 'Only the owner can inspect workspaces.' }
+      const lines = []
+      for (const person of Object.values(core.state.people || {})) {
+        const conversations = Object.values(core.state.conversations || {}).filter((item) => item.personId === person.id)
+        const live = conversations.find((item) => item.agentSessionId)
+        lines.push(`${person.isOwner ? '★' : '·'} ${person.name} → ${path.join(core.personDir(person.id), 'workspace')}`)
+        lines.push(`  session: ${live?.agentSessionId || '(none yet)'} · conversations: ${conversations.length}`)
+      }
+      return { ok: true, text: lines.length ? lines.join('\n') : 'No people yet.' }
+    },
+  })
+
+  register({
+    name: 'ouk_start',
+    description: 'Turn the kernel back on after it was stopped (adapters reconnect, timers resume). Owner only.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(_args = {}, exec) {
+      if (!isOwnerSession(exec)) return { ok: false, text: 'Only the owner can start the core.' }
+      await core.setEnabled(true)
+      return { ok: true, text: 'Kernel on.' }
+    },
+  })
+
+  register({
+    name: 'ouk_stop',
+    description: 'Stop the kernel: adapters disconnect and timers pause. Data is kept. Owner only; nothing is said after this turn.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(_args = {}, exec) {
+      if (!isOwnerSession(exec)) return { ok: false, text: 'Only the owner can stop the core.' }
+      await core.setEnabled(false)
+      return { ok: true, text: 'Kernel off. Say my name in the settings page when you want me back.' }
+    },
+  })
+
+  return () => {
+    for (const dispose of disposers) {
+      try {
+        dispose()
+      } catch {}
+    }
+  }
+}

@@ -1,0 +1,107 @@
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+
+/**
+ * Knobs that belong to the core, not to a transport. They live in
+ * `settings.json` next to the state so a settings page can change them without
+ * editing the profile's cordis patch (which is deployment, not taste).
+ */
+export const CORE_SETTINGS = [
+  // Master switch: off means the core is completely silent (adapters stopped,
+  // messages ignored, timers paused) while every piece of data stays put.
+  { key: 'enabled', label: '总开关', kind: 'bool', fallback: true, hidden: true, hint: '关掉后内核完全静默：适配器停用、不再收消息、定时器暂停，数据不动。' },
+  { key: 'displayName', label: '名字', kind: 'text', fallback: '大肥鱼' },
+  { key: 'replyDebounceMs', label: '回复前等多久（毫秒）', kind: 'number', fallback: 1200, min: 0, max: 10_000 },
+  { key: 'wakeEveryMinutes', label: '每个会话多久醒一次（分钟）', kind: 'number', fallback: 20, min: 1, max: 1440 },
+  { key: 'wakeMinMinutes', label: '最快多久醒一次（分钟）', kind: 'number', fallback: 1, min: 1, max: 120 },
+  { key: 'transcriptLimit', label: '最近保留多少条原文', kind: 'number', fallback: 16, min: 2, max: 200 },
+  { key: 'memoryChars', label: '长期记忆上限（字）', kind: 'number', fallback: 3000, min: 200, max: 20_000 },
+  // Off by default: memory is what the model chose to write with ouk_note, not
+  // what a threshold decided to compress.
+  { key: 'memoryAuto', label: '自动压缩旧对话进长期记忆', kind: 'bool', fallback: false },
+  // Friends never get the owner's full access unless this is raised explicitly;
+  // Android has no sandbox, so workspace-write there is danger-full-access or
+  // nothing.
+  { key: 'friendPermissions', label: '好友会话权限', kind: 'text', fallback: 'danger-full-access' },
+  { key: 'agentMaxTokens', label: '子智能体输出上限（token）', kind: 'number', fallback: 8000, min: 0, max: 200_000 },
+  { key: 'agentTimeoutSeconds', label: '子智能体超时（秒）', kind: 'number', fallback: 600, min: 30, max: 7200 },
+  { key: 'sessionTurns', label: '同一会话最多多少轮后换新', kind: 'number', fallback: 20, min: 2, max: 200 },
+  { key: 'continueRetries', label: '被截断时续答几次', kind: 'number', fallback: 2, min: 0, max: 5 },
+  { key: 'continueText', label: '续答指令', kind: 'text', fallback: '接着上面没说完的继续说完，不要重复已经说过的。' },
+  { key: 'quietStart', label: '免打扰开始（HH:MM，空=关）', kind: 'text', fallback: '' },
+  { key: 'quietEnd', label: '免打扰结束（HH:MM，空=关）', kind: 'text', fallback: '' },
+  { key: 'presence', label: '像人在线（适配器决定怎么做）', kind: 'bool', fallback: true },
+  { key: 'presenceIdleMinutes', label: '没人说话多久后离线（分钟）', kind: 'number', fallback: 10, min: 1, max: 1440 },
+  { key: 'retryEveryMinutes', label: '适配器重试间隔（分钟）', kind: 'number', fallback: 30, min: 1, max: 1440 },
+  { key: 'retryMax', label: '适配器最多重试几次', kind: 'number', fallback: 8, min: 0, max: 100 },
+  // Model choices are edited through the model pickers, not as raw text: the
+  // generic settings list hides them (`hidden`) and the client renders them
+  // with a catalog-backed select instead.
+  { key: 'chatProvider', label: '默认对话模型 · provider', kind: 'text', fallback: '', hidden: true },
+  { key: 'chatModel', label: '默认对话模型 · model', kind: 'text', fallback: '', hidden: true },
+  { key: 'chatEffort', label: '默认思考等级（空=模型默认）', kind: 'text', fallback: '', hidden: true },
+  { key: 'utilityProvider', label: '判断模型 · provider', kind: 'text', fallback: '', hidden: true },
+  { key: 'utilityModel', label: '判断模型 · model', kind: 'text', fallback: '', hidden: true },
+  { key: 'utilityEffort', label: '判断模型 · 思考等级', kind: 'text', fallback: '', hidden: true },
+]
+
+const BY_KEY = new Map(CORE_SETTINGS.map((item) => [item.key, item]))
+
+function coerce(spec, value) {
+  if (spec.kind === 'bool') {
+    if (typeof value === 'boolean') return value
+    const text = String(value ?? '').trim().toLowerCase()
+    return text === '1' || text === 'true' || text === 'yes' || text === 'on'
+  }
+  if (spec.kind === 'number') {
+    const number = Number(value)
+    if (!Number.isFinite(number)) return spec.fallback
+    return Math.min(spec.max ?? number, Math.max(spec.min ?? number, Math.round(number)))
+  }
+  return String(value ?? spec.fallback)
+}
+
+/** File-backed settings with a schema, so the page never invents keys. */
+export class SettingsFile {
+  constructor(file, { logger } = {}) {
+    this.file = file
+    this.logger = logger
+    this.values = {}
+    this.load()
+  }
+
+  load() {
+    try {
+      this.values = JSON.parse(fs.readFileSync(this.file, 'utf8')) || {}
+    } catch {
+      this.values = {}
+    }
+    return this
+  }
+
+  get(key) {
+    const spec = BY_KEY.get(key)
+    if (!spec) return undefined
+    return coerce(spec, this.values[key] ?? spec.fallback)
+  }
+
+  all() {
+    const values = {}
+    for (const spec of CORE_SETTINGS) values[spec.key] = this.get(spec.key)
+    return values
+  }
+
+  async save(patch = {}) {
+    for (const [key, value] of Object.entries(patch)) {
+      const spec = BY_KEY.get(key)
+      if (!spec) continue
+      this.values[key] = coerce(spec, value)
+    }
+    await fsp.mkdir(path.dirname(this.file), { recursive: true })
+    const temporary = `${this.file}.tmp`
+    await fsp.writeFile(temporary, JSON.stringify(this.values, null, 2))
+    await fsp.rename(temporary, this.file)
+    return this.all()
+  }
+}

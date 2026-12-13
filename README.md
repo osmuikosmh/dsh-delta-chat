@@ -1,4 +1,108 @@
-# 大肥鱼 Delta Chat
+# 大肥鱼 / Ouk · 2.0
+
+2.0 是正式版：一个**内核**（人、会话、记忆、心情、提示词、设置页）加若干**聊天适配器**（Delta Chat 已自带，QQ/微信同理可接）。升级与安装见下面「安装到 DSH」。
+
+### 文档
+
+| 文档 | 内容 |
+| --- | --- |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 2.0 架构：流水线、身份/权限、记忆、数据布局、设置页 |
+| [docs/ADAPTER-CONTRACT.md](docs/ADAPTER-CONTRACT.md) | 适配器契约：接口、工具、命令、配对、6 条硬规则 |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 开发文档：怎么跑、怎么测、加适配器/工具/设置、调试与踩坑 |
+| [TASKS-ouk.md](TASKS-ouk.md) | 2.0 任务清单 |
+| [docs/RELEASE-2.0.md](docs/RELEASE-2.0.md) | 发布检查单：装到某个 profile 的具体步骤、迁移、回滚 |
+
+## 安装到 DSH
+
+最小可用的做法（以 `~/.dsh/profiles/web` 为例）：
+
+1. 依赖里加两个本地包（`dsh-ouk-core` 自带 `cordis.patch.yml`，会把内核和 Delta Chat 适配器一起插进去）：
+
+   ```jsonc
+   "dependencies": {
+     "dsh-ouk-core": "link:/path/to/dsh_ext/packages/core",
+     "dsh-ouk-delta-chat": "link:/path/to/dsh_ext/packages/delta"
+   },
+   "dsh": { "profile": { "bundles": [ ... , "dsh-ouk-core" ] } }
+   ```
+
+2. 从 `bundles` 里**删掉旧的 `dsh-delta-chat`**（1.x 单体插件）。两个一起装会有两个适配器抢同一个 Delta 账号。
+3. 重启 DSH。首次启动若看到旧的 `~/.dsh/delta-chat/`，会把状态、工作区、提示词、头像、审计复制到 `~/.dsh/ouk/`（源目录不动；可以先 `ouk_migrate` 看计划）。
+4. 打开设置页：只应有 `Ouk core` 一张卡，里面五个 Tab（核心 / 用户 / 提示词 / 记忆 / 时间 / 适配器）；Delta Chat 的卡片在「适配器」Tab 里，默认收起。
+
+数据全在 `~/.dsh/ouk/`，换 profile 不换数据：同一台 DSH 上的任何 profile 只要装了内核，看到的是同一个人、同一批会话、同一份记忆。
+
+2.0 把原来的单体插件拆成两层：
+
+| 包 | 角色 | 装法 |
+|---|---|---|
+| `@dsh-ouk/core`（`packages/core`） | 内核：人、会话、记忆、心情、提示词、设置页。**不碰任何传输** | 必装 |
+| `@dsh-ouk/delta-chat`（`packages/delta`） | Delta Chat 适配器：账号、收发、中转站、联系人 | 要聊 Delta Chat 才装 |
+
+```bash
+# 只装内核（设置页有 Ouk core，但没有能聊天的适配器）
+pnpm dsh plugin add /data/data/com.termux/files/home/dsh_ext/packages/core
+# 加上 Delta Chat
+pnpm dsh plugin add /data/data/com.termux/files/home/dsh_ext/packages/delta
+```
+
+- 数据在 `~/.dsh/ouk/`：`state.json`、`people/<personId>/{workspace,memory}`、`prompts/`、`audit.jsonl`、`adapters/delta-chat/`（账号数据库）。
+- 第一次运行如果检测到旧的 `~/.dsh/delta-chat/`，会**复制**过去（源目录不动）：`chats` 按 `delta-chat:<chatId>` 变成 `conversations`，好友按地址变成 `people`，主人的多个地址合并成一个人。可以先看计划：`ouk_migrate`（默认 dryRun）。
+- 工具前缀从 `delta_chat_*` 改成 `ouk_*`；旧名仍注册为别名，配置 `legacyToolNames: false` 可关。
+- Delta Chat 自己的东西只有适配器知道：`ouk_relay`（中转站）、`ouk_contacts`、`ouk_owner`（主人/指纹）、`ouk_delete`、`ouk_move`、`ouk_delta_status`。内核只认 `adapter.relays()/contacts()` 这些方法。
+
+### 用户与记忆（内核所有）
+
+内核维护唯一的用户表：`people` + `identities`。身份是 `(adapterId, address)`，一个人可以有多个身份；主人是 `isOwner` 标记，在**内核里绑一次**，所有适配器都认。适配器收到消息后调 `resolvePerson({adapterId, address})` 得到 `personId`，跨适配器同一人用 `linkIdentity({personId, adapterId, address})` 合并。
+
+记忆跟着**人**走（state v3）：`person.memory` / `person.memories` / `person.longMemory` 是共享的，对话（conversation）只保留该传输的原文和 `memoryUpto` 水位。这样在 Delta Chat 里聊过的事，换一个适配器接上同一个人，记忆还在。
+
+### 1.x → 2.0 工具对照
+
+| 1.x（`delta_chat_*`） | 2.0（`ouk_*`） | 归属 |
+|---|---|---|
+| start / status / stop | 同 2.0 由插件生命周期管；`ouk_status` 查状态 | core |
+| note / recall / say / end_turn / prompt / rpc | 同名 `ouk_*` | core（`lib/tools.js`） |
+| schedule / schedules / schedule_cancel / wakeup | 同名 `ouk_*` | core（`lib/schedule.js`） |
+| session_search / self / evolve | 同名 `ouk_*` | core |
+| memory（`ouk_memory`） | 记忆由 `MemoryKeeper` 自动压缩，读用 `ouk_recall` | core |
+| — | 引用、@、贴纸随消息进入转写；附件落到 `inbox/`；在线状态由适配器实现 | 适配器 + core |
+| relay / send_file / owner / delete / move / contacts | 同名 `ouk_*` | delta 适配器 |
+| rpc / `ouk_rpc` | `ouk_rpc`：调用适配器原生 RPC，描述由适配器提供；好友只读 | 各适配器 |
+| send_file | `ouk_send_file`（默认发主人最近会话） | delta 适配器 |
+
+2.0 里旧名同样注册为别名（描述前标「（旧名，等价于 ouk_xxx）」），`legacyToolNames: false` 关掉。
+
+### 设置页验证（手动）
+
+```bash
+# 别停当前 3080 的服务，另起一个端口验证 2.0 的界面
+dsh --profile ouk-web        # 需要先给 ouk-web 配好端口
+```
+
+设置页只应有 `Ouk core`（状态/提示词/记忆/时间/适配器五个 Tab）；适配器卡片嵌在「适配器」Tab 里，默认收起。换成没有 delta 的 profile 时，该 Tab 显示「还没有适配器」。
+
+### 冒烟/端到端
+
+```bash
+# 单元测试（59 条）
+node --test packages/core/test packages/delta/test
+
+# 真实 profile 装载：~/dsh/profiles/ouk-e2e 已把两个包 link 进来
+dsh --profile ouk-e2e --dump-config | grep ouk
+dsh --profile ouk-e2e "只回复 boot-check"   # 启动日志里不应有 “did not activate”
+```
+
+`dsh --profile ouk-e2e` 能用就说明两个插件能真实装载（exports、cordis patch、工具 schema 都对）。
+
+### 从 1.x 切过来
+
+1. 停掉旧的：`/delta_chat_stop`（1.x 命令）
+2. 把 profile 的依赖从 `link:.../dsh_ext` 换成 `link:.../dsh_ext/packages/core` + `link:.../dsh_ext/packages/delta`
+3. 重启 DSH；首次启动自动迁移，`~/.dsh/delta-chat` 原样保留
+4. 设置页会看到 `Ouk core`（五个 Tab），Delta Chat 的卡片在「适配器」Tab 里（默认收起）
+
+1.x 的说明留作参考（工具名均为旧名）：
 
 让 DSH 变成一只住在服务器鱼缸里的胖鲸鱼，用自己的 Delta Chat 账号和好友像真人网友一样聊天。
 
@@ -308,3 +412,18 @@ Web GUI 的「设置」里新增了一栏 **Delta Chat**：可以改昵称、主
 | `prompts/persona.md` | 可热改的风格提示词 |
 | `state.json` | 账号、联系人、记忆、心情、定时消息 |
 | `audit.jsonl` | 事件日志（排查用） |
+
+## 适配器契约
+
+`packages/core` 只说三件事：**收消息、发消息、谁是主人**。其余全在适配器：
+
+| 适配器提供 | 内核负责 |
+|---|---|
+| `start/stop/send/typing/markRead` | 排队、去重、记忆、心情、子智能体 |
+| `brief()` 传输说明 | 拼进系统提示词的 `[Transport]` |
+| `tools()` 工具 | 挂载 + owner 闸门（`access` 控制好友可见） |
+| `commands()` 斜杠命令 | 识别 `/name arg` + owner 闸门 + `/help` |
+| `chatList/contacts/chatMembers/sendReaction` | 通过工具暴露给模型 |
+| 地址/指纹 | `person.identities[]`、`/pair 六位码` |
+
+完整规则见 `docs/ADAPTER-CONTRACT.md`，进度见 `TASKS-ouk.md`。

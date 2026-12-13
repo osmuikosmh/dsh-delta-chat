@@ -1,0 +1,322 @@
+import path from 'node:path'
+
+import { AgentBridge, serviceOf } from './agent-bridge.js'
+import { composeSystemPrompt, friendPrompt, nowParts } from './persona.js'
+import { personWorkspaceTitle, renameSessionTitle } from './sessions.js'
+
+/** person + conversation in the shape the prompt builders expect. */
+export function conversationView(conversation, person) {
+  return {
+    chatId: conversation.chatId,
+    name: conversation.name || person?.name || conversation.address || 'friend',
+    addr: conversation.address || '',
+    isGroup: Boolean(conversation.isGroup),
+    history: conversation.history || [],
+    memory: person?.memory || conversation.memory || '',
+    longMemory: person?.longMemory || conversation.longMemory || '',
+    memories: { ...(conversation.memories || {}), ...(person?.memories || {}) },
+    mood: conversation.mood || '',
+    moodAt: conversation.moodAt || 0,
+    owner: Boolean(person?.isOwner || conversation.owner),
+  }
+}
+
+/** The model may answer with several short messages; blank lines separate them. */
+const MAX_FILES = 3
+
+/** Line markers that never reach the other side: they are stripped (2.0 uses tools for these). */
+const SKIP_LINES = [
+  /^\s*[\[【]\s*(?:不回|跳过|不说|沉默|skip|silent)\s*[\]】]\s*[:：]?\s*$/i,
+  /^\s*[（(]\s*(?:不回|跳过|不说|沉默|skip|silent)\s*[）)]\s*[:：]?\s*$/i,
+]
+const MOOD_LINES = [
+  /^\s*[\[【]\s*(?:心情|mood)\s*[\]】]\s*[:：]?\s*(.+?)\s*$/i,
+  /^\s*(?:心情|心里话|mood)\s*[:：]\s*(.+?)\s*$/i,
+]
+const MEMORY_LINES = [
+  /^\s*[\[【]\s*(?:记忆|memory)\s*[\]】]\s*[:：]?\s*(.+?)\s*$/i,
+  /^\s*(?:记忆|memory)\s*[:：]\s*(.+?)\s*$/i,
+]
+const FILE_LINE = /^\s*[\[【]\s*(?:附件|文件|图片|attachment|file|image)\s*[\]】]\s*(.+?)\s*(?:\|\s*(.*))?$/i
+
+/** Strip provider tool-call scaffolding before anything reaches the chat. */
+export function sanitizeOutgoing(raw) {
+  let text = String(raw ?? '')
+  text = text.replace(/<\/?(?:tool_call|tool_calls|arg_value|invoke|parameter|function_call)s?\b[^>]*>/gi, '')
+  text = text.replace(/<\|?\|?(?:tool_call|arg_value)[^>]*>/gi, '')
+  text = text.replace(/\n{3,}/g, '\n\n')
+  return text.trim()
+}
+
+/** What a mid-turn assistant message may say out loud: markers removed, and
+ * nothing at all when the step only said [不回]. */
+export function midText(raw) {
+  const cleaned = splitReply(raw)
+  if (cleaned.skip) return ''
+  return String(cleaned.text || '').trim()
+}
+
+/**
+ * Split one plain-text answer into what gets sent and what stays private.
+ * Same protocol as 1.x master: marker lines are stripped, `[不回]` means send
+ * nothing, and everything else is body text (blank lines separate bubbles).
+ */
+export function splitReply(raw) {
+  const lines = sanitizeOutgoing(raw).replace(/\r\n?/g, '\n').split('\n')
+  let mood = ''
+  let memory = ''
+  let skip = false
+  const files = []
+  const kept = []
+  for (const line of lines) {
+    if (SKIP_LINES.some((pattern) => pattern.test(line))) {
+      skip = true
+      continue
+    }
+    const moodMatch = MOOD_LINES.map((pattern) => pattern.exec(line)).find(Boolean)
+    if (moodMatch) {
+      if (!mood) mood = moodMatch[1].slice(0, 160)
+      continue
+    }
+    const memoryMatch = MEMORY_LINES.map((pattern) => pattern.exec(line)).find(Boolean)
+    if (memoryMatch) {
+      if (!memory) memory = memoryMatch[1].slice(0, 240)
+      continue
+    }
+    const fileMatch = FILE_LINE.exec(line)
+    if (fileMatch) {
+      const file = fileMatch[1].trim()
+      if (file && files.length < MAX_FILES) {
+        files.push({ path: file.slice(0, 300), caption: String(fileMatch[2] || '').trim().slice(0, 200) })
+      }
+      continue
+    }
+    const inline = /^(.*?)[\[【]\s*(心情|记忆|mood|memory)\s*[\]】]\s*[:：]?\s*(.+)$/i.exec(line)
+    if (inline && inline[1].trim()) {
+      if (inline[2] === '心情' || /^mood$/i.test(inline[2])) {
+        if (!mood) mood = inline[3].trim().slice(0, 160)
+      } else if (!memory) {
+        memory = inline[3].trim().slice(0, 240)
+      }
+      kept.push(inline[1].trimEnd())
+      continue
+    }
+    kept.push(line)
+  }
+  return { text: kept.join('\n').replace(/\n{3,}/g, '\n\n').trim(), mood, memory, files, skip }
+}
+
+/** Long lines are cut at punctuation so one bubble never becomes a wall. */
+export function splitLongMessage(text, max = 90) {
+  const value = String(text || '').trim()
+  if (value.length <= max) return value ? [value] : []
+  const chunks = []
+  let rest = value
+  while (rest.length > max) {
+    let cut = -1
+    for (const mark of ['。', '！', '？', '；', '\n', '，', ' ']) {
+      const index = rest.lastIndexOf(mark, max)
+      if (index > cut) cut = index
+    }
+    if (cut < max * 0.45) cut = max
+    else cut += 1
+    chunks.push(rest.slice(0, cut).trim())
+    rest = rest.slice(cut).trim()
+  }
+  if (rest) chunks.push(rest)
+  return chunks.filter(Boolean)
+}
+
+/** Blank lines separate bubbles; at most `limit` bubbles, the tail joins the last. */
+export function normalizeMessages(raw, limit = 4, { splitParagraphs = true, splitLong = true } = {}) {
+  let list = []
+  if (Array.isArray(raw)) list = raw
+  else if (typeof raw === 'string' && raw.trim()) list = splitParagraphs ? raw.split(/\n{2,}/) : [raw]
+  const cleaned = []
+  for (let item of list) {
+    if (item && typeof item === 'object') item = item.text ?? item.content ?? ''
+    let text = String(item || '').trim()
+    if (!text) continue
+    text = text
+      .replace(/^[-*•]\s*/, '')
+      .replace(/^(?:大肥鱼|我|鱼鱼|回复)\s*[:：]\s*/u, '')
+      .replace(/^["“](.*)["”]$/s, '$1')
+      .replace(/\*\*(.*?)\*\*/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\u200b/g, '')
+      .trim()
+    if (!text) continue
+    if (!splitLong) { cleaned.push(text); continue }
+    for (const part of splitLongMessage(text)) cleaned.push(part)
+  }
+  if (cleaned.length > limit) {
+    const head = cleaned.slice(0, limit - 1)
+    head.push(cleaned.slice(limit - 1).join(' '))
+    return head
+  }
+  return cleaned
+}
+
+/** The brain's whole text answer -> the bubbles the transport should send. */
+export function parseReplyText(raw, { splitParagraphs = true, splitLong = true } = {}) {
+  const reply = splitReply(raw)
+  // A skip marker wins over any text: the bot chose not to answer this one.
+  const messages = reply.skip ? [] : normalizeMessages(reply.text, 4, { splitParagraphs, splitLong })
+  return { messages, files: reply.files, mood: reply.mood, memory: reply.memory, skip: reply.skip || (!messages.length && !reply.files.length) }
+}
+
+/**
+ * The brain turns "a message arrived" into "what to say".
+ *
+ * Two layers: this module owns prompts and per-person agents; the actual model
+ * call is either an injected `ask` (tests) or an {@link AgentBridge} bound to
+ * the person's own workspace, so a friend's conversation can never see the
+ * owner's files.
+ */
+export function createBrain(core, { ctx = null, config = {}, logger, ask = null } = {}) {
+  const bridges = new Map()
+  const timeoutMs = () => Math.max(30_000, Number(core.setting('agentTimeoutSeconds') || 600) * 1000)
+  const maxTokens = () => Number(core.setting('agentMaxTokens')) || undefined
+
+  const style = async () => core.readPrompt('persona').catch(() => '')
+
+  const systemFor = async (person, conversation = null) => {
+    const persona = await style()
+    return composeSystemPrompt(
+      persona,
+      '',
+      person?.isOwner ? '你正在和主人说话。' : '',
+      core.displayName(),
+      core.transportBrief(conversation?.adapterId || null),
+    )
+  }
+
+  function bridgeFor(conversation, person) {
+    const key = conversation.key
+    if (bridges.has(key)) return bridges.get(key)
+    const agents = ctx ? serviceOf(ctx, 'agents') : null
+    if (!agents) return null
+    const selection = () => core.selectionFor(person)
+    const bridge = new AgentBridge(ctx, {
+      logger,
+      selection,
+      cwd: path.join(core.personDir(person?.id || conversation.personId), 'workspace'),
+      // Readable ids, master-style: the adapter and chat are in the name, so a
+      // session in the GUI can be traced back without guessing.
+      sessionPrefix: `ouk-${String(conversation.adapterId).replace(/[^a-zA-Z0-9_-]/g, '-')}-${String(conversation.chatId).replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      // The GUI groups sessions by workspace; the title is what the person
+      // sees, so it says whose agent this is instead of "大肥鱼" three times.
+      workspaceTitle: personWorkspaceTitle(core, person),
+      // Come back to the session this conversation used last time.
+      resumeId: conversation.agentSessionId || null,
+      resumeTurns: Number(conversation.agentTurns) || 0,
+      permissions: person?.isOwner ? 'danger-full-access' : friendPermissions(core),
+      maxTokens: maxTokens(),
+      sessionTurns: Number(core.setting('sessionTurns')) || 20,
+      timeoutMs: timeoutMs(),
+      // A stable fingerprint: the clock inside the prompt must not look like an
+      // edit, or every turn would mint a new session.
+      systemKey: () => `${person?.id || ''}:${conversation.key}`,
+      onSession: (sessionId) => {
+        core.setConversationSession(conversation.key, sessionId)
+        renameSessionTitle(ctx, core, sessionId, {
+          kind: person?.isOwner ? 'owner' : 'friend',
+          chat: conversationView(conversation, person),
+        })
+        scheduleTidy(core, ctx)
+      },
+      onTurns: (turns) => core.setConversationTurns?.(conversation.key, turns),
+      systemPrompt: () => bridge.__system || '',
+    })
+    bridges.set(key, bridge)
+    return bridge
+  }
+
+  /** Heuristic: the model stopped mid-sentence (a cut-off at the token cap). */
+  function looksTruncated(text) {
+    const body = String(text || '').trim()
+    if (!body) return false
+    if (/[，,、：:（(—]$/.test(body)) return true
+    return body.length > 120 && !/[。！？!?…~」』"”.)]$/.test(body)
+  }
+
+  async function finish(text, askMore) {
+    let out = String(text || '')
+    const retries = Math.max(0, Number(core.setting('continueRetries')) || 0)
+    for (let round = 0; round < retries && looksTruncated(out); round += 1) {
+      let more = ''
+      try {
+        more = String((await askMore()) || '').trim()
+      } catch {
+        break
+      }
+      if (!more) break
+      out = `${out.replace(/\s+$/, '')}${more}`
+    }
+    return out
+  }
+
+  return async function brain(message, { conversation, person, onChunk = null }) {
+    const view = conversationView(conversation, person)
+    const prompt = friendPrompt({
+      chat: view,
+      items: [{ text: message.message.text, name: view.name }],
+      now: nowParts(),
+      transport: core.adapterLabel(conversation.adapterId),
+    })
+    const system = await systemFor(person, conversation)
+    let text = ''
+    let askMore = null
+    const asText = (answer) => (typeof answer === 'string' ? answer : String(answer?.text ?? ''))
+    if (ask) {
+      text = asText(await ask({ prompt, system, conversation, person }))
+      askMore = async () => asText(await ask({ prompt: core.setting('continueText'), system, conversation, person }))
+    } else {
+      const bridge = bridgeFor(conversation, person)
+      if (!bridge) return []
+      bridge.__system = system
+      // Speak each assistant message as it lands: text written before a tool
+      // call goes out immediately, and the final text is whatever follows.
+      // Mid-turn text obeys the same markers as the final reply: a step that
+      // says nothing but [不回] must not reach the chat, and a mood note is
+      // never spoken aloud.
+      bridge.onMidText = (chunk) => {
+        try {
+          const visible = midText(chunk)
+          if (visible) onChunk?.(visible)
+        } catch {}
+      }
+      text = asText(await bridge.ask(prompt, { timeoutMs: timeoutMs() }))
+      askMore = () => bridge.followup(core.setting('continueText'))
+    }
+    text = await finish(text, askMore)
+    // Same as 1.x (master): blank lines separate bubbles, long text is split
+    // at punctuation. Text written before a tool call was already sent as its
+    // own message, so this only handles what came after the last tool call.
+    return parseReplyText(text).messages
+  }
+}
+
+/**
+ * What a friend's session may do. `read-only` by default; on hosts without a
+ * working sandbox (Android, for one) `workspace-write` cannot be enforced, so
+ * the honest alternatives are `read-only` or `danger-full-access`.
+ */
+let tidyTimer = null
+/** Coalesce: several new sessions at once must not each run a cleanup. */
+function scheduleTidy(core, ctx) {
+  if (tidyTimer) return
+  tidyTimer = setTimeout(async () => {
+    tidyTimer = null
+    try {
+      const { tidyWorkspaces, liveSessions } = await import('./sessions.js')
+      await tidyWorkspaces(ctx, core, { keepByPerson: liveSessions(core) })
+    } catch {}
+  }, 3000)
+  tidyTimer.unref?.()
+}
+
+function friendPermissions(core) {
+  const value = String(core.setting('friendPermissions') || 'danger-full-access')
+  return ['read-only', 'workspace-write', 'danger-full-access'].includes(value) ? value : 'danger-full-access'
+}

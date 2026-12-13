@@ -71,6 +71,17 @@ export function apply(ctx, rawConfig = {}) {
   const config = loadConfig(rawConfig)
   const service = new DeltaChatService(ctx, config, ctx.logger)
   const disposers = []
+  // 2.0 names every tool `ouk_*`; the old `delta_chat_*` names stay registered
+  // for one release so saved prompts and habits keep working.
+  const legacyToolNames = rawConfig?.legacyToolNames !== false
+  const registerTool = (def) => {
+    const disposer = ctx.tools.register(def)
+    if (legacyToolNames && String(def.name || '').startsWith('ouk_')) {
+      const legacyName = def.name.replace(/^ouk_/, 'delta_chat_')
+      try { ctx.tools.register({ ...def, name: legacyName, description: `（旧名，等价于 ${def.name}）${def.description || ''}` }) } catch {}
+    }
+    return disposer
+  }
 
   const start = async (_args = {}, exec = {}) => {
     try {
@@ -202,8 +213,8 @@ export function apply(ctx, rawConfig = {}) {
     }
   }
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_start',
+  disposers.push(registerTool({
+    name: 'ouk_start',
     description:
       'Start the Delta Chat plugin service. The first run requests a chatmail account, builds an invite link, and then chats with friends on Delta Chat like a person. Each chat gets its own background subagent (created on demand after start, destroyed on stop); it looks things up with web_search / web_fetch by itself instead of guessing from the prompt. Once an owner is bound, private commands from the owner run unconditionally with the full DSH toolset; everyone else gets a workspace folder (`~/.dsh/delta-chat/users/<address>/`) where they may read, write and pack files, with commands filtered by a denylist (interpreters, network, download, device info, process tools) and out-of-workspace paths refused. Starting can take 1-4 minutes and returns the account and invite link.',
     parameters: {
@@ -216,8 +227,8 @@ export function apply(ctx, rawConfig = {}) {
     timeoutMs: 300_000,
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_stop',
+  disposers.push(registerTool({
+    name: 'ouk_stop',
     description: 'Stop the Delta Chat plugin: disconnect the Delta Chat core and stop sending or receiving messages.',
     parameters: {
       type: 'object',
@@ -243,8 +254,8 @@ export function apply(ctx, rawConfig = {}) {
     }
   }
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_archive_sessions',
+  disposers.push(registerTool({
+    name: 'ouk_archive_sessions',
     description: 'Archive the throwaway DSH sessions left by the plugin thinking, so they leave the "Ungrouped" list (the ones still in use are skipped).',
     parameters: {
       type: 'object',
@@ -256,8 +267,8 @@ export function apply(ctx, rawConfig = {}) {
     timeoutMs: 60_000,
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_workspaces',
+  disposers.push(registerTool({
+    name: 'ouk_workspaces',
     description: 'Debug: show which workspace each subagent session of this run is attached to.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: { schema: OUTPUT_SCHEMA, render },
@@ -268,8 +279,8 @@ export function apply(ctx, rawConfig = {}) {
     timeoutMs: 15_000,
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_evolve',
+  disposers.push(registerTool({
+    name: 'ouk_evolve',
     description:
       'Your own notebook of lessons about how to be (what lands, what reads as clingy, what you keep getting wrong). show = read it, note = add one short rule, forget = drop a rule, reflect = rewrite it from recent conversations.',
     parameters: {
@@ -318,8 +329,8 @@ export function apply(ctx, rawConfig = {}) {
     timeoutMs: 140_000,
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_status',
+  disposers.push(registerTool({
+    name: 'ouk_status',
     description: 'Show the Delta Chat plugin status: account address, invite link, owner binding code, chat statistics and the last error.',
     parameters: {
       type: 'object',
@@ -331,8 +342,8 @@ export function apply(ctx, rawConfig = {}) {
     timeoutMs: 15_000,
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_rpc',
+  disposers.push(registerTool({
+    name: 'ouk_rpc',
     description:
       'Call a Delta Chat core JSON-RPC method directly (for anything the plugin does not wrap). method is the core method name (e.g. get_contact, send_reaction), params is the argument array. The owner may call anything; friends are limited to their own chats and contacts, while read-only queries are unrestricted.',
     parameters: {
@@ -349,8 +360,8 @@ export function apply(ctx, rawConfig = {}) {
     timeoutMs: 130_000,
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_note',
+  disposers.push(registerTool({
+    name: 'ouk_note',
     description:
       'Record the assistant\'s own mood or a memory about the other person. This replaces the old [mood]/[memory] text markers, so the message body contains only what should be said.',
     parameters: {
@@ -378,8 +389,8 @@ export function apply(ctx, rawConfig = {}) {
     timeoutMs: 15_000,
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_prompt',
+  disposers.push(registerTool({
+    name: 'ouk_prompt',
     description:
       'Show the system prompt a chat subagent actually receives: the hardcoded rules plus the style file prompts/persona.md, and optionally the compressed memory and last few messages of a chat. Use it to verify a prompt change instead of asking the model.',
     parameters: {
@@ -395,8 +406,8 @@ export function apply(ctx, rawConfig = {}) {
     timeoutMs: 15_000,
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_recall',
+  disposers.push(registerTool({
+    name: 'ouk_recall',
     description:
       'Deeper memory for this very chat: archived Delta Chat agent sessions of the conversation you are in (never anyone else\'s, the owner included). action=search greps those transcripts for a keyword and returns snippets; action=memory greps the memory pages kept in this chat\'s workspace (short one-line facts, by person); action=list shows this chat\'s archived sessions; action=open takes one out of the archive, action=close puts it back. Check the Delta Chat transcript first; when it is not detailed enough, search here, then open the session the snippet came from.',
     parameters: {
@@ -430,8 +441,8 @@ export function apply(ctx, rawConfig = {}) {
     timeoutMs: 120_000,
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_session_search',
+  disposers.push(registerTool({
+    name: 'ouk_session_search',
     description:
       'Search the raw transcripts of past chats for an exact string (a path, a GUID, an error message, a number). Use when someone asks about something old and memory does not have it verbatim. Owner only.',
     parameters: {
@@ -465,8 +476,8 @@ export function apply(ctx, rawConfig = {}) {
     },
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_end_turn',
+  disposers.push(registerTool({
+    name: 'ouk_end_turn',
     description:
       'End your own turn immediately. Call it only after the message you came to send has actually gone out (your text is delivered as you write it) and after delta_chat_note when you have a mood to record. Everything already written has been delivered; anything you would write afterwards is skipped. Calling it before writing anything is refused, because the other side would just see silence. Only the chat subagent of this plugin can call it.',
     parameters: {
@@ -489,8 +500,8 @@ export function apply(ctx, rawConfig = {}) {
     },
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_wakeup',
+  disposers.push(registerTool({
+    name: 'ouk_wakeup',
     description:
       'Decide when this chat gets its next free moment. Call it once at the end of every free moment: "sooner" wakes you after half the usual wait, "later" after one and a half times, "same" keeps the configured rhythm. You choose only the direction - the settings page owns the rhythm and the fastest allowed gap. It does not send a message and does not read anything.',
     parameters: {
@@ -516,8 +527,8 @@ export function apply(ctx, rawConfig = {}) {
     timeoutMs: 15_000,
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_say',
+  disposers.push(registerTool({
+    name: 'ouk_say',
     description:
       'Send one line through the Delta Chat account before the current turn ends (progress, or answering something that arrived mid-turn). The chat subagent calls it when it wants to speak while working; the message goes out immediately and the final reply is still sent separately.',
     parameters: {
@@ -543,8 +554,8 @@ export function apply(ctx, rawConfig = {}) {
     timeoutMs: 120_000,
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_relay',
+  disposers.push(registerTool({
+    name: 'ouk_relay',
     description:
       'Manage the relays of the Delta Chat account: one account can have several addresses on different chatmail relays, and it receives on any of them. Use it when the owner wants another relay, a different server, or a backup address. action=list shows them, add requests one (target is a domain such as nine.testrun.org), login attaches an existing mailbox, set chooses the address new friends enter through, remove deletes one. Owner only.',
     parameters: {
@@ -596,8 +607,8 @@ export function apply(ctx, rawConfig = {}) {
     timeoutMs: 260_000,
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_self',
+  disposers.push(registerTool({
+    name: 'ouk_self',
     description:
       'Change the bot\'s own things: its nickname, its avatar picture, or its own persona file (the character it grows from). Owner only. persona replaces the whole file, so send the full text, not a diff.',
     parameters: {
@@ -630,8 +641,8 @@ export function apply(ctx, rawConfig = {}) {
     timeoutMs: 120_000,
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_send_file',
+  disposers.push(registerTool({
+    name: 'ouk_send_file',
     description:
       'Send an image or file from this machine through the Delta Chat account. Defaults to the owner chat that last gave an instruction; chatId overrides it.',
     parameters: {
@@ -660,8 +671,8 @@ export function apply(ctx, rawConfig = {}) {
     timeoutMs: 180_000,
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_schedule',
+  disposers.push(registerTool({
+    name: 'ouk_schedule',
     description:
       'Give the assistant a moment to wake up and think later: when due, it reads the situation then and decides what to say - possibly nothing. Use this for "remind me in X minutes", "tell me in half an hour", "wake me at nine every day" instead of writing plugins or background processes.',
     parameters: {
@@ -701,8 +712,8 @@ export function apply(ctx, rawConfig = {}) {
     },
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_schedules',
+  disposers.push(registerTool({
+    name: 'ouk_schedules',
     description: 'List the timed messages queued by the Delta Chat plugin (owner only).',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: { schema: OUTPUT_SCHEMA, render },
@@ -721,8 +732,8 @@ export function apply(ctx, rawConfig = {}) {
     },
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_schedule_cancel',
+  disposers.push(registerTool({
+    name: 'ouk_schedule_cancel',
     description: 'Cancel a queued timed message of the plugin (owner only); the id may be a prefix.',
     parameters: {
       type: 'object',
@@ -741,8 +752,8 @@ export function apply(ctx, rawConfig = {}) {
     },
   }))
 
-  disposers.push(ctx.tools.register({
-    name: 'delta_chat_owner',
+  disposers.push(registerTool({
+    name: 'ouk_owner',
     description:
       'Show or set the owner of the Delta Chat plugin (address or public-key fingerprint). Only private messages from the owner account unlock the full DSH assistant mode with unconditional commands (bash, file access, search); everyone else gets ordinary chat, where the subagent vets every step and system access is blocked. Pass address to bind, or clear/empty to unbind.',
     parameters: {
@@ -760,9 +771,9 @@ export function apply(ctx, rawConfig = {}) {
   }))
 
   const commands = [
-    { name: 'delta_chat_start', description: 'Start the Delta Chat plugin service', run: start },
-    { name: 'delta_chat_stop', description: 'Stop the Delta Chat plugin service', run: stop },
-    { name: 'delta_chat_status', description: 'Show the Delta Chat plugin status', run: statusTool },
+    { name: 'ouk_start', description: 'Start the Delta Chat plugin service', run: start },
+    { name: 'ouk_stop', description: 'Stop the Delta Chat plugin service', run: stop },
+    { name: 'ouk_status', description: 'Show the Delta Chat plugin status', run: statusTool },
   ]
   for (const command of commands) {
     disposers.push(ctx.commands.register({
