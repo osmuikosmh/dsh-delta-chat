@@ -71,5 +71,5 @@ test('the memory editor dialog is actually mounted, not just built', () => {
   // flipped state and nothing appeared.
   assert.match(source, /const editForm = editDialog/, 'editForm is built')
   assert.match(source, /\n\s+editForm,\n/, 'editForm is rendered by its component')
-  assert.match(source, /createPortal\(editDialog, document\.body\)/, 'dialog escapes the transformed settings page')
+  assert.match(source, /createPortal\(editDialog, themeHost\(wrapRef\.current\)/, 'dialog escapes the transformed settings page into the themed ancestor')
 })

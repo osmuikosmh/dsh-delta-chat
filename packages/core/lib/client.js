@@ -10,6 +10,22 @@ window.__ModuleLoader__.load({
       try { return require("react-dom").createPortal } catch { return null }
     })()
 
+    /**
+     * Theme variables are set on an app-shell element, not on <body>, so a
+     * portal into body renders with no colours at all (a black veil and no
+     * dialog). Walk up from our own node to the nearest themed ancestor.
+     */
+    function themeHost(node) {
+      let element = node
+      while (element && element !== document.body) {
+        try {
+          if (getComputedStyle(element).getPropertyValue("--dsw-alias-bg-layer-1").trim()) return element
+        } catch {}
+        element = element.parentElement
+      }
+      return document.body
+    }
+
     const API = "/dsh-ouk/api"
 
     // DSH web components, when the host provides them. The adapter card is a
@@ -209,10 +225,11 @@ const TAB_ICONS = {
       width: "min(680px, 100%)",
       maxHeight: "82vh",
       overflowY: "auto",
-      background: "var(--dsw-alias-bg-layer-1)",
-      border: "0.5px solid var(--dsw-alias-border-l4)",
-      borderRadius: "var(--dsw-radius-md)",
-      boxShadow: "var(--dsw-elevation-soft)",
+      background: "var(--dsw-alias-bg-layer-1, #1b1b1f)",
+      color: "var(--dsw-alias-label-primary, #f2f2f4)",
+      border: "0.5px solid var(--dsw-alias-border-l4, rgba(255,255,255,0.12))",
+      borderRadius: "var(--dsw-radius-md, 12px)",
+      boxShadow: "var(--dsw-elevation-soft, 0 18px 48px rgba(0,0,0,0.45))",
       padding: 16,
       display: "flex",
       flexDirection: "column",
@@ -565,6 +582,7 @@ const TAB_ICONS = {
      * collapsed and shows only how much is inside until it is expanded.
      */
     function MemoryEditor({ person, onClose }) {
+      const wrapRef = useRef(null)
       const [stats, setStats] = useState({
         items: Number(person.memoryCount) || 0,
         longMemoryChars: Number(person.longMemoryChars) || 0,
@@ -892,7 +910,7 @@ const TAB_ICONS = {
           h(Button, { variant: "primary", size: "sm", disabled: busy === "save", onClick: save }, busy === "save" ? TEXTS.saving : TEXTS.save))))
         : null
       const editForm = editDialog
-        ? (createPortal ? createPortal(editDialog, document.body) : editDialog)
+        ? (createPortal ? createPortal(editDialog, themeHost(wrapRef.current) || document.body) : editDialog)
         : null
 
       const itemCard = (item) => h("div", { key: item.id, style: css.memCard },
@@ -908,7 +926,7 @@ const TAB_ICONS = {
           h("button", { type: "button", style: css.iconButton, title: TEXTS.edit, onClick: () => beginItem(item) }, icon("M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z")),
           deleteButton({ kind: "item", id: item.id })))
 
-      return h("div", { style: css.wrap },
+      return h("div", { style: css.wrap, ref: wrapRef },
         editForm,
         h("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 } },
           h(Button, { variant: "outline", size: "sm", onClick: onClose }, TEXTS.back),
