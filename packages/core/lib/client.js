@@ -909,6 +909,7 @@ const TAB_ICONS = {
           deleteButton({ kind: "item", id: item.id })))
 
       return h("div", { style: css.wrap },
+        editForm,
         h("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 } },
           h(Button, { variant: "outline", size: "sm", onClick: onClose }, TEXTS.back),
           h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, `${TEXTS.memoryOf} ${person.name || person.id}`)),

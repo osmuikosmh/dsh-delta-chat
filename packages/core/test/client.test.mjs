@@ -64,3 +64,12 @@ test('the section renders before any data arrives', () => {
   const tree = sections[0].Component({})
   assert.equal(tree.type, 'div', 'renders a container instead of throwing')
 })
+
+test('the memory editor dialog is actually mounted, not just built', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  // Building `editForm` and never returning it was a real bug: the pencil icon
+  // flipped state and nothing appeared.
+  assert.match(source, /const editForm = editDialog/, 'editForm is built')
+  assert.match(source, /\n\s+editForm,\n/, 'editForm is rendered by its component')
+  assert.match(source, /createPortal\(editDialog, document\.body\)/, 'dialog escapes the transformed settings page')
+})
