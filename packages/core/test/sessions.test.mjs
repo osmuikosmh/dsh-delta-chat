@@ -105,3 +105,22 @@ test('title refresh follows the newest friend message', async () => {
   assert.equal(renameSessionTitle(ctx, core, 's-1', { kind: 'friend', chat: { history } }), true)
   assert.equal(renamed[0], '[对话] 今天天气怎么样，帮我看下外面是不是下雨了')
 })
+
+test('ungrouped sessions are exactly the ones no workspace owns', async () => {
+  const { archiveUngrouped } = sessions
+  const archived = []
+  const ctx = {
+    get: (name) => (name === 'sessions'
+      ? { list: () => ['s-owned', 's-loose', 's-gone', 's-live'] }
+      : name === 'workspaceRegistry'
+        ? {
+          list: () => [{ path: '/w', sessionIds: ['s-owned'] }],
+          archivedSessionIds: ['s-gone'],
+          archiveSession: async (id) => { archived.push(id) },
+        }
+        : null),
+  }
+  const result = await archiveUngrouped(ctx, { audit() {} }, { keep: ['s-live'] })
+  assert.deepEqual(archived, ['s-loose'])
+  assert.deepEqual(result.candidates, ['s-loose'])
+})

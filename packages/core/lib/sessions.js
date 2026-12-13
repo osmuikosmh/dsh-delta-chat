@@ -127,3 +127,39 @@ export function renameSessionTitle(ctx, core, sessionId, { kind = 'friend', chat
     return false
   }
 }
+
+/**
+ * Sessions the GUI has nowhere to put: not owned by any workspace and not
+ * archived yet ("Ungrouped" in the sidebar). Archiving them is bookkeeping,
+ * not deletion - the transcripts stay on disk.
+ */
+export async function archiveUngrouped(ctx, core, { keep = [] } = {}) {
+  const registry = serviceOf(ctx, 'workspaceRegistry')
+  const sessions = serviceOf(ctx, 'sessions')
+  if (!registry?.archiveSession || !sessions?.list) {
+    core?.audit?.('sessions.ungrouped_skipped', { reason: 'no-service' })
+    return { candidates: [], archived: 0, failed: 0, skipped: 'no-service' }
+  }
+  const accounted = new Set()
+  for (const workspace of registry.list() || []) {
+    for (const id of workspace.sessionIds || []) accounted.add(String(id))
+  }
+  const archivedIds = new Set((registry.archivedSessionIds || []).map(String))
+  const protect = new Set(keep.map(String))
+  const candidates = (sessions.list() || [])
+    .map((session) => String(session?.id ?? session))
+    .filter((id) => id && !accounted.has(id) && !archivedIds.has(id) && !protect.has(id))
+  let archived = 0
+  let failed = 0
+  for (const id of candidates) {
+    try {
+      await registry.archiveSession(id, { stopActivity: true })
+      archived += 1
+    } catch (error) {
+      failed += 1
+      core?.audit?.('sessions.archive_failed', { sessionId: id, error: String(error?.message || error) })
+    }
+  }
+  core?.audit?.('sessions.ungrouped', { candidates: candidates.length, archived, failed })
+  return { candidates, archived, failed }
+}

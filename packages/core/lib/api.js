@@ -443,6 +443,10 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
             core.audit?.('sessions.tidy_manual', result)
             return reply(res, 200, { ok: true, result, state: await state() })
           }
+          if (body.action === 'archiveUngrouped') {
+            const result = await (core.archiveUngrouped?.() || Promise.resolve({ archived: 0 }))
+            return reply(res, 200, { ok: true, result, state: await state() })
+          }
           if (body.action === 'migrate') {
             const report = await core.migrate({ dryRun: body.dryRun !== false })
             return reply(res, 200, { ok: true, report })

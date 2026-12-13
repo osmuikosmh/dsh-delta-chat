@@ -4,7 +4,7 @@ import { Outbound } from './lib/outbound.js'
 import { registerCoreApi } from './lib/api.js'
 import { createBrain } from './lib/brain.js'
 import { createJudge, installJudgeGate } from './lib/judge.js'
-import { tidyWorkspaces, liveSessions, renameSessionTitle } from './lib/sessions.js'
+import { tidyWorkspaces, liveSessions, renameSessionTitle, archiveUngrouped } from './lib/sessions.js'
 import { AgentBridge, serviceOf } from './lib/agent-bridge.js'
 import { MemoryKeeper } from './lib/memory.js'
 import { fadeMood } from './lib/mood.js'
@@ -75,6 +75,7 @@ export function apply(ctx, rawConfig = {}) {
     .catch((error) => ctx.logger?.warn?.(`[ouk] tidy: ${error?.message || error}`))
   // The settings page button and the automatic pass share one implementation.
   core.tidySessions = (options = {}) => tidyWorkspaces(ctx, core, { keepByPerson: liveSessions(core), ...options })
+  core.archiveUngrouped = (options = {}) => archiveUngrouped(ctx, core, { keep: Object.values(liveSessions(core)), ...options })
   // The settings page can switch the core off and on at runtime.
   core.onChange((change) => {
     if (change.reason !== 'enabled') return
