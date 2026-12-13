@@ -120,7 +120,7 @@ test('ungrouped sessions are exactly the ones no workspace owns', async () => {
         }
         : null),
   }
-  const result = await archiveUngrouped(ctx, { audit() {} }, { keep: ['s-live'] })
+  const result = await archiveUngrouped(ctx, { root: '/nonexistent-ouk/.dsh/ouk', audit() {} }, { keep: ['s-live'] })
   assert.deepEqual(archived, ['s-loose'])
   assert.deepEqual(result.candidates, ['s-loose'])
 })

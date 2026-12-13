@@ -6,6 +6,7 @@
  * resumed next time instead of minting a new one.
  */
 
+import fs from 'node:fs'
 import path from 'node:path'
 
 import { sessionTitleText } from './title.js'
@@ -128,6 +129,33 @@ export function renameSessionTitle(ctx, core, sessionId, { kind = 'friend', chat
   }
 }
 
+/** Session ids that exist on disk (`~/.dsh/sessions/<workspace-key>/<id>`). */
+function storedSessionIds(core) {
+  const root = path.join(path.dirname(String(core?.root || path.join(process.env.HOME || '', '.dsh', 'ouk'))), 'sessions')
+  const out = []
+  let groups = []
+  try {
+    groups = fs.readdirSync(root, { withFileTypes: true }).filter((item) => item.isDirectory())
+  } catch {
+    return out
+  }
+  for (const group of groups) {
+    const dir = path.join(root, group.name)
+    let entries = []
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true }).filter((item) => item.isDirectory())
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
+      const file = path.join(dir, entry.name, 'session.v4.jsonl.zstd')
+      const legacy = path.join(dir, entry.name, 'session.v4.jsonl')
+      if (fs.existsSync(file) || fs.existsSync(legacy)) out.push(entry.name)
+    }
+  }
+  return out
+}
+
 /**
  * Sessions the GUI has nowhere to put: not owned by any workspace and not
  * archived yet ("Ungrouped" in the sidebar). Archiving them is bookkeeping,
@@ -146,8 +174,12 @@ export async function archiveUngrouped(ctx, core, { keep = [] } = {}) {
   }
   const archivedIds = new Set((registry.archivedSessionIds || []).map(String))
   const protect = new Set(keep.map(String))
-  const candidates = (sessions.list() || [])
-    .map((session) => String(session?.id ?? session))
+  // `sessions.list()` only knows the sessions this process has opened; the
+  // sidebar also shows stored ones, so the transcript folders are the honest
+  // source of truth.
+  const known = new Set((sessions.list() || []).map((session) => String(session?.id ?? session)))
+  for (const id of storedSessionIds(core)) known.add(id)
+  const candidates = [...known]
     .filter((id) => id && !accounted.has(id) && !archivedIds.has(id) && !protect.has(id))
   let archived = 0
   let failed = 0
