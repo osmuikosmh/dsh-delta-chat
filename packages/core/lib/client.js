@@ -1860,7 +1860,7 @@ const TAB_ICONS = {
                 h("span", { style: css.label }, when),
                 h("span", { style: css.badge }, repeat),
                 h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } },
-                  entry.personName ? `${entry.personName} · ${entry.chatName}` : (entry.chatName || TEXTS.scheduleNoTarget)),
+                  entry.personName && entry.personName !== entry.chatName ? `${entry.personName} · ${entry.chatName}` : (entry.chatName || TEXTS.scheduleNoTarget)),
                 h(Button, { variant: "outline", size: "sm", onClick: () => openSchedule(entry) }, TEXTS.scheduleEdit),
                 h(Button, {
                   variant: "outline", size: "sm",
