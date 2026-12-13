@@ -147,3 +147,12 @@ test('master semantics: blank lines split, long text splits at punctuation', asy
   const long = '很长的一句话'.repeat(30)
   assert.ok(parseReplyText(long).messages.length > 1)
 })
+
+test('mid-turn text never leaks markers and a silent step says nothing', async () => {
+  const { midText } = await import('../lib/brain.js')
+  assert.equal(midText('[不回]'), '')
+  assert.equal(midText('  [不回]  '), '')
+  assert.equal(midText('好的，我看看\n[心情] 平静'), '好的，我看看')
+  assert.equal(midText('[记忆] 他喜欢猫'), '')
+  assert.equal(midText('说一句\n\n再说一句'), '说一句\n\n再说一句')
+})

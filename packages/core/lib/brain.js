@@ -48,6 +48,14 @@ export function sanitizeOutgoing(raw) {
   return text.trim()
 }
 
+/** What a mid-turn assistant message may say out loud: markers removed, and
+ * nothing at all when the step only said [不回]. */
+export function midText(raw) {
+  const cleaned = splitReply(raw)
+  if (cleaned.skip) return ''
+  return String(cleaned.text || '').trim()
+}
+
 /**
  * Split one plain-text answer into what gets sent and what stays private.
  * Same protocol as 1.x master: marker lines are stripped, `[不回]` means send
@@ -269,7 +277,15 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       bridge.__system = system
       // Speak each assistant message as it lands: text written before a tool
       // call goes out immediately, and the final text is whatever follows.
-      bridge.onMidText = (chunk) => { try { onChunk?.(chunk) } catch {} }
+      // Mid-turn text obeys the same markers as the final reply: a step that
+      // says nothing but [不回] must not reach the chat, and a mood note is
+      // never spoken aloud.
+      bridge.onMidText = (chunk) => {
+        try {
+          const visible = midText(chunk)
+          if (visible) onChunk?.(visible)
+        } catch {}
+      }
       text = asText(await bridge.ask(prompt, { timeoutMs: timeoutMs() }))
       askMore = () => bridge.followup(core.setting('continueText'))
     }
