@@ -23,10 +23,10 @@ test('a transport registers a factory and the core owns the lifecycle', async ()
   assert.equal(core.adapters.get('loopback')?.state, 'up')
 
   await core.setAdapterEnabled('loopback', false)
-  assert.equal(core.adapters.has('loopback'), false, 'switching it off unloads the transport')
+  assert.equal(core.adapters.get('loopback')?.state, 'disabled', 'switching it off stops the transport')
   await core.setAdapterEnabled('loopback', true)
-  assert.equal(core.adapters.get('loopback')?.state, 'up', 'switching it on loads it again')
-  assert.equal(created.length, 2)
+  assert.equal(core.adapters.get('loopback')?.state, 'up', 'switching it on starts it again')
+  assert.equal(created.length, 1, 'the same transport instance is reused')
   await core.stop()
 })
 

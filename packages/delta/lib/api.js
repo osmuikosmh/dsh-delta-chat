@@ -24,24 +24,19 @@ function readBody(req, limit = 64 * 1024) {
 }
 
 /** The Delta Chat adapter's own settings page backing. */
-export async function registerDeltaApi({ ctx, core, adapter: adapterSource, webServer, logger }) {
+export async function registerDeltaApi({ ctx, core, adapter, webServer, logger }) {
   if (!webServer || typeof webServer.register !== 'function') return null
-  const adapterOf = () => (typeof adapterSource === 'function' ? adapterSource() : adapterSource)
-  const state = async () => {
-    const adapter = adapterOf()
-    if (!adapter) return { ok: true, running: false, disabled: true, addr: null, accountId: null, invite: null, dataDir: null, transports: [], settings: {}, schema: DELTA_SETTINGS }
-    return {
-      ok: true,
-      running: Boolean(adapter.running),
-      addr: adapter.addr || null,
-      accountId: adapter.accountId ?? null,
-      invite: adapter.invite || null,
-      dataDir: adapter.dataDir,
-      transports: typeof adapter.relays === 'function' ? await adapter.relays() : [],
-      settings: adapter.settings.load().all(),
-      schema: DELTA_SETTINGS,
-    }
-  }
+  const state = async () => ({
+    ok: true,
+    running: Boolean(adapter.running),
+    addr: adapter.addr || null,
+    accountId: adapter.accountId ?? null,
+    invite: adapter.invite || null,
+    dataDir: adapter.dataDir,
+    transports: typeof adapter.relays === 'function' ? await adapter.relays() : [],
+    settings: adapter.settings.load().all(),
+    schema: DELTA_SETTINGS,
+  })
 
   return webServer.register({
     kind: 'exact',
@@ -51,17 +46,17 @@ export async function registerDeltaApi({ ctx, core, adapter: adapterSource, webS
         if (req.method === 'POST') {
           const body = JSON.parse((await readBody(req)) || '{}')
           if (body.action === 'saveSettings') {
-            const values = await adapterOf().settings.save(body.values || {})
+            const values = await adapter.settings.save(body.values || {})
             core.audit('delta.settings', { keys: Object.keys(body.values || {}) })
             return reply(res, 200, { ok: true, values, state: await state() })
           }
           if (body.action === 'restart') {
-            await adapterOf()?.stop?.().catch(() => {})
+            await adapter.stop().catch(() => {})
             await core.attachAdapter(adapter)
             return reply(res, 200, await state())
           }
           if (body.action === 'stop') {
-            await core.setAdapterEnabled('delta-chat', false).catch(() => {})
+            await core.detachAdapter(adapter.id).catch(() => {})
             return reply(res, 200, await state())
           }
           return reply(res, 400, { ok: false, error: `未知动作 ${body.action}` })
