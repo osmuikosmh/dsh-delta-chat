@@ -30,10 +30,14 @@ const SETTINGS_CSS = `
 /* Tab strip: copied from dsh-claude-style — one row that stretches, a 3-column
    grid once the strip is narrow, so labels are never truncated. */
 .ouk-strip{container-type:inline-size;align-self:stretch;font-size:13px}
-.ouk-tabs{display:flex;width:100%;box-sizing:border-box;flex-wrap:wrap;gap:4px;padding:4px;border-radius:12px;background:rgba(120,120,128,.03);border:1px solid var(--dsw-alias-border-l1)}
-.ouk-tabs>[role=tab]{flex:1 1 0;min-width:max-content;padding:4px 8px;font-size:inherit;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:5px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;position:relative;box-sizing:border-box;font-family:inherit}
-.ouk-tabs>[role=tab]:hover:not([data-active]){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
-.ouk-tabs>[role=tab][data-active]{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(0,0,0,.10),0 0 0 .5px rgba(0,0,0,.06)}
+.ouk-tabs{display:flex;width:100%;box-sizing:border-box;flex-wrap:wrap;gap:2px;padding:2px;border-radius:9px;background:var(--dsw-alias-interactive-bg-hover);position:relative}
+.ouk-tabs>[role=tab]{flex:1 1 0;min-width:max-content;padding:4px 8px;font-size:inherit;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:5px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;position:relative;box-sizing:border-box;font-family:inherit;transition:background-color .12s,color .12s}
+.ouk-tabs>[role=tab]:hover:not([data-active]){color:var(--dsw-alias-label-primary)}
+.ouk-tabs>[role=tab][data-active]{color:var(--dsw-alias-label-primary);background:transparent}
+/* Sliding focus pill, same device as dsh-claude-style: one absolutely
+   positioned layer whose transform/size transition whenever the tab changes. */
+.ouk-tabs[data-ouk-pill]:before{content:"";position:absolute;left:0;top:0;z-index:0;border-radius:7px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 1px 2px rgba(0,0,0,.10),0 0 0 .5px rgba(0,0,0,.06);width:var(--ouk-pill-w,0px);height:var(--ouk-pill-h,0px);transform:translate(var(--ouk-pill-x,0px),var(--ouk-pill-y,0px));pointer-events:none;transition:transform .24s cubic-bezier(.22,.61,.36,1),width .24s cubic-bezier(.22,.61,.36,1),height .24s cubic-bezier(.22,.61,.36,1)}
+.ouk-tabs>[role=tab]{z-index:1}
 .ouk-tab-icon{flex:none;width:14px;height:14px}
 @container (max-width: 39em){.ouk-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.ouk-tabs>[role=tab]{min-width:0}}
 /* Page swap: the leaving page is a cropped DOM clone; both layers run the
@@ -1187,6 +1191,10 @@ const TAB_ICONS = {
       const [openAdapter, setOpenAdapter] = useState(false)
       const [adapterBodyHeight, setAdapterBodyHeight] = useState(0)
       const adapterBodyRef = React.useRef(null)
+      const tabsRef = React.useRef(null)
+      const pillSeeded = React.useRef(false)
+      const [pill, setPill] = useState(null)
+      const [pillReady, setPillReady] = useState(false)
       const rowsRef = React.useRef(null)
       const leavingRef = React.useRef(null)
       const leavingTimer = React.useRef(null)
@@ -1284,6 +1292,36 @@ const TAB_ICONS = {
       const [style, setStyle] = useState("")
       const [busy, setBusy] = useState("")
       const [editor, setEditor] = useState(null)
+
+      // The pill is measured from the live tab, then parked on it; the CSS
+      // transition does the glide, so no rAF loop is needed.
+      React.useLayoutEffect(() => {
+        const measure = () => {
+          const host = tabsRef.current
+          const node = host?.querySelector(`[data-ouk-tab="${editor ? "__none__" : tab}"]`)
+          if (!host || !node) return setPill(null)
+          setPill({
+            x: node.offsetLeft,
+            y: node.offsetTop,
+            w: node.offsetWidth,
+            h: node.offsetHeight,
+          })
+          if (!pillSeeded.current) {
+            pillSeeded.current = true
+            // Park it on the tab first, only then enable the transition.
+            requestAnimationFrame(() => setPillReady(true))
+          }
+        }
+        measure()
+        if (typeof ResizeObserver === "function" && tabsRef.current) {
+          const observer = new ResizeObserver(measure)
+          observer.observe(tabsRef.current)
+          return () => observer.disconnect()
+        }
+        window.addEventListener("resize", measure)
+        return () => window.removeEventListener("resize", measure)
+      }, [tab, editor])
+
 
       // The settings dialog scrolls in the first child of its
       // `[data-slot="settings.section"]` wrapper. `overflow-y: scroll` there
@@ -1696,7 +1734,13 @@ const TAB_ICONS = {
           h("div", { style: css.intro }, TEXTS.intro)),
         h("style", { "data-plugin-css": "dsh-ouk-core/settings.css" }, SETTINGS_CSS),
         h("div", { className: "ouk-strip" },
-          h("div", { className: "ouk-tabs", role: "tablist" }, TAB_IDS.map(tabButton))),
+          h("div", {
+            ref: tabsRef,
+            className: "ouk-tabs",
+            role: "tablist",
+            "data-ouk-pill": pill && pillReady ? "" : undefined,
+            style: pill ? { "--ouk-pill-x": `${pill.x}px`, "--ouk-pill-y": `${pill.y}px`, "--ouk-pill-w": `${pill.w}px`, "--ouk-pill-h": `${pill.h}px` } : undefined,
+          }, TAB_IDS.map(tabButton))),
         h("div", { className: "ouk-pages" },
           h("div", { ref: leavingRef, className: "ouk-leaving", "aria-hidden": true }),
           h("fieldset", {
