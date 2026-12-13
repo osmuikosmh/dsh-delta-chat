@@ -137,16 +137,24 @@ export class DeltaChatAdapter {
     await this.rpc.start()
     const account = await this.#ensureAccount()
     await this.rpc.call('start_io', [this.accountId], { timeoutMs: 60_000 })
+    // Read receipts are what keeps the other side's green dot lit after we
+    // read; make sure the account did not inherit a client that turned them off.
+    await this.rpc.call('set_config', [this.accountId, 'send_read_receipts', '1'], { timeoutMs: 15_000 })
+      .catch((error) => this.core.audit('adapter.delta.receipts_failed', { error: cleanError(error) }))
     this.core.audit('adapter.delta.ready', { accountId: this.accountId, addr: this.addr })
     this.#loop()
     return this
   }
 
   /**
-   * Delta Chat has no presence: the old trick is to react to the last message
-   * of every single chat with an empty reaction list. Nothing appears in the
-   * UI, but the core records activity, so the other side sees the bot as
-   * recently online instead of asleep.
+   * Delta Chat's green dot is not presence: it means "this contact did
+   * something in the last ten minutes" (message, read receipt, reaction).
+   * Read receipts cover the case where somebody writes; between messages the
+   * only invisible-ish interaction left is a reaction, and an empty reaction
+   * list is a no-op that never reaches the other side. So: react to our own
+   * latest message with one emoji, then take it back a few seconds later. The
+   * other side records the interaction (dot lights up) and the bubble only
+   * flickers once per period.
    */
   async setOnline(online, { reason = '' } = {}) {
     this.online = Boolean(online)
@@ -157,30 +165,41 @@ export class DeltaChatAdapter {
     if (!this.online || !this.running) return
     const every = Number(this.settings.get('seenPingSeconds')) || 0
     if (!(every > 0)) return
-    this.#seenPing().catch(() => {})
+    this.#presencePulse().catch(() => {})
     this.presenceTimer = setInterval(() => {
-      this.#seenPing().catch(() => {})
+      this.#presencePulse().catch(() => {})
     }, every * 1000)
     this.presenceTimer.unref?.()
     this.core.audit('adapter.delta.online', { reason, every })
   }
 
-  async #seenPing() {
+  async #presencePulse() {
     if (!this.running || !this.rpc) return
     const accountId = this.accountId
     const entries = await this.rpc.call('get_chatlist_entries', [accountId, 0, null, null], { timeoutMs: 20_000 })
     const items = await this.rpc.call('get_chatlist_items_by_entries', [accountId, entries], { timeoutMs: 20_000 })
-    let sent = 0
+    let lit = 0
     for (const item of Object.values(items || {})) {
       if (item?.kind !== 'ChatListItem') continue
       if (item.chatType !== 'Single' || item.isDeviceChat) continue
       if (!item.lastMessageId) continue
+      const messageId = Number(item.lastMessageId)
       try {
-        await this.rpc.call('send_reaction', [accountId, item.lastMessageId, []], { timeoutMs: 15_000 })
-        sent += 1
-      } catch { /* a chat that refuses the reaction is simply skipped */ }
+        const raw = await this.rpc.call('get_messages', [accountId, [messageId]], { timeoutMs: 15_000 })
+        const message = Array.isArray(raw) ? raw[0] : raw?.[messageId] ?? raw?.[String(messageId)]
+        const sender = String(message?.sender?.address || '').toLowerCase()
+        // Reacting to the friend's own message would look like an answer, so
+        // only touch messages this account wrote.
+        if (sender && sender !== String(this.addr || '').toLowerCase()) continue
+        await this.rpc.call('send_reaction', [accountId, messageId, ['👍']], { timeoutMs: 15_000 })
+        lit += 1
+        const undo = setTimeout(() => {
+          this.rpc?.call('send_reaction', [accountId, messageId, []], { timeoutMs: 10_000 }).catch(() => {})
+        }, 6000)
+        undo.unref?.()
+      } catch { /* one stubborn chat must not stop the rest */ }
     }
-    if (sent) this.core.audit('adapter.delta.seen_ping', { chats: sent })
+    if (lit) this.core.audit('adapter.delta.presence_pulse', { chats: lit })
   }
 
   async stop() {
