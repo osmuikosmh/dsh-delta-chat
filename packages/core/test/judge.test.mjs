@@ -37,8 +37,8 @@ function fakeCtx(answer) {
 test('read-only tools never reach the judge model', async () => {
   const ctx = fakeCtx('{"allow":true,"reason":"ok"}')
   const judge = createJudge({ ctx, core: fakeCore() })
-  assert.ok(READ_ONLY_TOOLS.has('read'))
-  const verdict = await judge({ tool: 'read', args: { file_path: '/etc/passwd' }, workspace: '/w' })
+  assert.ok(READ_ONLY_TOOLS.has('web_search'))
+  const verdict = await judge({ tool: 'web_search', args: { queries: ['ouk'] }, workspace: '/w' })
   assert.equal(verdict.allow, true)
   assert.equal(ctx.calls.length, 0)
 })
@@ -131,7 +131,42 @@ test('a delta plus the assembled block is not appended twice', async () => {
     }),
   }
   const judge = createJudge({ ctx, core: fakeCore() })
-  const verdict = await judge({ tool: 'bash', args: { command: 'cat /etc/passwd' }, workspace: '/w' })
+  const verdict = await judge({ tool: 'bash', args: { command: 'cat notes.md' }, workspace: '/w' })
   assert.equal(verdict.allow, false)
   assert.match(verdict.reason, /工作区外/)
+})
+
+test('a friend may not read outside its workspace', async () => {
+  const judge = createJudge({ ctx: { get: () => null }, core: fakeCore() })
+  const denied = await judge({ tool: 'read', args: { path: '/etc/passwd' }, workspace: '/workspace/p1' })
+  assert.equal(denied.allow, false)
+  assert.match(denied.reason, /工作区/)
+
+  const escape = await judge({ tool: 'read', args: { path: '../../other/secret' }, workspace: '/workspace/p1' })
+  assert.equal(escape.allow, false)
+
+  const inside = await judge({ tool: 'read', args: { path: 'notes/todo.md' }, workspace: '/workspace/p1' })
+  assert.equal(inside.allow, true)
+})
+
+test('writes outside the workspace are refused before the model is asked', async () => {
+  let asked = 0
+  const ctx = { get: () => ({ stream() { asked += 1; return (async function* () {})() } }) }
+  const judge = createJudge({ ctx, core: fakeCore() })
+  const result = await judge({ tool: 'write', args: { path: '/sdcard/x.txt', text: 'hi' }, workspace: '/workspace/p1' })
+  assert.equal(result.allow, false)
+  assert.equal(asked, 0)
+})
+
+test('a shell command naming /etc or /sdcard is refused without asking the model', async () => {
+  let asked = 0
+  const ctx = { get: () => ({ stream() { asked += 1; return (async function* () {})() } }) }
+  const judge = createJudge({ ctx, core: fakeCore() })
+  const denied = await judge({ tool: 'bash', args: { command: 'cat /etc/passwd' }, workspace: '/w/p1' })
+  assert.equal(denied.allow, false)
+  assert.match(denied.reason, /工作区之外/)
+  assert.equal(asked, 0)
+
+  const relative = await judge({ tool: 'bash', args: { command: 'cat notes/todo.md' }, workspace: '/w/p1' })
+  assert.notEqual(relative.reason, undefined)
 })

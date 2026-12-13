@@ -6,15 +6,65 @@
  * default for every failure mode: no judge, a broken answer, a timeout.
  */
 
+import fs from 'node:fs'
 import path from 'node:path'
 
-/** Tools that only read: never worth a model call. */
+/** Tools that touch the filesystem: their paths must stay inside the workspace. */
+export const PATH_TOOLS = new Set([
+  'read', 'read_image', 'glob', 'grep', 'list', 'ls', 'view',
+  'write', 'edit', 'apply_patch', 'present', 'ouk_send_file',
+])
+
+/** Tools that only read and take no path: never worth a model call. */
 export const READ_ONLY_TOOLS = new Set([
-  'read', 'glob', 'grep', 'list', 'ls', 'view', 'search', 'web_search', 'web_fetch',
+  'search', 'web_search', 'web_fetch',
   'ouk_note', 'ouk_recall', 'ouk_say', 'ouk_end_turn', 'ouk_wakeup', 'ouk_schedules',
   'ouk_schedule', 'ouk_prompt', 'ouk_status', 'ouk_session_search', 'ouk_contacts',
   'ouk_evolve', 'ouk_self', 'ouk_move', 'ouk_delete', 'ouk_relay',
 ])
+
+function realPath(target) {
+  try {
+    return fs.realpathSync(target)
+  } catch {
+    try {
+      const dir = fs.realpathSync(path.dirname(target))
+      return path.join(dir, path.basename(target))
+    } catch {
+      return path.resolve(target)
+    }
+  }
+}
+
+/** True when `candidate` resolves to `root` or something below it. */
+export function insideWorkspace(root, candidate) {
+  const base = realPath(String(root || '.'))
+  const target = realPath(path.resolve(base, String(candidate || '.')))
+  return target === base || target.startsWith(`${base}${path.sep}`)
+}
+
+/** Every path-shaped argument a filesystem tool was given. */
+export function pathsOf(args) {
+  const out = []
+  const walk = (value) => {
+    if (typeof value === 'string') {
+      if (value && value !== '.' && !value.startsWith('http://') && !value.startsWith('https://')) out.push(value)
+      return
+    }
+    if (Array.isArray(value)) { value.forEach(walk); return }
+    if (value && typeof value === 'object') Object.values(value).forEach(walk)
+  }
+  walk(args)
+  return out
+}
+
+/** Places a friend's shell must never reach, even read-only. */
+const SECRET_ROOTS = ['/etc', '/root', '/sdcard', '/proc', '/sys', '/data/data', '/storage']
+
+/** Absolute paths named inside a shell command or code snippet. */
+function absolutePathsIn(text) {
+  return String(text || '').match(/\/(?:[\w.+@-]+\/)*[\w.+@-]+/g) || []
+}
 
 /** The judge only ever answers this one shape. */
 function firstJsonObject(text) {
@@ -80,9 +130,35 @@ export function createJudge({ ctx, core, logger = null }) {
   return async function judgeTool({ tool, args, workspace }) {
     const name = String(tool || '')
     if (!name) return { allow: false, reason: '没有工具名' }
-    if (READ_ONLY_TOOLS.has(name)) return { allow: true, reason: '只读工具' }
 
     const root = path.resolve(String(workspace || '.'))
+    // File access is decided here, not by the model: a friend may read and
+    // write inside its own workspace, never above it.
+    if (PATH_TOOLS.has(name)) {
+      const outside = pathsOf(args).filter((value) => path.isAbsolute(value) || value.includes('..'))
+        .filter((value) => !insideWorkspace(root, value))
+      if (outside.length) {
+        core?.audit?.('judge.path_denied', { tool: name, path: outside[0].slice(0, 200) })
+        return { allow: false, reason: `只能在这个人的工作区里操作：${outside[0]}` }
+      }
+      if (['read', 'read_image', 'list', 'ls', 'view', 'grep', 'glob'].includes(name)) {
+        return { allow: true, reason: '工作区内的只读操作' }
+      }
+    }
+    if (READ_ONLY_TOOLS.has(name)) return { allow: true, reason: '只读工具' }
+
+    // Shell and code can name any path; refuse the obvious ones outright so a
+    // sleepy judge model cannot wave `/etc/passwd` through.
+    if (name === 'bash' || name === 'run_code' || name === 'shell' || name === 'pwsh') {
+      const script = String(args?.command ?? args?.code ?? args?.script ?? '')
+      const touched = absolutePathsIn(script).filter((value) => !insideWorkspace(root, value))
+      const secret = touched.find((value) => SECRET_ROOTS.some((prefix) => value === prefix || value.startsWith(`${prefix}/`)))
+      if (secret) {
+        core?.audit?.('judge.path_denied', { tool: name, path: secret.slice(0, 200) })
+        return { allow: false, reason: `这个位置在工作区之外：${secret}` }
+      }
+    }
+
     const serialised = JSON.stringify(args ?? {}).slice(0, 4000)
     const key = `${name}\u0000${serialised}`
     if (approved.has(key)) return { allow: true, reason: '同样的调用刚刚批准过' }
