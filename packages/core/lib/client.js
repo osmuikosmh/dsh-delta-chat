@@ -4,6 +4,11 @@ window.__ModuleLoader__.load({
     const React = require("react")
     const { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } = React
     const h = React.createElement
+    // Dialogs must escape the settings page's transform (tab animations) and
+    // its scroll container, or `position: fixed` lands somewhere invisible.
+    const createPortal = (() => {
+      try { return require("react-dom").createPortal } catch { return null }
+    })()
 
     const API = "/dsh-ouk/api"
 
@@ -866,7 +871,7 @@ const TAB_ICONS = {
               h(Button, { variant: "primary", size: "sm", disabled: busy === "long", onClick: saveLong }, busy === "long" ? TEXTS.saving : TEXTS.save))))
         : null
 
-      const editForm = editing ? h("div", { style: css.modalBackdrop, onClick: () => setEditing(null) },
+      const editDialog = editing ? h("div", { style: css.modalBackdrop, onClick: () => setEditing(null), onMouseDown: (event) => event.stopPropagation() },
         h("div", { style: css.modalPanel, onClick: (event) => event.stopPropagation() },
         h("div", { style: { ...css.label, fontSize: 15 } }, editing.kind === "item" ? TEXTS.editMemoryItem : TEXTS.editHistoryEntry),
         h("textarea", {
@@ -885,6 +890,9 @@ const TAB_ICONS = {
         h("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8 } },
           h(Button, { variant: "outline", size: "sm", onClick: () => setEditing(null) }, TEXTS.cancel),
           h(Button, { variant: "primary", size: "sm", disabled: busy === "save", onClick: save }, busy === "save" ? TEXTS.saving : TEXTS.save))))
+        : null
+      const editForm = editDialog
+        ? (createPortal ? createPortal(editDialog, document.body) : editDialog)
         : null
 
       const itemCard = (item) => h("div", { key: item.id, style: css.memCard },
