@@ -43,3 +43,21 @@ test('presence can be switched off in the settings file', async () => {
   assert.equal(core.status().presence.online, true)
   await core.stop()
 })
+
+test('an adapter that comes up later is told the core is still online', async () => {
+  const home = tempDir('ouk-presence2-')
+  process.env.DSH_HOME = home
+  const core = new OukCore(quiet)
+  await core.start()
+  await core.setPresence(true, { reason: 'running' })
+  const calls = []
+  await core.attachAdapter({
+    id: 'late',
+    displayName: 'Late',
+    capabilities: { presence: true },
+    setOnline: async (online) => { calls.push(online) },
+  })
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.deepEqual(calls, [true])
+  await core.stop()
+})

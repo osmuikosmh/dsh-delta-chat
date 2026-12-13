@@ -351,6 +351,11 @@ export class OukCore {
       record.status.state = 'up'
       delete record.status.error
       this.#notify('adapter', { adapterId: record.id, state: 'up', addr: record.adapter?.addr || null })
+      // Presence is a health signal ("the service is running"), so an adapter
+      // that comes up while the core is online must be told right away.
+      if (this.presence.online && this.setting('presence') && record.capabilities?.presence && typeof record.adapter?.setOnline === 'function') {
+        record.adapter.setOnline(true, { reason: this.presence.reason || 'running' }).catch(() => {})
+      }
       return true
     } catch (error) {
       record.state = 'down'
