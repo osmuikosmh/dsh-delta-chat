@@ -27,6 +27,34 @@ const SETTINGS_CSS = `
 .ouk-select{height:32px;padding:0 8px}
 .ouk-textarea{min-height:180px;padding:10px 12px;resize:vertical;line-height:1.6;font-family:var(--ds-font-family-code)}
 .ouk-select:focus,.ouk-textarea:focus{border-color:var(--dsw-alias-state-business-primary)}
+/* Tab strip: copied from dsh-claude-style — one row that stretches, a 3-column
+   grid once the strip is narrow, so labels are never truncated. */
+.ouk-strip{container-type:inline-size;align-self:stretch;font-size:13px}
+.ouk-tabs{display:flex;width:100%;box-sizing:border-box;flex-wrap:wrap;gap:4px;padding:4px;border-radius:12px;background:rgba(120,120,128,.03);border:1px solid var(--dsw-alias-border-l1)}
+.ouk-tabs>[role=tab]{flex:1 1 0;min-width:max-content;padding:4px 8px;font-size:inherit;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:5px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;position:relative;box-sizing:border-box;font-family:inherit}
+.ouk-tabs>[role=tab]:hover:not([data-active]){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
+.ouk-tabs>[role=tab][data-active]{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(0,0,0,.10),0 0 0 .5px rgba(0,0,0,.06)}
+.ouk-tab-icon{flex:none;width:14px;height:14px}
+@container (max-width: 39em){.ouk-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.ouk-tabs>[role=tab]{min-width:0}}
+/* Page swap: the leaving page is a cropped DOM clone; both layers run the
+   same decelerating fade+shift+focus-pull as dsh-claude-style. */
+.ouk-pages{position:relative}
+.ouk-leaving{position:absolute;top:0;left:0;right:0;pointer-events:none}
+.ouk-rows{display:flex;flex-direction:column;min-inline-size:0;margin:0;padding:0;border:0}
+.ouk-rows[data-ouk-page-enter]{animation:ouk-page-in .25s cubic-bezier(.22,1,.36,1)}
+.ouk-rows[data-ouk-page-enter=forward],.ouk-rows[data-ouk-page-leave=back]{--ouk-page-shift:8px}
+.ouk-rows[data-ouk-page-enter=back],.ouk-rows[data-ouk-page-leave=forward]{--ouk-page-shift:-8px}
+.ouk-rows[data-ouk-page-leave]{animation:ouk-page-out .25s cubic-bezier(.22,1,.36,1) forwards}
+@keyframes ouk-page-in{0%{opacity:0;transform:translateX(var(--ouk-page-shift));filter:blur(3px)}to{opacity:1;transform:none;filter:blur(0)}}
+@keyframes ouk-page-out{0%{opacity:1;transform:none;filter:blur(0)}to{opacity:0;transform:translateX(var(--ouk-page-shift));filter:blur(3px)}}
+/* Permission picker, same shape as the host's permission row. */
+.ouk-perm{position:relative}
+.ouk-perm-trigger{box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 8px;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer}
+.ouk-perm-trigger:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.ouk-perm-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;min-width:180px;padding:4px;border-radius:10px;background:var(--dsw-alias-bg-layer-1);border:.5px solid var(--dsw-alias-border-l2);box-shadow:0 8px 24px rgba(0,0,0,.28)}
+.ouk-perm-item{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;height:32px;padding:0 8px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer;text-align:left}
+.ouk-perm-item:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.ouk-perm-item[data-active]{background:var(--dsw-alias-interactive-bg-hover)}
 `
 
 const TAB_ICONS = {
@@ -1156,46 +1184,85 @@ const TAB_ICONS = {
       const [error, setError] = useState("")
       const [tab, setTab] = useState("core")
       const [direction, setDirection] = useState(1)
-      const [leaving, setLeaving] = useState(null)
-      const [glow, setGlow] = useState(null)
       const [openAdapter, setOpenAdapter] = useState(false)
       const [adapterBodyHeight, setAdapterBodyHeight] = useState(0)
       const adapterBodyRef = React.useRef(null)
-      const [leaveHeight, setLeaveHeight] = useState(0)
-      const [leaveBg, setLeaveBg] = useState("transparent")
-      const tabsRef = React.useRef(null)
-      const contentRef = React.useRef(null)
+      const rowsRef = React.useRef(null)
+      const leavingRef = React.useRef(null)
+      const leavingTimer = React.useRef(null)
       const rootRef = React.useRef(null)
       React.useLayoutEffect(() => {
         setAdapterBodyHeight(openAdapter ? (adapterBodyRef.current?.scrollHeight || 0) : 0)
       }, [openAdapter])
 
-      React.useLayoutEffect(() => {
-        const measure = () => {
-          const container = tabsRef.current
-          if (!container) return
-          const node = container.querySelector(`[data-ouk-tab="${tab}"]`)
-          if (!node) return
-          setGlow({ left: node.offsetLeft, top: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight })
+      // Page swap copied from dsh-claude-style: the leaving page is a cropped
+      // clone of the live DOM, not a re-render, so it can animate out while the
+      // next page animates in without either one measuring the other.
+      const scrollerOf = (node) => {
+        let current = node?.parentElement || null
+        while (current && current !== document.body) {
+          const style = window.getComputedStyle(current)
+          if (/(auto|scroll)/.test(style.overflowY)) return current
+          current = current.parentElement
         }
-        measure()
-        if (typeof ResizeObserver === "function" && tabsRef.current) {
-          const observer = new ResizeObserver(measure)
-          observer.observe(tabsRef.current)
-          return () => observer.disconnect()
-        }
-        window.addEventListener("resize", measure)
-        return () => window.removeEventListener("resize", measure)
-      }, [tab])
+        return null
+      }
 
-      // One transition for both tabs and the memory editor: keep a snapshot of
-      // what is on screen now and let it fade out while the next page fades in.
+      const visibleSnapshot = (node) => {
+        const clone = node.cloneNode(false)
+        const scroller = scrollerOf(node)
+        const rect = scroller ? scroller.getBoundingClientRect() : null
+        const top = rect ? rect.top : 0
+        const bottom = rect ? rect.bottom : window.innerHeight
+        const kids = [...node.children]
+        let first = kids.findIndex((kid) => kid.getBoundingClientRect().bottom > top)
+        if (first === -1) return clone
+        first = Math.max(0, first - 1)
+        const nodeTop = node.getBoundingClientRect().top
+        if (first > 0) {
+          const spacer = document.createElement("div")
+          const style = window.getComputedStyle(kids[first])
+          spacer.style.height = `${kids[first].getBoundingClientRect().top - nodeTop - (parseFloat(style.marginTop) || 0)}px`
+          clone.appendChild(spacer)
+        }
+        for (let index = first; index < kids.length; index += 1) {
+          if (index > first && kids[index].getBoundingClientRect().top >= bottom) break
+          clone.appendChild(kids[index].cloneNode(true))
+        }
+        return clone
+      }
+
+      const reducedMotion = () => {
+        try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches } catch { return false }
+      }
+
+      const paintLeaving = (forward) => {
+        const host = leavingRef.current
+        if (!host) return undefined
+        if (leavingTimer.current) clearTimeout(leavingTimer.current)
+        host.replaceChildren()
+        if (reducedMotion() || !rowsRef.current) return undefined
+        const clone = visibleSnapshot(rowsRef.current)
+        clone.removeAttribute("role")
+        clone.removeAttribute("data-ouk-page-enter")
+        clone.setAttribute("aria-hidden", "true")
+        clone.setAttribute("inert", "")
+        clone.setAttribute("data-ouk-page-leave", forward ? "forward" : "back")
+        host.appendChild(clone)
+        leavingTimer.current = setTimeout(() => {
+          host.replaceChildren()
+          leavingTimer.current = null
+        }, 260)
+        return undefined
+      }
+
+      useEffect(() => () => {
+        if (leavingTimer.current) clearTimeout(leavingTimer.current)
+      }, [])
+
       const navigate = (next, forward = true) => {
+        paintLeaving(forward)
         setDirection(forward ? 1 : -1)
-        setLeaveHeight(contentRef.current?.offsetHeight || 0)
-        setLeaveBg(pageBackground(contentRef.current))
-        // A static HTML snapshot fades out; the live page stays mounted once.
-        setLeaving({ html: contentRef.current?.innerHTML || '', seq: Date.now() })
         setTab(next.tab)
         setEditor(next.editor)
       }
@@ -1213,27 +1280,6 @@ const TAB_ICONS = {
       const openEditor = (person) => navigate({ editor: { id: person.id, name: person.name || person.id }, tab }, true)
       const closeEditor = () => navigate({ tab, editor: null }, false)
 
-      useEffect(() => {
-        if (!leaving) return undefined
-        const timer = setTimeout(() => setLeaving(null), 600)
-        return () => clearTimeout(timer)
-      }, [leaving])
-
-      React.useEffect(() => {
-        if (document.getElementById("ouk-tab-anim")) return
-        const style = document.createElement("style")
-        style.id = "ouk-tab-anim"
-        // Same feel as the host's own page transitions: the decelerating slide
-        // plus a short focus-pull, so a tab change reads as one motion.
-        // Blur on a full page is what made the transition look like a ghost:
-        // the incoming page bled through the fading snapshot. Transform-only
-        // (composited) plus a short, front-loaded fade stays smooth on phones.
-        // Opacity only: a translate on both layers made the page twitch, and
-        // any delay left a frame with nothing painted.
-        style.textContent = "@keyframes ouk-tab-in{0%{opacity:0}100%{opacity:1}}"
-          + "@keyframes ouk-tab-out{0%{opacity:1}100%{opacity:0}}"
-        document.head.appendChild(style)
-      }, [])
       const [persona, setPersona] = useState("")
       const [style, setStyle] = useState("")
       const [busy, setBusy] = useState("")
@@ -1377,19 +1423,74 @@ const TAB_ICONS = {
 
       if (error) return h("div", { style: css.wrap }, h("div", { style: { color: "var(--dsw-alias-state-error-primary)" } }, error))
 
-      const tabButton = (id) => h("button", {
-        key: id,
-        type: "button",
-        "data-ouk-tab": id,
-        "aria-selected": !editor && tab === id,
-        style: { ...css.tab, ...(!editor && tab === id ? css.tabOn : {}) },
-        onClick: () => selectTab(id),
-      }, tabIcon(id), h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, TEXTS.tabs[id]))
+      const tabButton = (id) => {
+        const active = !editor && tab === id
+        return h("button", {
+          key: id,
+          type: "button",
+          role: "tab",
+          "data-ouk-tab": id,
+          "data-active": active ? "" : undefined,
+          "aria-selected": active,
+          onClick: () => selectTab(id),
+        }, tabIcon(id), h("span", null, TEXTS.tabs[id]))
+      }
 
       const catalogModels = []
       for (const group of state?.catalog?.groups || []) {
         for (const model of group.models || []) catalogModels.push({ ...model, provider: group.id, providerName: group.name })
       }
+      const PERMISSIONS = [
+        ["read-only", "仅可查看", "M12 3 4 6v6c0 4.4 3.4 8.3 8 9 4.6-.7 8-4.6 8-9V6z"],
+        ["workspace-write", "工作区内修改", "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"],
+        ["danger-full-access", "完全权限", "M13 2 3 14h7l-1 8 10-12h-7z"],
+      ]
+
+      const PermissionSelect = ({ value, onChange }) => {
+        const [open, setOpen] = useState(false)
+        const boxRef = React.useRef(null)
+        const current = PERMISSIONS.find(([id]) => id === value) || PERMISSIONS[0]
+        useEffect(() => {
+          if (!open) return undefined
+          const close = (event) => { if (!boxRef.current?.contains(event.target)) setOpen(false) }
+          document.addEventListener("mousedown", close)
+          return () => document.removeEventListener("mousedown", close)
+        }, [open])
+        const glyph = (path, size = 14) => h("svg", {
+          width: size, height: size, viewBox: "0 0 24 24", fill: "none",
+          stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round",
+          "aria-hidden": true,
+        }, h("path", { d: path }))
+        return h("div", { className: "ouk-perm", ref: boxRef },
+          h("button", {
+            type: "button",
+            className: "ouk-perm-trigger",
+            "aria-haspopup": "listbox",
+            "aria-expanded": open,
+            onClick: () => setOpen(!open),
+          },
+            glyph(current[2]),
+            h("span", null, current[1]),
+            h("svg", {
+              width: 12, height: 12, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+              strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round",
+              style: { transform: open ? "rotate(180deg)" : "none", transition: "transform .12s" },
+              "aria-hidden": true,
+            }, h("path", { d: "M6 9l6 6 6-6" }))),
+          open
+            ? h("div", { className: "ouk-perm-menu", role: "listbox" },
+              PERMISSIONS.map(([id, label, path]) => h("button", {
+                key: id,
+                type: "button",
+                role: "option",
+                "aria-selected": id === value,
+                "data-active": id === value ? "" : undefined,
+                className: "ouk-perm-item",
+                onClick: () => { setOpen(false); onChange(id) },
+              }, glyph(path), h("span", null, label))))
+            : null)
+      }
+
       const modelKey = (provider, model) => `${provider}::${model}`
       const modelSelect = (current, onChange, includeDefault) => {
         const options = catalogModels.map((item) => ({
@@ -1473,15 +1574,17 @@ const TAB_ICONS = {
         h("div", { style: css.muted }, TEXTS.settingsHint),
         (state?.settings || []).filter((field) => !field.hidden).map((field) => h("div", { key: field.key, style: css.row },
           h("span", { style: css.label }, field.label),
-          field.kind === "bool"
-            ? h(Toggle, { checked: Boolean(draft[field.key]), onChange: (next) => setDraft({ ...draft, [field.key]: next }) })
-            : h(TextField, {
-              type: field.kind === "number" ? "number" : "text",
-              value: draft[field.key] ?? "",
-              min: field.min,
-              max: field.max,
-              onChange: (event) => setDraft({ ...draft, [field.key]: event.target.value }),
-            }))),
+          field.key === "friendPermissions"
+            ? h(PermissionSelect, { value: draft[field.key] || "read-only", onChange: (next) => setDraft({ ...draft, [field.key]: next }) })
+            : field.kind === "bool"
+              ? h(Toggle, { checked: Boolean(draft[field.key]), onChange: (next) => setDraft({ ...draft, [field.key]: next }) })
+              : h(TextField, {
+                type: field.kind === "number" ? "number" : "text",
+                value: draft[field.key] ?? "",
+                min: field.min,
+                max: field.max,
+                onChange: (event) => setDraft({ ...draft, [field.key]: event.target.value }),
+              }))),
         h(Button, { variant: "primary", size: "sm", disabled: busy === "config", onClick: saveConfig }, busy === "config" ? TEXTS.saving : TEXTS.save),
         h("div", { style: css.muted }, TEXTS.adaptersHint))
 
@@ -1592,47 +1695,16 @@ const TAB_ICONS = {
             note ? h("div", { style: { ...css.muted, margin: 0, fontSize: 12 }, role: "status", "aria-live": "polite" }, note) : null),
           h("div", { style: css.intro }, TEXTS.intro)),
         h("style", { "data-plugin-css": "dsh-ouk-core/settings.css" }, SETTINGS_CSS),
-        h("div", { ref: tabsRef, style: css.tabs },
-          h("div", {
-            "aria-hidden": true,
-            style: {
-              ...css.tabGlow,
-              ...(!editor && glow ? { left: glow.left, top: glow.top, width: glow.width, height: glow.height } : { opacity: 0 }),
-            },
-          }),
-          TAB_IDS.map(tabButton)),
-        h("div", {
-          ref: contentRef,
-          style: { position: "relative", minWidth: 0 },
-        },
-          leaving
-            ? h("div", {
-              key: `leave-${leaving.seq}`,
-              "aria-hidden": true,
-              onAnimationEnd: () => setLeaving(null),
-              style: {
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                height: leaveHeight || undefined,
-                pointerEvents: "none",
-                zIndex: 1,
-                background: leaveBg,
-                animation: "ouk-tab-out 90ms linear forwards",
-                willChange: "opacity",
-                backfaceVisibility: "hidden",
-                contain: "paint",
-              },
-            }, h("div", { dangerouslySetInnerHTML: { __html: leaving.html } }))
-            : null,
-          h("div", {
+        h("div", { className: "ouk-strip" },
+          h("div", { className: "ouk-tabs", role: "tablist" }, TAB_IDS.map(tabButton))),
+        h("div", { className: "ouk-pages" },
+          h("div", { ref: leavingRef, className: "ouk-leaving", "aria-hidden": true }),
+          h("fieldset", {
             key: editor ? `editor-${editor.id}` : tab,
-            style: {
-              animation: "ouk-tab-in 150ms linear both",
-              willChange: "opacity",
-              backfaceVisibility: "hidden",
-            },
+            ref: rowsRef,
+            className: "ouk-rows",
+            role: "tabpanel",
+            "data-ouk-page-enter": direction === 1 ? "forward" : "back",
           }, editor
             ? h(MemoryEditor, { person: editor, onClose: closeEditor })
             : contentFor(tab))))
