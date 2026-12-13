@@ -205,6 +205,12 @@ const TAB_ICONS = {
       memoryChars: "字记忆",
       noMemory: "还没有压缩记忆",
       timeHint: "唤醒节奏由聊天适配器决定（在它的适配器卡片里改间隔）。内核只在收到消息时推进会话。",
+      schedules: "日程",
+      schedulesEmpty: "当前没有日程。模型说「二十分钟后提醒我」时会自动出现在这里。",
+      scheduleEvery: "每 {n} 分钟",
+      scheduleOnce: "一次",
+      scheduleCancel: "取消",
+      scheduleNoTarget: "（未绑定会话）",
       adaptersHint: "每个适配器在设置页左侧注册自己的卡片；这里列出内核看到的状态。",
       adapterMissing: "没有安装适配器：只装了内核，收不到任何消息。",
       empty: "（无）",
@@ -1750,7 +1756,33 @@ const TAB_ICONS = {
             h("span", { style: css.muted }, `${person.memoryCount || 0} 条条目 · 长期 ${person.longMemoryChars || 0} 字`),
             h(Button, { variant: "outline", size: "sm", onClick: () => openEditor(person) }, TEXTS.edit)))))
 
-      const time = h("div", { style: css.wrap }, h("div", { style: css.muted }, TEXTS.timeHint))
+      const scheduleLabel = (entry) => {
+        const at = new Date(Number(entry.at) || 0)
+        const pad = (value) => String(value).padStart(2, "0")
+        const when = `${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`
+        const repeat = entry.everySeconds ? TEXTS.scheduleEvery.replace("{n}", String(Math.round(entry.everySeconds / 60))) : TEXTS.scheduleOnce
+        return { when, repeat }
+      }
+      const schedules = state?.schedules || []
+      const time = h("div", { style: css.wrap },
+        h("div", { style: css.muted }, TEXTS.timeHint),
+        h("div", { style: { ...css.label, marginTop: 14, marginBottom: 6 } }, `${TEXTS.schedules} · ${(schedules || []).length}`),
+        (schedules || []).length === 0
+          ? h("div", { style: css.muted }, TEXTS.schedulesEmpty)
+          : (schedules || []).map((entry) => {
+            const { when, repeat } = scheduleLabel(entry)
+            return h("div", { key: entry.id, style: css.card },
+              h("div", { style: css.row },
+                h("span", { style: css.label }, when),
+                h("span", { style: css.badge }, repeat),
+                h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } },
+                  entry.personName ? `${entry.personName} · ${entry.chatName}` : (entry.chatName || TEXTS.scheduleNoTarget)),
+                h(Button, {
+                  variant: "outline", size: "sm",
+                  onClick: () => runAction("cancelSchedule", { id: entry.id }).catch((error) => setError?.(String(error?.message || error))),
+                }, TEXTS.scheduleCancel)),
+              h("div", { style: css.muted }, entry.text))
+          }))
 
       const peopleTab = h("div", { style: css.wrap },
         h("div", { style: css.muted }, TEXTS.peopleHint),

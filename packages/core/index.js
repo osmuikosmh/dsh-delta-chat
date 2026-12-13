@@ -62,6 +62,7 @@ export function apply(ctx, rawConfig = {}) {
   core.workspaceHook = (sessionId, personId) => ensureWorkspace(ctx, core, { sessionId, personId })
   installJudgeGate(ctx, core)
   const book = new ScheduleBook(core)
+  core.schedules = book
   const startLoops = () => {
     engine.start()
     book.start({ handler: (entry) => engine.wake(entry) })

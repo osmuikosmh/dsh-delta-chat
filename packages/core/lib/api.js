@@ -194,6 +194,24 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
       mood: conversation.mood || '',
       lastIncomingAt: conversation.lastIncomingAt || 0,
     })),
+    schedules: (core.state.schedules || [])
+      .slice()
+      .sort((a, b) => Number(a.at) - Number(b.at))
+      .map((entry) => {
+        const conversation = core.state.conversations?.[entry.conversationKey] || null
+        const person = conversation ? core.person?.(conversation.personId) : null
+        return {
+          id: entry.id,
+          at: Number(entry.at) || 0,
+          everySeconds: Number(entry.everySeconds) || 0,
+          text: String(entry.text || ''),
+          note: String(entry.note || ''),
+          conversationKey: entry.conversationKey,
+          chatName: conversation?.name || entry.chatId || '',
+          personName: person?.name || '',
+          adapterId: entry.adapterId,
+        }
+      }),
     config: core.settings.all(),
     settings: CORE_SETTINGS,
     prompts: {
@@ -429,6 +447,13 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
           if (body.action === 'setPersonModel') {
             const model = await core.setPersonModel(body.personId, body.selection || null)
             return reply(res, 200, { ok: true, model, state: await state() })
+          }
+          if (body.action === 'cancelSchedule') {
+            const id = String(body.id || '')
+            const book = core.schedules || null
+            const removed = book?.cancel ? book.cancel(id) : null
+            if (!removed) return reply(res, 404, { ok: false, error: '没有这个日程' })
+            return reply(res, 200, { ok: true, state: await state() })
           }
           if (body.action === 'setUtility') {
             const utility = await core.setUtility(body.selection || null)

@@ -296,3 +296,34 @@ test('attachments are listed in the transcript and served from the workspace', a
   assert.match(String(res.headers['Content-Type']), /image\/png/)
   await core.stop()
 })
+
+test('scheduled timers are listed and can be cancelled from the settings page', async () => {
+  const home = tempDir('ouk-api-sched-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  core.schedules ||= { add: () => null, cancel: (id) => null, list: () => core.state.schedules || [] }
+  core.state.schedules = [{
+    id: 'abc-123',
+    conversationKey: 'loopback:c1',
+    adapterId: 'loopback',
+    chatId: 'c1',
+    text: '提醒我喝水',
+    at: Date.now() + 20 * 60_000,
+    everySeconds: 1200,
+  }]
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  const handler = web.handler('/dsh-ouk/api')
+
+  const listed = await request(handler)
+  assert.equal(listed.body.schedules.length, 1)
+  assert.equal(listed.body.schedules[0].text, '提醒我喝水')
+  assert.equal(listed.body.schedules[0].everySeconds, 1200)
+
+  const core2 = core
+  core2.schedules = { cancel: (id) => { core2.state.schedules = core2.state.schedules.filter((item) => item.id !== id); return { id } } }
+  const cancelled = await request(handler, { method: 'POST', body: { action: 'cancelSchedule', id: 'abc-123' } })
+  assert.equal(cancelled.body.ok, true)
+  assert.equal(cancelled.body.state.schedules.length, 0)
+})
