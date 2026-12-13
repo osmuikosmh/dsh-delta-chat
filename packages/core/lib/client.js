@@ -190,6 +190,29 @@ const TAB_ICONS = {
     }
 
     const css = {
+    modalBackdrop: {
+      position: "fixed",
+      inset: 0,
+      background: "rgba(0, 0, 0, 0.48)",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 16,
+      zIndex: 80,
+    },
+    modalPanel: {
+      width: "min(680px, 100%)",
+      maxHeight: "82vh",
+      overflowY: "auto",
+      background: "var(--dsw-alias-bg-layer-1)",
+      border: "0.5px solid var(--dsw-alias-border-l4)",
+      borderRadius: "var(--dsw-radius-md)",
+      boxShadow: "var(--dsw-elevation-soft)",
+      padding: 16,
+      display: "flex",
+      flexDirection: "column",
+      gap: 10,
+    },
       chatList: {
         display: "flex", flexDirection: "column", minWidth: 0, maxWidth: "100%",
         padding: "2px 0",
@@ -711,6 +734,15 @@ const TAB_ICONS = {
         return data
       }, [person.id, reload])
 
+      // Escape closes the editor from anywhere; the dialog floats over the list
+      // so opening an entry deep in the page never scrolls the reader away.
+      useEffect(() => {
+        if (!editing) return undefined
+        const onKey = (event) => { if (event.key === "Escape") setEditing(null) }
+        document.addEventListener("keydown", onKey)
+        return () => document.removeEventListener("keydown", onKey)
+      }, [editing])
+
       const beginItem = (item) => {
         setEditing({ kind: "item", id: item.id })
         setDraft({
@@ -834,8 +866,9 @@ const TAB_ICONS = {
               h(Button, { variant: "primary", size: "sm", disabled: busy === "long", onClick: saveLong }, busy === "long" ? TEXTS.saving : TEXTS.save))))
         : null
 
-      const editForm = editing ? h("div", { style: { ...css.memCard, height: "auto", marginBottom: 10 } },
-        h("div", { style: css.label }, editing.kind === "item" ? TEXTS.editMemoryItem : TEXTS.editHistoryEntry),
+      const editForm = editing ? h("div", { style: css.modalBackdrop, onClick: () => setEditing(null) },
+        h("div", { style: css.modalPanel, onClick: (event) => event.stopPropagation() },
+        h("div", { style: { ...css.label, fontSize: 15 } }, editing.kind === "item" ? TEXTS.editMemoryItem : TEXTS.editHistoryEntry),
         h("textarea", {
           className: "ouk-textarea",
           value: draft.text,
@@ -851,7 +884,7 @@ const TAB_ICONS = {
         editing.kind === "item" ? h(TextField, { type: "text", placeholder: TEXTS.triggers, value: draft.triggers, onChange: (event) => setDraft({ ...draft, triggers: event.target.value }) }) : null,
         h("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8 } },
           h(Button, { variant: "outline", size: "sm", onClick: () => setEditing(null) }, TEXTS.cancel),
-          h(Button, { variant: "primary", size: "sm", disabled: busy === "save", onClick: save }, busy === "save" ? TEXTS.saving : TEXTS.save)))
+          h(Button, { variant: "primary", size: "sm", disabled: busy === "save", onClick: save }, busy === "save" ? TEXTS.saving : TEXTS.save))))
         : null
 
       const itemCard = (item) => h("div", { key: item.id, style: css.memCard },
@@ -880,7 +913,6 @@ const TAB_ICONS = {
         h("div", { style: css.memSection },
           section("items", TEXTS.memoryItems, loadingSection === "items" ? TEXTS.loading : `${stats.items} 条`),
           h(Fold, { open: open === "items" }, open === "items" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
-            editForm,
             h(VirtualGrid, {
               resetKey: `items-${reload}`,
               load: loadItems,
@@ -897,7 +929,6 @@ const TAB_ICONS = {
         h("div", { style: css.memSection },
           section("history", TEXTS.history, loadingSection === "history" ? TEXTS.loading : `${stats.history} 条`),
           h(Fold, { open: open === "history" }, open === "history" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
-            editForm,
             h(ChatList, {
               resetKey: `history-${reload}`,
               load: loadHistory,
