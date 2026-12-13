@@ -1,6 +1,6 @@
 # Ouk 2.0 适配器化任务单
 
-规则：所有改动只落 `api` 分支；每项完成即提交并打勾。判断标准见 `docs/ADAPTER-CONTRACT.md`。
+规则：2.0 已并入 `master`（发布版）；未勾选的是后续增强，不是发布阻塞项。判断标准见 `docs/ADAPTER-CONTRACT.md`。
 
 ## A. 内核去厂商化
 
@@ -9,7 +9,7 @@
 - [x] `bindOwner()` 不默认 `delta-chat`（取第一个适配器）
 - [x] 内核日志前缀 `[delta-chat]` → `[ouk]`
 - [ ] `core.js` 里的 `viewType`/`sticker` 收成通用 `kind`（`text|sticker|file|voice`），原始字段放 `raw`
-- [ ] `migrate.js` 保留 `delta-chat` 只作为“迁移来源”，文档写清
+- [x] `migrate.js` 保留 `delta-chat` 只作为“迁移来源”，文档写清（`docs/RELEASE-2.0.md`）
 
 ## B. 适配器自带工具
 

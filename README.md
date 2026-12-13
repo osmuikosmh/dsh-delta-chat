@@ -77,7 +77,7 @@ pnpm dsh plugin add /data/data/com.termux/files/home/dsh_ext/packages/delta
 
 ```bash
 # 别停当前 3080 的服务，另起一个端口验证 2.0 的界面
-dsh --profile ouk-web        # 需要先给 ouk-web 配好端口
+dsh --profile web   # 或任意已装好 dsh-ouk-core 的 profile
 ```
 
 设置页只应有 `Ouk core`（状态/提示词/记忆/时间/适配器五个 Tab）；适配器卡片嵌在「适配器」Tab 里，默认收起。换成没有 delta 的 profile 时，该 Tab 显示「还没有适配器」。
@@ -85,7 +85,7 @@ dsh --profile ouk-web        # 需要先给 ouk-web 配好端口
 ### 冒烟/端到端
 
 ```bash
-# 单元测试（59 条）
+# 单元测试（145 条）
 node --test packages/core/test packages/delta/test
 
 # 真实 profile 装载：~/dsh/profiles/ouk-e2e 已把两个包 link 进来
