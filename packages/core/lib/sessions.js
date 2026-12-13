@@ -23,16 +23,21 @@ export function personOfWorkspace(workspacePath) {
  */
 export async function tidyWorkspaces(ctx, core, { keepByPerson = {}, stopActivity = false } = {}) {
   const registry = serviceOf(ctx, 'workspaceRegistry')
-  if (!registry?.list || !registry?.archiveSession) return { archived: 0, kept: 0, skipped: 'no-registry' }
+  if (!registry?.list || !registry?.archiveSession) {
+    core?.audit?.('sessions.tidy_skipped', { reason: 'no-registry', list: typeof registry?.list, archive: typeof registry?.archiveSession })
+    return { archived: 0, kept: 0, skipped: 'no-registry' }
+  }
   const archivedIds = new Set()
   let archived = 0
   let kept = 0
   let workspaces = []
   try {
     workspaces = registry.list() || []
-  } catch {
+  } catch (error) {
+    core?.audit?.('sessions.tidy_skipped', { reason: 'list-failed', error: String(error?.message || error) })
     return { archived: 0, kept: 0, skipped: 'list-failed' }
   }
+  core?.audit?.('sessions.tidy_scan', { workspaces: workspaces.length })
   for (const workspace of workspaces) {
     const personId = personOfWorkspace(workspace?.path)
     if (!personId) continue
