@@ -59,9 +59,11 @@ export async function tidyWorkspaces(ctx, core, { keepByPerson = {}, stopActivit
     return { archived: 0, kept: 0, skipped: 'list-failed' }
   }
   core?.audit?.('sessions.tidy_scan', { workspaces: workspaces.length })
+  const seen = new Set()
   for (const workspace of workspaces) {
     const personId = personOfWorkspace(workspace?.path)
     if (!personId) continue
+    seen.add(personId)
     if (rename) {
       const person = core?.person?.(personId)
       const title = person ? personWorkspaceTitle(core, person) : ''
@@ -85,6 +87,12 @@ export async function tidyWorkspaces(ctx, core, { keepByPerson = {}, stopActivit
         core?.audit?.('sessions.archive_failed', { sessionId: id, error: String(error?.message || error) })
       }
     }
+  }
+  // A person whose workspace record disappeared (or never existed) gets it
+  // back, with their live session attached.
+  for (const [personId, sessionId] of Object.entries(keepByPerson || {})) {
+    if (!personId || !sessionId || seen.has(personId)) continue
+    if (await ensureWorkspace(ctx, core, { personId, sessionId })) kept += 1
   }
   if (archived) core?.audit?.('sessions.tidied', { archived, kept, workspaces: workspaces.length })
   return { archived, kept, archivedIds: [...archivedIds] }
@@ -154,6 +162,27 @@ function storedSessionIds(core) {
     }
   }
   return out
+}
+
+/**
+ * Make sure the person's live session is attached to their workspace. The GUI
+ * groups by workspace, so a session that lost its workspace (or never got one)
+ * shows up as "Ungrouped" and loses its preset label.
+ */
+export async function ensureWorkspace(ctx, core, { personId, sessionId } = {}) {
+  const registry = serviceOf(ctx, 'workspaceRegistry')
+  const person = core?.person?.(personId)
+  if (!registry?.create || !person || !sessionId) return false
+  const cwd = path.join(core.personDir(person.id), 'workspace')
+  try {
+    const workspace = await registry.create(cwd, personWorkspaceTitle(core, person))
+    const listed = (workspace?.sessionIds || []).map(String).includes(String(sessionId))
+    if (!listed && typeof workspace?.attachSession === 'function') await workspace.attachSession(String(sessionId))
+    return true
+  } catch (error) {
+    core?.audit?.('workspace.attach_failed', { personId: person.id, sessionId: String(sessionId), error: String(error?.message || error) })
+    return false
+  }
 }
 
 /**

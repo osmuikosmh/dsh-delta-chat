@@ -4,7 +4,7 @@ import { Outbound } from './lib/outbound.js'
 import { registerCoreApi } from './lib/api.js'
 import { createBrain } from './lib/brain.js'
 import { createJudge, installJudgeGate } from './lib/judge.js'
-import { tidyWorkspaces, liveSessions, renameSessionTitle, archiveUngrouped } from './lib/sessions.js'
+import { tidyWorkspaces, liveSessions, renameSessionTitle, archiveUngrouped, ensureWorkspace } from './lib/sessions.js'
 import { AgentBridge, serviceOf } from './lib/agent-bridge.js'
 import { MemoryKeeper } from './lib/memory.js'
 import { fadeMood } from './lib/mood.js'
@@ -59,6 +59,7 @@ export function apply(ctx, rawConfig = {}) {
   // and each command, and refuses anything it cannot read with certainty.
   core.judgeTool = createJudge({ ctx, core, logger: ctx.logger })
   core.sessionTitleHook = (sessionId, options) => renameSessionTitle(ctx, core, sessionId, options)
+  core.workspaceHook = (sessionId, personId) => ensureWorkspace(ctx, core, { sessionId, personId })
   installJudgeGate(ctx, core)
   const book = new ScheduleBook(core)
   const startLoops = () => {

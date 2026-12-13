@@ -944,6 +944,22 @@ export class OukCore {
    * The host owns session titles; the plugin only asks for a refresh. Set in
    * index.js where the plugin ctx (and its sessionTitle service) is in hand.
    */
+  /** Attach a live session to its person workspace (set in index.js). */
+  ensureSessionWorkspace(sessionId, personId) {
+    if (typeof this.workspaceHook !== 'function' || !sessionId || !personId) return false
+    const key = `${personId}:${sessionId}`
+    const last = this.workspaceAttachedAt?.get?.(key) || 0
+    if (Date.now() - last < 60_000) return true
+    this.workspaceAttachedAt ||= new Map()
+    this.workspaceAttachedAt.set(key, Date.now())
+    try {
+      Promise.resolve(this.workspaceHook(String(sessionId), personId)).catch(() => {})
+      return true
+    } catch {
+      return false
+    }
+  }
+
   refreshSessionTitle(sessionId, options = {}) {
     if (typeof this.sessionTitleHook !== 'function') return false
     try {

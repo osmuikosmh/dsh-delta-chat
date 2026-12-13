@@ -143,6 +143,7 @@ export class Engine {
     // Titles follow the newest message, not the first one: master renamed on
     // every turn, and a title frozen at "别回" tells the person nothing.
     if (conversation.agentSessionId) {
+      core.ensureSessionWorkspace(conversation.agentSessionId, conversation.personId)
       core.refreshSessionTitle(conversation.agentSessionId, {
         kind: person?.isOwner ? 'owner' : 'friend',
         chat: { history: conversation.history },
