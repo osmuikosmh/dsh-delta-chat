@@ -14,7 +14,7 @@ import { registerTool as registerAliased } from './lib/aliases.js'
 import { ScheduleBook } from './lib/schedule.js'
 
 export const name = 'dsh-ouk-core'
-export const inject = ['tools', 'agents']
+export const inject = ['tools', 'agents', 'workspaceRegistry']
 
 const OUTPUT_SCHEMA = {
   type: 'object',
