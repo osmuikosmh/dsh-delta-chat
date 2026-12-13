@@ -1,99 +1,136 @@
 ---
 name: ouk-adapter-dev
-description: Build, extend, or debug Ouk (dsh-ouk-core) kernel plugins and chat adapters — a new transport (QQ, WeChat, Telegram), a new kernel tool or setting, the settings page, or a bug in the Delta Chat adapter. Use when the task touches packages/core, packages/delta, adapter contracts, ouk_* tools, or the Ouk settings UI.
+description: 开发或调试 Ouk（dsh-ouk-core）内核与聊天适配器时用：给 Ouk 加新的传输适配器（QQ/微信/Telegram）、加内核工具/设置项/设置页、修 Delta Chat 适配器的问题、理解内核-适配器契约、迁移或发布 Ouk 插件。涉及 packages/core、packages/delta、ouk_* 工具、Ouk 设置界面时加载。
 ---
 
 # Ouk kernel & adapter development
 
-Ouk is two packages in one repository:
+Ouk (package `dsh-ouk-core`) is the 2.0 rewrite of the 大肥鱼 Delta Chat plugin: a
+transport-neutral **kernel** plus one **adapter** per messenger. The Delta Chat
+adapter lives in `packages/delta` (`dsh-ouk-delta-chat`). Use this skill when
+building a new transport (QQ, WeChat, Telegram), adding a kernel tool or setting,
+touching the Ouk settings page, or debugging adapter lifecycle bugs.
 
-| package | id | role |
-| --- | --- | --- |
-| `packages/core` | `dsh-ouk-core` | the kernel: people, conversations, memory, mood, prompts, schedule, settings page. Knows no transport. |
-| `packages/delta` | `dsh-ouk-delta-chat` | one transport: Delta Chat account, polling, attachments, sending. |
+Repository: `/data/data/com.termux/files/home/dsh_ext` (branch `master` is 2.0;
+the repo-root `index.js` is the retired 1.x monolith — do not extend it).
 
-The whole point of the split: `packages/core` never imports a transport, and a transport never decides how many bubbles a reply becomes, never touches memory, never formats a persona.
+## Mental model
 
-## Where the code lives
+- **Kernel** owns everything that is not transport-specific: people, identities,
+  conversations, history, memory, prompts/persona, schedules, commands, the
+  owner/配对 gate, tool mounting, the settings page and the audit log.
+- **Adapter** owns the messenger: login, polling, sending, attachments,
+  reactions, typing, read receipts, relays. It never decides *what* to say.
+- Data root `~/.dsh/ouk`: `state.json`, `settings.json`, `audit.jsonl`,
+  `people/<personId>/…`, `adapters/<adapterId>/`.
+- One person = one fixed workspace `people/<personId>/workspace`; `personId`
+  never changes.
 
-```
-packages/core/index.js          cordis plugin: wires core + engine + judge + sessions + skill
-packages/core/cordis.patch.yml  bundle patch: inserts dsh-ouk-core and dsh-ouk-delta-chat
-packages/core/lib/core.js       state (people/conversations/schedules), adapter registry, audit, save/load
-packages/core/lib/engine.js     per-conversation queue, turn lifecycle, watchdog, reply splitting
-packages/core/lib/brain.js      agent bridge: prompt assembly, resume, mid-text streaming
-packages/core/lib/persona.js    system rules, owner rules, transport brief
-packages/core/lib/history.js    transcript entries, seq numbering, limits
-packages/core/lib/memory.js     long/short memory compression (opt-in via memoryAuto)
-packages/core/lib/judge.js      tool gate for non-owner sessions (path/command policy + model verdict)
-packages/core/lib/tools.js      ouk_* tools the model can call
-packages/core/lib/commands.js   slash commands (kernel `/x`, transport `//x`)
-packages/core/lib/api.js        /dsh-ouk/api (state, prompts, memory editor, files, SSE)
-packages/core/lib/client.js     settings page bundle (window.__ModuleLoader__)
-packages/core/lib/sessions.js   workspace/session tidy + titles
-packages/delta/lib/adapter.js   transport: start/stop/send/sendFile/typing/markRead/chats/...
-packages/delta/lib/rpc.js       JSON-RPC child process + lifecycle
-packages/delta/lib/tools.js     transport-only tools (relay, contacts, delete, move, send_file)
-packages/delta/lib/commands.js  `//relay`, `//status`, `//delete`
-```
+## Adapter contract (hard rules)
 
-Reference docs in the repository: `docs/ARCHITECTURE.md`, `docs/ADAPTER-CONTRACT.md`, `docs/DEVELOPMENT.md`, `docs/RELEASE-2.0.md`.
+Read `docs/ADAPTER-CONTRACT.md` before writing an adapter. The six rules, in
+short:
 
-## Adapter contract (the six hard rules)
+1. The adapter only implements the interface; it does not keep conversation
+   state or decide replies.
+2. Incoming messages go through `core.receiveMessage({adapterId, chat, sender,
+   message})` exactly once; dedupe by message id.
+3. **One `send()` call = one bubble.** Splitting on blank lines / length is the
+   kernel's job (`outbound.say` → `parseReplyText`).
+4. Outgoing echoes must be recognised (`registerSentId`) and never re-delivered
+   as incoming.
+5. Errors are thrown, not swallowed; the kernel schedules retries and marks the
+   adapter down (`markAdapterDown`).
+6. Capabilities are declared explicitly (`files`, `typing`, `readReceipts`,
+   `groups`, `contacts`, `rpc`, `reactions`, `presence`).
 
-1. **The kernel decides how many bubbles a reply becomes.** `send(ref, {text})` sends exactly one message. Never split on newlines or length inside an adapter.
-2. **The adapter never writes state.** It calls `core.receiveMessage({adapterId, chat, sender, message})` for inbound and returns message ids; people/memory/history belong to the kernel.
-3. **`capabilities` must tell the truth**: `{files, typing, readReceipts, groups, contacts, rpc, reactions}`. The kernel only calls what is declared.
-4. **Identity is `(adapterId, address)`.** Use `core.resolvePerson({adapterId, address, name})` (never invent ids) and `core.linkIdentity(...)` when the same human has two addresses.
-5. **Attachments land in the person's workspace** — `core.landAttachments(message, personId)` returns `[{path, name, size}]`; send files through `sendFile(ref, {path, caption})`.
-6. **Owner-only means owner-only.** Transport tools that change the mailbox (`ouk_relay`, `ouk_delete`, `ouk_move`, `ouk_send_file`) must check `core.ownerPerson?.()?.id === person.id`.
-
-A minimal adapter:
+Adapter shape (see `packages/delta/lib/adapter.js` and the loopback test adapter
+`packages/core/test/adapters/loopback.mjs`):
 
 ```js
-export function registerTransport(core, ctx) {
-  return core.registerAdapter('my-chat', {
-    displayName: 'My Chat',
-    capabilities: { files: true, typing: false, readReceipts: false, groups: false, contacts: true, rpc: false, reactions: false },
-    async start() { /* connect, then core.markAdapterUp? handled by the kernel */ },
-    async stop() { /* disconnect */ },
-    async send(ref, { text, replyTo }) { /* one bubble */ return { messageId } },
-    async sendFile(ref, { path, caption }) { return { messageId } },
-    async chats() { return [] },
-    async describeChat(ref) { return { chatId: ref.chatId, name: '', isGroup: false } },
-  })
+export class MyAdapter {
+  id = 'qq'
+  capabilities = { files: true, typing: false, readReceipts: true, groups: false, contacts: true, rpc: false, reactions: false }
+  async start({ core }) {}            // login, then poll; call core.receiveMessage
+  async stop() {}                     // must kill child processes
+  async send(ref, { text, replyTo }) { return { messageId } }
+  async sendFile(ref, { path, caption }) { return { messageId } }
+  async typing(ref, on) {}            // optional
+  async markRead(ref, ids) {}         // optional
+  // optional: relays(), chatMembers(), moveMessages(), rpcCall()
 }
 ```
 
-Inbound path: transport pushes into `core.receiveMessage(...)`; the kernel resolves the person, appends history, runs commands, then the engine builds the prompt, calls the model, and splits the reply.
+Register the factory from the adapter plugin:
 
-## Adding a kernel tool
-
-Put it in `packages/core/lib/tools.js` (kernel) or the adapter's `tools()` (transport). Every tool needs `name`, `description`, a zod-ish schema the host accepts, and `handler`. Owner-only tools check `core.ownerPerson...`. Read-only tools belong in `judge.js`'s `READ_ONLY_TOOLS`; anything writing must keep the workspace bound checks.
-
-## Settings page
-
-`packages/core/lib/client.js` is a plain bundle, not JSX: `window.__ModuleLoader__.load({id:'dsh-ouk-core', factory:(require)=>...})`, `id` must equal the package name. Sections register through `@deepseek-ai/dsh-client-ui-settings`. Inline styles cannot carry media queries — read the viewport with the `useNarrow()` hook and switch layouts yourself. Dialogs must portal through `themeHost(...)` (the `--dsw-alias-*` variables live on the app shell, not `<body>`).
-
-## Development loop
-
-```bash
-node --test packages/core/test packages/delta/test     # 145 tests
-node test/smoke.mjs                                    # prompt assembly smoke
-node --check packages/core/lib/*.js                    # bundles are plain JS
+```js
+export const inject = ['oukCore']
+export function apply(ctx) {
+  ctx.oukCore.registerAdapter('qq', ({ core }) => new MyAdapter({ core }))
+}
 ```
 
-Real-profile check without touching the main instance:
+`cordis.patch.yml` inserts the component; a transport plugin must include only
+itself, never `dsh-ouk-core` again (doing so creates two kernels sharing one
+data directory).
 
-```bash
-dsh --profile ouk-web --port 3105 --no-open   # then curl /dsh-ouk/api
-```
+## Kernel extension points
 
-## Traps that already cost us days
+- Settings: add an entry to `packages/core/lib/settings.js` (`kind` must be
+  `text | number | bool`; use `hidden: true` + a custom client control for
+  anything else). Read with `core.setting('key')`; read at call time, not at
+  construction, so the settings page takes effect without a restart.
+- Tools: `packages/core/lib/tools.js` (`ouk_*`, owner gate), adapter-owned tools
+  via `adapter.tools()` mounted by `packages/core/lib/adapter-tools.js`.
+- Commands: `/foo` = kernel (`packages/core/lib/commands.js`), `//foo` =
+  adapter (`packages/delta/lib/commands.js`). Unknown commands answer help and
+  never reach the model. Command output uses `remember: false` so it stays out of
+  history.
+- Persona/prompt: `packages/core/lib/persona.js` (`SYSTEM_RULES`,
+  `OWNER_RULES`), never mention file paths, sandbox/permission jargon or tool
+  names to friends.
+- Judge model: every non-read-only tool call from a non-owner goes through
+  `packages/core/lib/judge.js`; paths outside the person's workspace are denied
+  without asking the model.
+- Settings UI: `packages/core/lib/client.js` (bundled React, registered through
+  `dsh.client` in `package.json`; bundle id must equal package name).
+  Persisted-class toggles, `useNarrow()` for phones, `themeHost()` portals for
+  dialogs.
 
-- Never rely on `core.start().then(...)` in the host: that continuation did not run in production. Poll `core.loaded`.
-- Do not put services the kernel does not need into `export const inject`. `workspaceRegistry` made the plugin permanently `pending` in headless profiles; reach it through `ctx.get('workspaceRegistry')` behind a null check.
-- A profile that lists both `dsh-delta-chat` (1.x) and `dsh-ouk-core` runs two adapters against one Delta account: `accounts.lock` fails. Remove the old bundle.
-- Delta Chat's green dot is "interacted within 10 minutes", not presence; nothing can keep it lit without visible traffic. Ouk deliberately has no presence feature.
-- Never emit U+2028/U+2029 for line breaks; Delta renders them in one line. Plain text, real newlines.
-- Audio/attachment names go through `path.basename`; file serving must refuse paths outside `people/<id>/workspace/inbox`.
+## Pipeline in one line
+
+`adapter poll → core.receiveMessage → engine queue per conversation → command? →
+brain (agent session in the person's workspace) → parseReplyText → outbound.say
+(one bubble per line) → adapter.send`
+
+## Footguns that already cost us days
+
+- Never rely on `core.start().then(...)`: in the host that continuation may not
+  run. Poll `core.loaded` with `setInterval` or subscribe to `core.onChange`.
+- `workspaceRegistry` (and any optional service) must be listed in the plugin
+  `inject` array, or `ctx.get(...)` is silently `undefined`. But do not inject
+  services that headless profiles lack (`skills`), or the whole plugin stays
+  pending forever.
+- Delta Chat locks the account: a leftover `deltachat-rpc-server` keeps
+  `accounts.lock` and the next start dies with “Delta Chat is already running”.
+  Always kill the child in `stop()` and on process exit.
+- `state.json` must never be saved before it was loaded (`core.loaded` guard);
+  an unreadable state is backed up and startup is refused instead of starting
+  empty.
+- Message splitting: `parseReplyText` splits on blank lines and long lines
+  (>90 chars); the agent must emit real newlines (U+2028/U+2029 break rendering).
+- Deduplicate streamed text against the final reply (`spoken.includes(line)`).
+- Tests: `node --test packages/core/test packages/delta/test`, smoke:
+  `node test/smoke.mjs`; temp dirs come from `packages/core/test/tmp.mjs`
+  (`~/temp`, never `/tmp` on Termux).
+
+## Where to read more
+
+- `docs/ARCHITECTURE.md` — responsibilities, data layout, decisions.
+- `docs/ADAPTER-CONTRACT.md` — the adapter interface in detail.
+- `docs/DEVELOPMENT.md` — environment, structure, test commands, debugging.
+- `docs/RELEASE-2.0.md` — install, migration from 1.x, rollback.
+- `packages/delta/lib/adapter.js` — the reference adapter, start to finish.
+
+When unsure, read the code in `packages/core/lib/` first; the docs describe the
+same files and go stale faster than they do.
