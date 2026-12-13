@@ -156,8 +156,9 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
       }))
       // A transport that registered a factory but is not running (kernel off,
       // adapter switched off) must still be visible on the adapters page.
-      for (const id of core.adapterFactories.keys()) {
-        if (listed.some((item) => item.id === id)) continue
+      const known = new Set(listed.map((item) => item.id))
+      for (const id of [...core.adapterFactories.keys(), ...(core.adapterSpecs?.keys?.() || [])]) {
+        if (known.has(id)) continue
         listed.push({
           id,
           enabled: core.isAdapterEnabled(id),

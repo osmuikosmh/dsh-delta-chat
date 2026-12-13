@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import { migrateLegacy } from './migrate.js'
 import { seedSettingsFromLegacy } from './legacy-settings.js'
@@ -104,6 +105,9 @@ export class OukCore {
     this.pendingAdapters = new Map()
     /** adapterId → factory(): transports are discovered, never self-attached */
     this.adapterFactories = new Map()
+    /** adapterId → {dir, entry, exportName, packageName} discovered on disk */
+    this.adapterSpecs = new Map()
+    this.adapterConfigs = new Map()
     /** Inbound messages that arrived before start() finished. */
     this.pendingMessages = []
     this.startPromise = null
@@ -173,6 +177,17 @@ export class OukCore {
     // Adapters that registered a factory while the core was booting.
     for (const [id, factory] of this.adapterFactories) {
       if (!this.adapters.has(id) && this.isAdapterEnabled(id)) await this.#instantiateAdapter(id, factory)
+    }
+    // Installed adapter plugins: the core finds them itself and starts the
+    // ones that are switched on.
+    await this.discoverAdapters()
+    for (const spec of this.adapterSpecs.values()) {
+      if (this.adapters.has(spec.id) || !this.isAdapterEnabled(spec.id)) continue
+      if (this.adapterFactories.has(spec.id)) continue
+      await this.loadAdapter(spec.id).catch((error) => {
+        this.audit('adapter.load_failed', { adapterId: spec.id, error: String(error?.message || error) })
+        this.logger?.warn?.(`[ouk:${spec.id}] load: ${error?.message || error}`)
+      })
     }
     // A code to hand the first person who should own this bot.
     ensurePairCode(this)
@@ -436,6 +451,73 @@ export class OukCore {
     return true
   }
 
+  /** Where installed plugins live: the `node_modules` holding this package. */
+  #modulesRoot() {
+    let dir = path.dirname(new URL(import.meta.url).pathname)
+    for (let depth = 0; depth < 8; depth += 1) {
+      dir = path.dirname(dir)
+      if (path.basename(dir) === 'node_modules') return dir
+    }
+    return null
+  }
+
+  /**
+   * Adapter plugins are discovered, not announced: anything installed next to
+   * this package that declares `dsh.ouk.adapter` is a transport the core can
+   * load. Nothing runs until the core asks for it.
+   */
+  async discoverAdapters() {
+    this.adapterSpecs ||= new Map()
+    const root = this.#modulesRoot()
+    if (!root) return [...this.adapterSpecs.values()]
+    const dirs = []
+    let entries = []
+    try { entries = await fsp.readdir(root) } catch { return [...this.adapterSpecs.values()] }
+    for (const name of entries) {
+      if (name.startsWith('.')) continue
+      if (name.startsWith('@')) {
+        const scoped = await fsp.readdir(path.join(root, name)).catch(() => [])
+        for (const sub of scoped) dirs.push(path.join(root, name, sub))
+      } else {
+        dirs.push(path.join(root, name))
+      }
+    }
+    for (const dir of dirs) {
+      let manifest = null
+      try { manifest = JSON.parse(await fsp.readFile(path.join(dir, 'package.json'), 'utf8')) } catch { continue }
+      const meta = manifest?.dsh?.ouk?.adapter
+      if (!meta?.id || !meta?.entry) continue
+      this.adapterSpecs.set(meta.id, {
+        id: meta.id,
+        dir,
+        entry: meta.entry,
+        exportName: meta.export || 'createAdapter',
+        packageName: manifest.name,
+      })
+    }
+    this.audit('adapter.discovered', { ids: [...this.adapterSpecs.keys()] })
+    return [...this.adapterSpecs.values()]
+  }
+
+  /** Load one discovered transport and hand it to the core. */
+  async loadAdapter(id) {
+    const key = checkAdapterId(id)
+    if (this.adapters.has(key)) return this.adapters.get(key).status
+    if (!this.adapterSpecs?.size) await this.discoverAdapters()
+    const spec = this.adapterSpecs.get(key)
+    if (!spec) throw new Error(`没有找到适配器插件：${key}`)
+    const module = await import(pathToFileURL(path.join(spec.dir, spec.entry)).href)
+    const make = module[spec.exportName] || module.createAdapter || module.default
+    if (typeof make !== 'function') throw new Error(`适配器插件 ${spec.packageName} 没有导出 ${spec.exportName}`)
+    const adapter = await make({ core: this, config: this.#adapterConfig(spec.packageName), logger: this.logger })
+    if (!adapter) throw new Error(`适配器插件 ${spec.packageName} 没有返回适配器`)
+    return this.attachAdapter(adapter)
+  }
+
+  #adapterConfig(packageName) {
+    return { ...(this.adapterConfigs?.get(packageName) || {}) }
+  }
+
   async #instantiateAdapter(id, factory) {
     if (this.adapters.has(id)) return this.adapters.get(id).status
     const adapter = await factory({ core: this })
@@ -465,12 +547,27 @@ export class OukCore {
         await this.#instantiateAdapter(key, factory)
         return { id: key, enabled: true, state: this.adapters.get(key)?.state || 'starting' }
       }
+      if (on && this.adapterSpecs.get(key)) {
+        await this.loadAdapter(key)
+        return { id: key, enabled: true, state: this.adapters.get(key)?.state || 'starting' }
+      }
       return { id: key, enabled: on, state: 'absent' }
     }
     record.status.enabled = on
     if (record.retryTimer) clearTimeout(record.retryTimer)
     record.retryTimer = null
     if (!on) {
+      record.adapter.setEnabled?.({ core: this, enabled: false })
+      const pluggable = this.adapterSpecs.has(key) || this.adapterFactories.has(key)
+      if (pluggable) {
+        // For an installed transport the switch is the plugin's master switch:
+        // unload it so a disabled adapter holds no RPC process or sockets.
+        await this.detachAdapter(key).catch((error) => {
+          this.logger?.warn?.(`[ouk:${key}] unload failed: ${error?.message || error}`)
+        })
+        this.audit('adapter.enabled', { adapterId: key, enabled: false })
+        return { id: key, enabled: false, state: 'disabled' }
+      }
       try {
         await record.adapter.stop?.()
       } catch (error) {

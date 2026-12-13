@@ -23,6 +23,13 @@
       "inject": [
         "@deepseek-ai/dsh-client-ui-settings"
       ]
+    },
+    "ouk": {
+      "adapter": {
+        "id": "delta-chat",
+        "entry": "./adapter.js",
+        "export": "createAdapter"
+      }
     }
   },
   "peerDependencies": {
