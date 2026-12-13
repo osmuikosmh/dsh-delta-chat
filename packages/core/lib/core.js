@@ -178,6 +178,8 @@ export class OukCore {
     ensurePairCode(this)
     this.running = true
     this.audit('core.start', { root: this.root, adapters: this.state.adapterIds.length })
+    // Messages that arrived while the state was loading.
+    this.flushPendingMessages()
     return this.status()
   }
 
@@ -605,6 +607,8 @@ export class OukCore {
    * engine once it is subscribed, so nothing is lost and nothing runs twice.
    */
   flushPendingMessages() {
+    // Nothing to hand the message to yet: keep it for the next call.
+    if (!this.messageHandlers.size) return 0
     const list = this.pendingMessages.splice(0)
     for (const event of list) {
       try {
