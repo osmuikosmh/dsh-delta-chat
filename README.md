@@ -1,6 +1,6 @@
-# 大肥鱼 Delta Chat
+# 大肥鱼 / Ouk · 2.0
 
-## 2.0：内核 / 适配器（api 分支）
+2.0 是正式版：一个**内核**（人、会话、记忆、心情、提示词、设置页）加若干**聊天适配器**（Delta Chat 已自带，QQ/微信同理可接）。升级与安装见下面「安装到 DSH」。
 
 ### 文档
 
@@ -10,8 +10,27 @@
 | [docs/ADAPTER-CONTRACT.md](docs/ADAPTER-CONTRACT.md) | 适配器契约：接口、工具、命令、配对、6 条硬规则 |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 开发文档：怎么跑、怎么测、加适配器/工具/设置、调试与踩坑 |
 | [TASKS-ouk.md](TASKS-ouk.md) | 2.0 任务清单 |
+| [docs/RELEASE-2.0.md](docs/RELEASE-2.0.md) | 发布检查单：装到某个 profile 的具体步骤、迁移、回滚 |
 
+## 安装到 DSH
 
+最小可用的做法（以 `~/.dsh/profiles/web` 为例）：
+
+1. 依赖里加两个本地包（`dsh-ouk-core` 自带 `cordis.patch.yml`，会把内核和 Delta Chat 适配器一起插进去）：
+
+   ```jsonc
+   "dependencies": {
+     "dsh-ouk-core": "link:/path/to/dsh_ext/packages/core",
+     "dsh-ouk-delta-chat": "link:/path/to/dsh_ext/packages/delta"
+   },
+   "dsh": { "profile": { "bundles": [ ... , "dsh-ouk-core" ] } }
+   ```
+
+2. 从 `bundles` 里**删掉旧的 `dsh-delta-chat`**（1.x 单体插件）。两个一起装会有两个适配器抢同一个 Delta 账号。
+3. 重启 DSH。首次启动若看到旧的 `~/.dsh/delta-chat/`，会把状态、工作区、提示词、头像、审计复制到 `~/.dsh/ouk/`（源目录不动；可以先 `ouk_migrate` 看计划）。
+4. 打开设置页：只应有 `Ouk core` 一张卡，里面五个 Tab（核心 / 用户 / 提示词 / 记忆 / 时间 / 适配器）；Delta Chat 的卡片在「适配器」Tab 里，默认收起。
+
+数据全在 `~/.dsh/ouk/`，换 profile 不换数据：同一台 DSH 上的任何 profile 只要装了内核，看到的是同一个人、同一批会话、同一份记忆。
 
 2.0 把原来的单体插件拆成两层：
 
