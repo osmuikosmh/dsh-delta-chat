@@ -175,3 +175,30 @@ test('text already streamed mid-turn is not sent again by the final reply', asyn
   assert.deepEqual(adapter.sent.map((item) => item.text), [long],
     'the streamed message is the whole answer; the split parts must not follow it')
 })
+
+test('a turn with a live session refreshes the title and keeps its workspace attached', async () => {
+  const { core, adapter, engine } = await setup({ brain: async () => ['在的'] })
+  await core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'c9', name: 'Chat' },
+    sender: { id: 'u9', address: 'z@b', name: 'Z' },
+    message: { id: 'in9', text: '在吗', at: Date.now() },
+  })
+  await drain(engine, 'loopback:c9')
+  const conversation = core.state.conversations['loopback:c9']
+  conversation.agentSessionId = 's-live'
+  const called = []
+  core.ensureSessionWorkspace = (sessionId, personId) => called.push(['workspace', sessionId, personId])
+  core.refreshSessionTitle = (sessionId, options) => called.push(['title', sessionId, options.kind])
+  const before = adapter.sent.length
+  await core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'c9', name: 'Chat' },
+    sender: { id: 'u9', address: 'z@b', name: 'Z' },
+    message: { id: 'in10', text: '还在吗', at: Date.now() },
+  })
+  await drain(engine, 'loopback:c9')
+  assert.deepEqual(called[0], ['workspace', 's-live', conversation.personId])
+  assert.equal(called[1][0], 'title')
+  assert.ok(adapter.sent.length > before)
+})

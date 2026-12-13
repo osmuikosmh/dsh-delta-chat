@@ -140,15 +140,7 @@ export class Engine {
       return null
     }
     appendIncoming(conversation, message.message, person)
-    // Titles follow the newest message, not the first one: master renamed on
-    // every turn, and a title frozen at "别回" tells the person nothing.
-    if (conversation.agentSessionId) {
-      core.ensureSessionWorkspace(conversation.agentSessionId, conversation.personId)
-      core.refreshSessionTitle(conversation.agentSessionId, {
-        kind: person?.isOwner ? 'owner' : 'friend',
-        chat: { history: conversation.history },
-      })
-    }
+    this.#refreshMeta(conversation, person)
     if (message.message.id !== null && message.message.id !== undefined) {
       await this.core.outbound.read(conversation, [message.message.id])
     }
@@ -215,6 +207,25 @@ export class Engine {
         conversation.moodAt = Date.now()
       }
     } catch {}
+  }
+
+  /**
+   * Titles and workspace attachment are bookkeeping around the reply. They are
+   * best-effort: a broken hook here must never stop a message from being
+   * answered (a typo in this path once silenced every turn).
+   */
+  #refreshMeta(conversation, person) {
+    try {
+      const sessionId = conversation.agentSessionId
+      if (!sessionId) return
+      this.core.ensureSessionWorkspace?.(sessionId, conversation.personId)
+      this.core.refreshSessionTitle?.(sessionId, {
+        kind: person?.isOwner ? 'owner' : 'friend',
+        chat: { history: conversation.history },
+      })
+    } catch (error) {
+      this.core.audit?.('meta.refresh_failed', { error: String(error?.message || error) })
+    }
   }
 
   async #absorbMemory(conversation, person = null) {
