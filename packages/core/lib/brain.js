@@ -194,6 +194,11 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       cwd: path.join(core.personDir(person?.id || conversation.personId), 'workspace'),
       sessionPrefix: 'ouk',
       permissions: person?.isOwner ? 'danger-full-access' : friendPermissions(core),
+      // A friend gets the whole workspace, but the judge model sees every
+      // write or command first.
+      judge: person?.isOwner ? null : (info) => core.judgeTool
+        ? core.judgeTool(info)
+        : { allow: false, reason: '没有判断模型，这次不执行。' },
       maxTokens: maxTokens(),
       sessionTurns: Number(core.setting('sessionTurns')) || 20,
       timeoutMs: timeoutMs(),
@@ -270,6 +275,6 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
  * the honest alternatives are `read-only` or `danger-full-access`.
  */
 function friendPermissions(core) {
-  const value = String(core.setting('friendPermissions') || 'read-only')
-  return ['read-only', 'workspace-write', 'danger-full-access'].includes(value) ? value : 'read-only'
+  const value = String(core.setting('friendPermissions') || 'danger-full-access')
+  return ['read-only', 'workspace-write', 'danger-full-access'].includes(value) ? value : 'danger-full-access'
 }
