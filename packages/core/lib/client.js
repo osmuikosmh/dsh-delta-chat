@@ -1586,7 +1586,11 @@ const TAB_ICONS = {
       const contentFor = (id) => (id === "core" ? core : id === "people" ? peopleTab : id === "prompts" ? prompts : id === "memory" ? memory : id === "time" ? time : adaptersTab)
 
       return h("div", { ref: rootRef, style: css.wrap },
-        h("div", null, h("div", { style: { fontSize: 16, fontWeight: 500 } }, TEXTS.title), h("div", { style: css.intro }, TEXTS.intro)),
+        h("div", null,
+          h("div", { style: { display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" } },
+            h("div", { style: { fontSize: 16, fontWeight: 500 } }, TEXTS.title),
+            note ? h("div", { style: { ...css.muted, margin: 0, fontSize: 12 }, role: "status", "aria-live": "polite" }, note) : null),
+          h("div", { style: css.intro }, TEXTS.intro)),
         h("style", { "data-plugin-css": "dsh-ouk-core/settings.css" }, SETTINGS_CSS),
         h("div", { ref: tabsRef, style: css.tabs },
           h("div", {
@@ -1597,7 +1601,6 @@ const TAB_ICONS = {
             },
           }),
           TAB_IDS.map(tabButton)),
-        note ? h("div", { style: css.muted }, note) : null,
         h("div", {
           ref: contentRef,
           style: { position: "relative", minWidth: 0 },
