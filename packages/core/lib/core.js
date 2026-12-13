@@ -923,6 +923,16 @@ export class OukCore {
     return person
   }
 
+  /** Forget who the owner is: the next /pair decides again. */
+  async clearOwner() {
+    for (const person of Object.values(this.state.people)) person.isOwner = false
+    this.state.pairCode = ''
+    this.pairAttempts?.clear?.()
+    this.audit('owner.cleared')
+    await this.save()
+    return ensurePairCode(this)
+  }
+
   /** Quiet hours from settings ("HH:MM" strings; empty or invalid = off). */
   inQuietHours(at = new Date()) {
     const start = String(this.setting('quietStart') || '').trim()

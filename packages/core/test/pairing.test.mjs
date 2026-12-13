@@ -63,3 +63,19 @@ test('a second /pair after binding is refused', async () => {
   assert.equal(result.ok, false)
   assert.match(result.text, /已经有主人/)
 })
+
+test('/unpair clears the owner and hands out a fresh code', async () => {
+  const { core, conversation, person, sent } = await setup()
+  const code = pairCode(core)
+  await runCommand(core, { conversation, person, text: `/pair ${code}` })
+  assert.ok(core.ownerPerson())
+
+  sent.length = 0
+  const handled = await runCommand(core, { conversation, person, text: '/unpair' })
+  assert.equal(handled, true)
+  assert.equal(core.ownerPerson(), null)
+  assert.match(sent.at(-1), /解绑了/)
+  const fresh = pairCode(core)
+  assert.match(fresh, /^\d{6}$/)
+  assert.match(sent.at(-1), new RegExp(fresh))
+})

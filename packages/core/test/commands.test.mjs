@@ -72,8 +72,8 @@ test('owner-only commands are refused for friends, and /help lists commands', as
   assert.match(sent[0], /没有 \/relay 这条命令/)
   // An unknown kernel command answers with the kernel help, not a model turn.
   sent.length = 0
-  assert.equal(await runCommand(core, { conversation, person: friend, text: '/unpair' }), true)
-  assert.match(sent[0], /没有 \/unpair 这条命令/)
+  assert.equal(await runCommand(core, { conversation, person: friend, text: '/nosuch' }), true)
+  assert.match(sent[0], /没有 \/nosuch 这条命令/)
   assert.match(sent[0], /\/pair/)
   assert.match(helpText(core), /\/help/)
   assert.doesNotMatch(helpText(core), /\/relay/)

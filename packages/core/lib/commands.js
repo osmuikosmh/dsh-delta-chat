@@ -30,7 +30,9 @@ const KERNEL_COMMANDS = [
   {
     name: 'help',
     aliases: ['帮助', '?', '？'],
-    description: '看内核命令；想看某个适配器的命令，发 //help',
+    description: '看内核能做什么',
+    // Anyone may read the list; the commands themselves keep their gates.
+    ownerOnly: false,
     run: ({ core }) => helpText(core),
   },
   {
@@ -46,6 +48,15 @@ const KERNEL_COMMANDS = [
     // Must be open to everyone, or nobody could ever become the owner.
     ownerOnly: false,
     run: async ({ core, conversation, person, arg }) => (await handlePair(core, { conversation, person, arg })).text,
+  },
+  {
+    name: 'unpair',
+    aliases: ['解绑'],
+    description: '解除主人绑定，之后重新发 /pair 六位配对码认主人',
+    run: async ({ core }) => {
+      const code = await core.clearOwner()
+      return `解绑了。新的配对码：${code}（发 /pair ${code} 认主人）`
+    },
   },
   {
     name: 'whoami',
@@ -173,7 +184,11 @@ export async function runCommand(core, { conversation, person, text }) {
   }
 
   const ownerOnly = command.ownerOnly !== false
-  if (ownerOnly && !person?.isOwner) {
+  // The caller's person object can be a snapshot taken before it was promoted,
+  // so ask the core who the owner is.
+  const personId = person?.personId || person?.id || null
+  const isOwner = Boolean(person?.isOwner) || (personId !== null && core.ownerPerson?.()?.id === personId)
+  if (ownerOnly && !isOwner) {
     await say(core, conversation, '这条命令只有主人能用。')
     core.audit('command.denied', { scope: parsed.scope, name: parsed.name, personId: person?.id || null })
     return true
@@ -194,21 +209,11 @@ export async function runCommand(core, { conversation, person, text }) {
   return true
 }
 
-export function helpText(core) {
+export function helpText() {
   const lines = ['内核命令（一个斜杠）：']
   for (const command of KERNEL_COMMANDS) {
     const gate = command.ownerOnly === false ? '' : '（主人）'
     lines.push(`/${command.name} ${command.description || ''}${gate}`.trim())
-  }
-  const adapters = [...(core.adapters?.keys?.() || [])]
-  lines.push('', '适配器的命令要两个斜杠，各自独立：')
-  if (adapters.length) {
-    for (const adapterId of adapters) {
-      const count = adapterCommands(core, adapterId).length
-      lines.push(`//help · ${core.adapterLabel(adapterId)}（${count} 条）`)
-    }
-  } else {
-    lines.push('（还没接入适配器）')
   }
   return lines.join('\n')
 }
@@ -222,6 +227,5 @@ export function adapterHelpText(core, adapterId) {
     const gate = command.ownerOnly === false ? '' : '（主人）'
     lines.push(`//${command.name} ${command.description || ''}${gate}`.trim())
   }
-  lines.push('', `内核的命令是一个斜杠：${KERNEL_COMMANDS.map((item) => `/${item.name}`).join('、')}（发 /help 看说明）`)
   return lines.join('\n')
 }
