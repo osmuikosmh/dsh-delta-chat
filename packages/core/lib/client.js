@@ -15,6 +15,26 @@ window.__ModuleLoader__.load({
      * portal into body renders with no colours at all (a black veil and no
      * dialog). Walk up from our own node to the nearest themed ancestor.
      */
+
+    /**
+     * The settings page lives inside whatever width the host gives it: a phone
+     * gives ~360px, a desktop panel ~600. Inline styles cannot carry media
+     * queries, so components read the width and switch layouts themselves.
+     */
+    function useNarrow(breakpoint = 520) {
+      const read = () => typeof window !== "undefined" && Number(window.innerWidth) > 0 && window.innerWidth <= breakpoint
+      const [narrow, setNarrow] = useState(read)
+      useEffect(() => {
+        if (typeof window === "undefined" || !window.matchMedia) return undefined
+        const query = window.matchMedia(`(max-width: ${breakpoint}px)`)
+        const update = () => setNarrow(query.matches)
+        update()
+        query.addEventListener?.("change", update)
+        return () => query.removeEventListener?.("change", update)
+      }, [breakpoint])
+      return narrow
+    }
+
     function themeHost(node) {
       let element = node
       while (element && element !== document.body) {
@@ -597,6 +617,7 @@ const TAB_ICONS = {
      * collapsed and shows only how much is inside until it is expanded.
      */
     function MemoryEditor({ person, onClose }) {
+      const narrow = useNarrow()
       const wrapRef = useRef(null)
       const [stats, setStats] = useState({
         items: Number(person.memoryCount) || 0,
@@ -913,7 +934,7 @@ const TAB_ICONS = {
           spellCheck: false,
           onChange: (event) => setDraft({ ...draft, text: event.target.value }),
         }),
-        editing.kind === "item" ? h("div", { style: { display: "grid", gridTemplateColumns: "auto minmax(0, 1fr) auto minmax(0, 1fr)", alignItems: "center", gap: 8 } },
+        editing.kind === "item" ? h("div", { style: { display: "grid", gridTemplateColumns: narrow ? "auto minmax(0, 1fr)" : "auto minmax(0, 1fr) auto minmax(0, 1fr)", alignItems: "center", gap: 8 } },
           h("span", { style: css.muted }, TEXTS.levelLabel),
           h(TextField, { type: "number", min: 1, max: 3, value: draft.level, onChange: (event) => setDraft({ ...draft, level: Number(event.target.value) || 1 }) }),
           h("span", { style: css.muted }, TEXTS.weightLabel),
@@ -956,6 +977,7 @@ const TAB_ICONS = {
           section("items", TEXTS.memoryItems, loadingSection === "items" ? TEXTS.loading : `${stats.items} 条`),
           h(Fold, { open: open === "items" }, open === "items" ? h("div", { style: { ...css.memBody, paddingTop: 10 } },
             h(VirtualGrid, {
+              columns: narrow ? 1 : 2,
               resetKey: `items-${reload}`,
               load: loadItems,
               renderCard: itemCard,
@@ -1264,6 +1286,7 @@ const TAB_ICONS = {
     }
 
     function Section(sectionProps) {
+      const narrow = useNarrow()
       const [state, setState] = useState(null)
       const [error, setError] = useState("")
       const [tab, setTab] = useState("core")
@@ -1717,7 +1740,7 @@ const TAB_ICONS = {
             h("span", { style: css.muted }, TEXTS.tidyHint))),
         h("div", { style: css.card },
           h("div", { style: css.label }, TEXTS.model),
-          h("div", { style: { display: "flex", gap: 8, minWidth: 0 } },
+          h("div", { style: { display: "flex", gap: 8, minWidth: 0, flexDirection: narrow ? "column" : "row", alignItems: narrow ? "stretch" : "center" } },
             modelSelect(state?.defaults?.model, (next) => runAction("saveConfig", {
               values: { chatProvider: next?.provider || "", chatModel: next?.model || "", chatEffort: next?.reasoningEffort || "" },
             }), true),
@@ -1727,12 +1750,15 @@ const TAB_ICONS = {
         h("div", { style: css.card },
           h("div", { style: css.label }, TEXTS.utility),
           h("div", { style: css.muted }, TEXTS.utilityHint),
-          h("div", { style: { display: "flex", gap: 8, minWidth: 0 } },
+          h("div", { style: { display: "flex", gap: 8, minWidth: 0, flexDirection: narrow ? "column" : "row", alignItems: narrow ? "stretch" : "center" } },
             modelSelect(state?.defaults?.utility, (next) => runAction("setUtility", { selection: next }), true),
             effortSelect(state?.defaults?.utility, (next) => runAction("setUtility", { selection: next })))),
         h("div", { style: css.label }, TEXTS.settings),
         h("div", { style: css.muted }, TEXTS.settingsHint),
-        (state?.settings || []).filter((field) => !field.hidden).map((field) => h("div", { key: field.key, style: css.row },
+        (state?.settings || []).filter((field) => !field.hidden).map((field) => h("div", {
+          key: field.key,
+          style: narrow ? { ...css.row, flexDirection: "column", alignItems: "stretch", gap: 6 } : css.row,
+        },
           h("span", { style: css.label }, field.label),
           field.key === "friendPermissions"
             ? h(PermissionSelect, { value: draft[field.key] || "read-only", onChange: (next) => setDraft({ ...draft, [field.key]: next }) })
@@ -1743,6 +1769,7 @@ const TAB_ICONS = {
                 value: draft[field.key] ?? "",
                 min: field.min,
                 max: field.max,
+                style: narrow ? { width: "100%", textAlign: "left" } : undefined,
                 onChange: (event) => setDraft({ ...draft, [field.key]: event.target.value }),
               }))),
         h(Button, { variant: "primary", size: "sm", disabled: busy === "config", onClick: saveConfig }, busy === "config" ? TEXTS.saving : TEXTS.save),
@@ -1856,7 +1883,7 @@ const TAB_ICONS = {
           : (schedules || []).map((entry) => {
             const { when, repeat } = scheduleLabel(entry)
             return h("div", { key: entry.id, style: css.card },
-              h("div", { style: css.row },
+              h("div", { style: { ...css.row, alignItems: narrow ? "flex-start" : "center", flexWrap: "wrap", rowGap: 6 } },
                 h("span", { style: css.label }, when),
                 h("span", { style: css.badge }, repeat),
                 h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } },
@@ -1881,7 +1908,7 @@ const TAB_ICONS = {
                 onClick: () => runAction("setOwner", { personId: person.id }),
               }, TEXTS.setOwner)),
             (person.identities || []).map((identity) => h("div", { key: `${identity.adapterId}:${identity.address}`, style: css.muted }, `${identity.adapterId} · ${identity.address}`)),
-            h("div", { style: { ...css.row, gap: 8, alignItems: "center" } },
+            h("div", { style: { ...css.row, gap: 8, alignItems: narrow ? "stretch" : "center", flexDirection: narrow ? "column" : "row" } },
               h("span", { style: css.label }, TEXTS.model),
               h("span", { style: { display: "flex", gap: 8, flex: 1, minWidth: 0 } },
                 modelSelect(person.model, (next) => runAction("setPersonModel", { personId: person.id, selection: next }), true),
@@ -1891,9 +1918,9 @@ const TAB_ICONS = {
                 .map((item) => `${item.sessionId ? "会话 " + String(item.sessionId).slice(0, 8) : "还没有会话"} · ${item.turns} ${TEXTS.turns}`).join(" / "))
               : null),
             h("div", { style: css.muted }, TEXTS.merge),
-            h("div", { style: { display: "flex", gap: 6, alignItems: "center" } },
-              h(TextField, { placeholder: TEXTS.adapterId, value: form.adapterId, onChange: (event) => setMerge({ ...merge, [person.id]: { ...form, adapterId: event.target.value } }) }),
-              h(TextField, { placeholder: TEXTS.address, value: form.address, onChange: (event) => setMerge({ ...merge, [person.id]: { ...form, address: event.target.value } }) }),
+            h("div", { style: { display: "flex", gap: 6, alignItems: "stretch", flexWrap: "wrap", flexDirection: narrow ? "column" : "row" } },
+              h(TextField, { style: narrow ? { width: "100%" } : undefined, placeholder: TEXTS.adapterId, value: form.adapterId, onChange: (event) => setMerge({ ...merge, [person.id]: { ...form, adapterId: event.target.value } }) }),
+              h(TextField, { style: narrow ? { width: "100%" } : undefined, placeholder: TEXTS.address, value: form.address, onChange: (event) => setMerge({ ...merge, [person.id]: { ...form, address: event.target.value } }) }),
               h(Button, { variant: "outline", size: "sm", disabled: busy === "linkIdentity", onClick: () => runAction("linkIdentity", { personId: person.id, adapterId: form.adapterId, address: form.address }) }, TEXTS.merge)))
         }))
 
@@ -1907,9 +1934,9 @@ const TAB_ICONS = {
           // unfold control sits in the card header and never moves.
           const foldable = index === 0 && adapterTree
           return h("div", { key: adapter.id, style: css.card },
-            h("div", { style: { ...css.row, borderBottom: "none", alignItems: "center" } },
+            h("div", { style: { ...css.row, borderBottom: "none", alignItems: "center", flexWrap: "wrap", rowGap: 8 } },
               h("span", { style: css.value }, adapter.id),
-              h("span", { style: { display: "flex", gap: 8, alignItems: "center" } },
+              h("span", { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end", marginLeft: "auto" } },
                 h("span", { style: css.muted }, adapterStateText(adapter.state)),
                 h(Toggle, {
                   checked: adapter.enabled !== false,

@@ -73,3 +73,11 @@ test('the memory editor dialog is actually mounted, not just built', () => {
   assert.match(source, /\n\s+editForm,\n/, 'editForm is rendered by its component')
   assert.match(source, /createPortal\(editDialog, themeHost\(wrapRef\.current\)/, 'dialog escapes the transformed settings page into the themed ancestor')
 })
+
+test('narrow screens get their own layout, not just smaller type', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /function useNarrow\(breakpoint = 520\)/, 'viewport hook exists')
+  assert.match(source, /columns: narrow \? 1 : 2/, 'memory cards drop to one column')
+  assert.match(source, /flexDirection: narrow \? "column" : "row"/, 'rows stack instead of crushing')
+  assert.match(source, /gridTemplateColumns: narrow \? "auto minmax\(0, 1fr\)"/, 'level/weight inputs stack')
+})
