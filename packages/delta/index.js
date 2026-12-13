@@ -35,7 +35,7 @@ export function apply(ctx, rawConfig = {}) {
     return () => { off?.() }
   }, 'ouk:delta-chat')
   const mountApi = (webServer) => {
-    registerDeltaApi({ ctx, core, adapter: transport(), webServer, logger: ctx.logger }).catch((error) => {
+    registerDeltaApi({ ctx, core, adapter: () => core.adapters.get('delta-chat')?.adapter || null, webServer, logger: ctx.logger }).catch((error) => {
       ctx.logger?.warn?.(`[ouk] delta api: ${error?.message || error}`)
     })
   }

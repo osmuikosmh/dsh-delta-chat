@@ -24,9 +24,15 @@ function readBody(req, limit = 64 * 1024) {
 }
 
 /** The Delta Chat adapter's own settings page backing. */
-export async function registerDeltaApi({ ctx, core, adapter, webServer, logger }) {
+export async function registerDeltaApi({ ctx, core, adapter: adapterSource, webServer, logger }) {
   if (!webServer || typeof webServer.register !== 'function') return null
-  const state = async () => ({
+  // Resolve on every request: the core owns the live transport, and a captured
+  // instance can be a stale one after the adapter was restarted.
+  const adapterOf = () => (typeof adapterSource === 'function' ? adapterSource() : adapterSource)
+  const state = async () => {
+    const adapter = adapterOf()
+    if (!adapter) return { ok: true, running: false, addr: null, accountId: null, invite: null, dataDir: null, transports: [], settings: {}, schema: DELTA_SETTINGS }
+    return {
     ok: true,
     running: Boolean(adapter.running),
     addr: adapter.addr || null,
@@ -36,7 +42,8 @@ export async function registerDeltaApi({ ctx, core, adapter, webServer, logger }
     transports: typeof adapter.relays === 'function' ? await adapter.relays() : [],
     settings: adapter.settings.load().all(),
     schema: DELTA_SETTINGS,
-  })
+    }
+  }
 
   return webServer.register({
     kind: 'exact',
@@ -46,12 +53,12 @@ export async function registerDeltaApi({ ctx, core, adapter, webServer, logger }
         if (req.method === 'POST') {
           const body = JSON.parse((await readBody(req)) || '{}')
           if (body.action === 'saveSettings') {
-            const values = await adapter.settings.save(body.values || {})
+            const values = await adapterOf().settings.save(body.values || {})
             core.audit('delta.settings', { keys: Object.keys(body.values || {}) })
             return reply(res, 200, { ok: true, values, state: await state() })
           }
           if (body.action === 'restart') {
-            await adapter.stop().catch(() => {})
+            await adapterOf()?.stop?.().catch(() => {})
             await core.attachAdapter(adapter)
             return reply(res, 200, await state())
           }
