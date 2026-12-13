@@ -8,13 +8,26 @@
 
 import path from 'node:path'
 
+import { sessionTitleText } from './title.js'
+
 const PERSON_WORKSPACE = /[\\/]people[\\/]([^\\/]+)[\\/]workspace[\\/]?$/
 
-/** Title the GUI shows above a person's sessions. */
+/**
+ * Title the GUI shows above a person's sessions: one workspace per person,
+ * named after the person and the chat their agent lives in.
+ * `OC · 名字(适配器 · 会话ID)`.
+ */
 export function personWorkspaceTitle(core, person) {
   const name = String(person?.name || person?.id || '朋友')
-  const address = String((person?.identities || []).map((item) => item.address).filter(Boolean)[0] || '')
-  return `${core.displayName()} · ${name}${address ? `（${address}）` : ''}`
+  const conversations = Object.values(core?.state?.conversations || {})
+    .filter((conversation) => conversation?.personId && conversation.personId === person?.id)
+  const conversation = conversations.find((item) => item.agentSessionId)
+    || conversations.sort((a, b) => (Number(b.lastIncomingAt) || 0) - (Number(a.lastIncomingAt) || 0))[0]
+    || null
+  const adapter = conversation ? String(core?.adapterLabel?.(conversation.adapterId) || conversation.adapterId) : ''
+  const chatId = conversation ? String(conversation.chatId ?? '') : ''
+  const tail = [adapter, chatId].filter(Boolean).join(' · ')
+  return `OC · ${name}${tail ? `(${tail})` : ''}`
 }
 
 /** Which person a workspace path belongs to, or null when it is not ours. */
@@ -91,5 +104,26 @@ function serviceOf(ctx, name) {
     return ctx?.get?.(name) || ctx?.[name] || null
   } catch {
     return null
+  }
+}
+
+/** Give the session a readable name; master's rule: "[类型] 最近一句话". */
+export function renameSessionTitle(ctx, core, sessionId, { kind = 'friend', chat = null, extra = '' } = {}) {
+  const id = String(sessionId || '')
+  if (!id) return false
+  try {
+    const titles = serviceOf(ctx, 'sessionTitle')
+    const sessions = serviceOf(ctx, 'sessions')
+    const session = sessions?.get?.(id)
+    if (!titles?.rename || !session) return false
+    const title = sessionTitleText({ kind, chat, extra })
+    const current = titles.get?.(session)?.title || ''
+    if (current === title) return false
+    titles.rename(session, title)
+    core?.audit?.('session.title', { sessionId: id, title })
+    return true
+  } catch (error) {
+    core?.audit?.('session.title_failed', { sessionId: id, error: String(error?.message || error) })
+    return false
   }
 }

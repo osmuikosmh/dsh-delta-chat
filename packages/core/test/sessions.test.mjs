@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-const { personOfWorkspace, tidyWorkspaces, liveSessions } = await import('../lib/sessions.js')
+const sessions = await import('../lib/sessions.js')
+const { personOfWorkspace, tidyWorkspaces, liveSessions } = sessions
 
 test('only person workspaces belong to a person', () => {
   assert.equal(personOfWorkspace('/x/.dsh/ouk/people/p-abc/workspace'), 'p-abc')
@@ -65,4 +66,22 @@ test('liveSessions maps a person to the session their conversation used', () => 
   const map = liveSessions(core)
   assert.equal(map.p1, 's2')
   assert.equal(map.p2, undefined)
+})
+
+test('a person workspace is named OC · 名字(适配器 · 会话ID)', () => {
+  const { personWorkspaceTitle } = sessions
+  const core = {
+    adapterLabel: (id) => (id === 'delta-chat' ? 'Delta Chat' : id),
+    state: { conversations: {
+      'delta-chat:12': { personId: 'p1', adapterId: 'delta-chat', chatId: '12', agentSessionId: 's-live', lastIncomingAt: 5 },
+      'delta-chat:14': { personId: 'p1', adapterId: 'delta-chat', chatId: '14', lastIncomingAt: 9 },
+    } },
+  }
+  assert.equal(personWorkspaceTitle(core, { id: 'p1', name: 'osmuikosmh' }), 'OC · osmuikosmh(Delta Chat · 12)')
+})
+
+test('without a conversation the title still names the person', () => {
+  const { personWorkspaceTitle } = sessions
+  const core = { adapterLabel: (id) => id, state: { conversations: {} } }
+  assert.equal(personWorkspaceTitle(core, { id: 'p2', name: 'sb' }), 'OC · sb')
 })

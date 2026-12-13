@@ -2,7 +2,7 @@ import path from 'node:path'
 
 import { AgentBridge, serviceOf } from './agent-bridge.js'
 import { composeSystemPrompt, friendPrompt, nowParts } from './persona.js'
-import { personWorkspaceTitle } from './sessions.js'
+import { personWorkspaceTitle, renameSessionTitle } from './sessions.js'
 
 /** person + conversation in the shape the prompt builders expect. */
 export function conversationView(conversation, person) {
@@ -209,6 +209,10 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       systemKey: () => `${person?.id || ''}:${conversation.key}`,
       onSession: (sessionId) => {
         core.setConversationSession(conversation.key, sessionId)
+        renameSessionTitle(ctx, core, sessionId, {
+          kind: person?.isOwner ? 'owner' : 'friend',
+          chat: conversationView(conversation, person),
+        })
         scheduleTidy(core, ctx)
       },
       onTurns: (turns) => core.setConversationTurns?.(conversation.key, turns),
