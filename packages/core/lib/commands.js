@@ -142,7 +142,10 @@ export function allCommands(core) {
 }
 
 async function say(core, conversation, text) {
-  if (text) await core.outbound.sayText(conversation, String(text))
+  // Slash-command output never enters history: the transcript is for what the
+  // two people said to each other, and a help table would poison both the
+  // memory keeper and the "原文记录" view.
+  if (text) await core.outbound.sayText(conversation, String(text), { remember: false })
 }
 
 /**

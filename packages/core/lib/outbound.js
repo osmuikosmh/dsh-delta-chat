@@ -37,8 +37,8 @@ export class Outbound {
   }
 
   /** One line, no splitting: commands answer with exactly one message. */
-  async sayText(conversation, text) {
-    return this.say(conversation, [String(text ?? '')])
+  async sayText(conversation, text, options = {}) {
+    return this.say(conversation, [String(text ?? '')], options)
   }
 
   async typing(conversation, on = true) {
@@ -68,7 +68,7 @@ export class Outbound {
    * speaks in short bursts), and each one is remembered so the transport's
    * echo of it is not mistaken for an incoming message.
    */
-  async say(conversation, texts, { replyTo = null } = {}) {
+  async say(conversation, texts, { replyTo = null, remember = true } = {}) {
     const list = (Array.isArray(texts) ? texts : [texts]).map((text) => String(text ?? '')).filter((text) => text.length > 0)
     const sent = []
     if (!list.length) return sent
@@ -85,7 +85,9 @@ export class Outbound {
       ), 'say')
       const messageId = result?.messageId ?? null
       if (messageId !== null) this.core.registerSentId(conversation.adapterId, conversation.chatId, messageId)
-      appendOutgoing(conversation, text, messageId)
+      // Housekeeping replies (command output) are not conversation: keeping
+      // them would feed help text back into memory and the transcript.
+      if (remember) appendOutgoing(conversation, text, messageId)
       conversation.lastReplyAt = Date.now()
       conversation.lastProactiveAt = conversation.lastProactiveAt || 0
       this.core.audit('out.sent', { adapterId: conversation.adapterId, chatId: conversation.chatId, messageId, chars: text.length })

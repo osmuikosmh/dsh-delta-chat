@@ -202,3 +202,14 @@ test('a turn with a live session refreshes the title and keeps its workspace att
   assert.equal(called[1][0], 'title')
   assert.ok(adapter.sent.length > before)
 })
+
+test('slash commands leave no trace in the transcript', async () => {
+  const { core, adapter, engine } = await setup()
+  await inbound(core, { text: '/help' })
+  await drain(engine, 'loopback:c1')
+  const conversation = Object.values(core.state.conversations)[0]
+  assert.equal((conversation.history || []).length, 0, 'neither the command nor its help text is stored')
+  assert.ok((adapter.sent || []).length > 0, 'the reply still went out')
+  engine.stop()
+  await core.stop()
+})
