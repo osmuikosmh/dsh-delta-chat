@@ -193,7 +193,9 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       logger,
       selection,
       cwd: path.join(core.personDir(person?.id || conversation.personId), 'workspace'),
-      sessionPrefix: 'ouk',
+      // Readable ids, master-style: the adapter and chat are in the name, so a
+      // session in the GUI can be traced back without guessing.
+      sessionPrefix: `ouk-${String(conversation.adapterId).replace(/[^a-zA-Z0-9_-]/g, '-')}-${String(conversation.chatId).replace(/[^a-zA-Z0-9_-]/g, '-')}`,
       // The GUI groups sessions by workspace; the title is what the person
       // sees, so it says whose agent this is instead of "大肥鱼" three times.
       workspaceTitle: personWorkspaceTitle(core, person),
