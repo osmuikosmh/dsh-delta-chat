@@ -10,6 +10,13 @@ import path from 'node:path'
 
 const PERSON_WORKSPACE = /[\\/]people[\\/]([^\\/]+)[\\/]workspace[\\/]?$/
 
+/** Title the GUI shows above a person's sessions. */
+export function personWorkspaceTitle(core, person) {
+  const name = String(person?.name || person?.id || '朋友')
+  const address = String((person?.identities || []).map((item) => item.address).filter(Boolean)[0] || '')
+  return `${core.displayName()} · ${name}${address ? `（${address}）` : ''}`
+}
+
 /** Which person a workspace path belongs to, or null when it is not ours. */
 export function personOfWorkspace(workspacePath) {
   const match = PERSON_WORKSPACE.exec(String(workspacePath || ''))
@@ -21,7 +28,7 @@ export function personOfWorkspace(workspacePath) {
  * `keepByPerson` maps personId to the session that must survive (the one the
  * conversation is bound to).
  */
-export async function tidyWorkspaces(ctx, core, { keepByPerson = {}, stopActivity = false } = {}) {
+export async function tidyWorkspaces(ctx, core, { keepByPerson = {}, stopActivity = false, rename = true } = {}) {
   const registry = serviceOf(ctx, 'workspaceRegistry')
   if (!registry?.list || !registry?.archiveSession) {
     core?.audit?.('sessions.tidy_skipped', { reason: 'no-registry', list: typeof registry?.list, archive: typeof registry?.archiveSession })
@@ -41,6 +48,13 @@ export async function tidyWorkspaces(ctx, core, { keepByPerson = {}, stopActivit
   for (const workspace of workspaces) {
     const personId = personOfWorkspace(workspace?.path)
     if (!personId) continue
+    if (rename) {
+      const person = core?.person?.(personId)
+      const title = person ? personWorkspaceTitle(core, person) : ''
+      if (title && workspace.title !== title && typeof workspace.setTitle === 'function') {
+        try { await workspace.setTitle(title) } catch {}
+      }
+    }
     const ids = (workspace.sessionIds || []).map(String)
       .filter((id) => !(registry.archivedSessionIds?.includes?.(id)))
     if (!ids.length) continue

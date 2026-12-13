@@ -2,6 +2,7 @@ import path from 'node:path'
 
 import { AgentBridge, serviceOf } from './agent-bridge.js'
 import { composeSystemPrompt, friendPrompt, nowParts } from './persona.js'
+import { personWorkspaceTitle } from './sessions.js'
 
 /** person + conversation in the shape the prompt builders expect. */
 export function conversationView(conversation, person) {
@@ -195,7 +196,7 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       sessionPrefix: 'ouk',
       // The GUI groups sessions by workspace; the title is what the person
       // sees, so it says whose agent this is instead of "大肥鱼" three times.
-      workspaceTitle: workspaceTitleFor(core, person),
+      workspaceTitle: personWorkspaceTitle(core, person),
       // Come back to the session this conversation used last time.
       resumeId: conversation.agentSessionId || null,
       resumeTurns: Number(conversation.agentTurns) || 0,
@@ -279,13 +280,6 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
  * working sandbox (Android, for one) `workspace-write` cannot be enforced, so
  * the honest alternatives are `read-only` or `danger-full-access`.
  */
-/** Workspace title the GUI shows above this person's sessions. */
-function workspaceTitleFor(core, person) {
-  const name = String(person?.name || person?.id || '朋友')
-  const address = String((person?.identities || []).map((item) => item.address).filter(Boolean)[0] || '')
-  return `${core.displayName()} · ${name}${address ? `（${address}）` : ''}`
-}
-
 let tidyTimer = null
 /** Coalesce: several new sessions at once must not each run a cleanup. */
 function scheduleTidy(core, ctx) {
