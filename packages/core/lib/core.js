@@ -196,6 +196,18 @@ export class OukCore {
     return this.status()
   }
 
+  /** 1.x session ids point at the old plugin's folders; never resume them. */
+  #dropLegacySessions(state) {
+    for (const conversation of Object.values(state.conversations || {})) {
+      const id = String(conversation.agentSessionId || '')
+      if (id && !id.startsWith('ouk-')) {
+        conversation.agentSessionId = null
+        conversation.agentTurns = 0
+      }
+    }
+    return state
+  }
+
   async #loadState() {
     try {
       const raw = await fsp.readFile(this.stateFile, 'utf8')
@@ -234,7 +246,7 @@ export class OukCore {
         if (!person.longMemory && conversation.longMemory) person.longMemory = conversation.longMemory
         conversation.memoryUpto = Number(conversation.memoryUpto) || Number(conversation.historySeq) || 0
       }
-      return state
+      return this.#dropLegacySessions(state)
     } catch (error) {
       // Never silently start with an empty state: that would overwrite a real
       // file on the next save. Keep a copy and refuse to start instead.

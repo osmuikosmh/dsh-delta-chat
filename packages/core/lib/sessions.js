@@ -42,7 +42,7 @@ export function personOfWorkspace(workspacePath) {
  * `keepByPerson` maps personId to the session that must survive (the one the
  * conversation is bound to).
  */
-export async function tidyWorkspaces(ctx, core, { keepByPerson = {}, stopActivity = false, rename = true } = {}) {
+export async function tidyWorkspaces(ctx, core, { keepByPerson = {}, stopActivity = false, rename = true, archiveLegacy = true } = {}) {
   const registry = serviceOf(ctx, 'workspaceRegistry')
   if (!registry?.list || !registry?.archiveSession) {
     core?.audit?.('sessions.tidy_skipped', { reason: 'no-registry', list: typeof registry?.list, archive: typeof registry?.archiveSession })
@@ -61,6 +61,18 @@ export async function tidyWorkspaces(ctx, core, { keepByPerson = {}, stopActivit
   core?.audit?.('sessions.tidy_scan', { workspaces: workspaces.length })
   const seen = new Set()
   for (const workspace of workspaces) {
+    // The old 1.x plugin's workspaces (delta-chat/users/...) are superseded by
+    // the migrated data; their sessions are history, so put them away.
+    if (archiveLegacy && /[\\/]delta-chat[\\/]users[\\/]/.test(String(workspace?.path || ''))) {
+      for (const id of (workspace.sessionIds || []).map(String)) {
+        if (registry.archivedSessionIds?.includes?.(id)) continue
+        try {
+          await registry.archiveSession(id, { stopActivity: true })
+          archived += 1
+        } catch {}
+      }
+      continue
+    }
     const personId = personOfWorkspace(workspace?.path)
     if (!personId) continue
     seen.add(personId)

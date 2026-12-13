@@ -138,6 +138,10 @@ export function transformLegacyState(legacy = {}, { adapterId = LEGACY_ADAPTER }
   for (const conv of Object.values(conversations)) {
     if (conv.personId && people[conv.personId]?.isOwner) conv.owner = true
   }
+  // 1.x session ids are kept for reference only: those sessions live in the
+  // old plugin's folders, and attaching them to a new person workspace is
+  // invalid. The new agent starts fresh but keeps the transcript below.
+  const lastSessions = legacy.lastSessions && typeof legacy.lastSessions === 'object' ? legacy.lastSessions : null
 
   return {
     version: 2,
@@ -155,8 +159,28 @@ export function transformLegacyState(legacy = {}, { adapterId = LEGACY_ADAPTER }
       invite: legacy.invite || '',
       mood: legacy.mood || '',
       lastThought: legacy.lastThought || '',
+      lastSessions: lastSessions || undefined,
     },
   }
+}
+
+/**
+ * Which person a legacy `users/<key>` folder belongs to. Keys seen in the
+ * wild: the address itself, the workspace address, or the sender fingerprint.
+ */
+function personForUserDir(key, legacy, state, adapterId) {
+  const direct = state.people[hashId(adapterId, key)] ? hashId(adapterId, key) : null
+  if (direct) return direct
+  for (const [chatId, chat] of Object.entries(legacy.chats || {})) {
+    const conv = state.conversations[`${adapterId}:${chatId}`]
+    if (!conv) continue
+    const fingerprint = String(chat.fingerprint || '').toLowerCase()
+    const candidates = [chat.addr, chat.workspaceAddr].map((value) => String(value || '').toLowerCase())
+    const matches = candidates.includes(key)
+      || (fingerprint && (fingerprint.startsWith(key) || key.startsWith(fingerprint.slice(0, 16))))
+    if (matches && state.people[conv.personId]) return conv.personId
+  }
+  return null
 }
 
 /**
@@ -191,15 +215,21 @@ export async function migrateLegacy({ home, dryRun = false, force = false } = {}
     report.copied.push(...(await copyTree(legacyPrompts, path.join(root, 'prompts'), { dryRun })))
   }
 
-  // users/<address> becomes people/<personId>: same contents, stable name.
+  // users/<key> becomes people/<personId>. The key is not always an address:
+  // 1.x named the folder after the sender fingerprint once one was known, so
+  // map by address, workspace address, or fingerprint prefix.
   const legacyUsers = path.join(legacyRoot, 'users')
   if (await exists(legacyUsers)) {
     const dirs = await fsp.readdir(legacyUsers, { withFileTypes: true })
     for (const entry of dirs) {
       if (!entry.isDirectory()) continue
-      const personId = hashId(LEGACY_ADAPTER, entry.name.toLowerCase())
-      const person = state.people[personId]
-      if (!person) continue
+      const key = entry.name.toLowerCase()
+      const personId = personForUserDir(key, legacy, state, LEGACY_ADAPTER)
+      const person = personId ? state.people[personId] : null
+      if (!person) {
+        report.skippedUsers = [...(report.skippedUsers || []), entry.name]
+        continue
+      }
       // 1.x used `users/<addr>` AS the working directory; the core keeps the
       // same files one level down, so friends' cwd never becomes the person dir.
       const from = path.join(legacyUsers, entry.name)
@@ -225,6 +255,11 @@ export async function migrateLegacy({ home, dryRun = false, force = false } = {}
   if (await exists(legacyAudit)) {
     if (!dryRun) await fsp.copyFile(legacyAudit, path.join(root, 'audit.jsonl'))
     report.copied.push(path.join(root, 'audit.jsonl'))
+  }
+  const legacyAvatar = path.join(legacyRoot, 'avatar.png')
+  if (await exists(legacyAvatar)) {
+    if (!dryRun) await fsp.copyFile(legacyAvatar, path.join(root, 'avatar.png'))
+    report.copied.push(path.join(root, 'avatar.png'))
   }
   const legacyConfig = path.join(legacyRoot, 'config.json')
   if (await exists(legacyConfig)) {

@@ -60,11 +60,14 @@ export function legacyConfigPath(home) {
 }
 
 export function readLegacyConfig(home) {
-  try {
-    return JSON.parse(fs.readFileSync(legacyConfigPath(home), 'utf8')) || null
-  } catch {
-    return null
+  // The migration keeps a copy next to the new data, so a profile whose old
+  // directory is gone still seeds from the config the user had tuned.
+  for (const file of [legacyConfigPath(home), path.join(home, 'ouk', 'legacy-config.json')]) {
+    try {
+      return JSON.parse(fs.readFileSync(file, 'utf8')) || null
+    } catch {}
   }
+  return null
 }
 
 /**
