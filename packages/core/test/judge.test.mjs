@@ -110,3 +110,28 @@ test('the plugin gate judges friends only and passes every other tool call', asy
   assert.match(friend.reason, /工作区外/)
   assert.equal(judged[0].workspace, '/root/people/p1/workspace')
 })
+
+test('the verdict survives a provider that sends the same text twice', async () => {
+  const doubled = '{"allow": true, "reason": "在工作区内执行 ls"}{"allow": true, "reason": "在工作区内执行 ls"}'
+  const judge = createJudge({ ctx: fakeCtx(doubled), core: fakeCore() })
+  const verdict = await judge({ tool: 'bash', args: { command: 'ls -la' }, workspace: '/w' })
+  assert.equal(verdict.allow, true)
+})
+
+test('a delta plus the assembled block is not appended twice', async () => {
+  const payload = '{"allow": false, "reason": "路径在工作区外"}'
+  const ctx = {
+    get: () => ({
+      stream() {
+        return (async function* gen() {
+          yield { type: 'text-delta', index: 0, text: payload }
+          yield { type: 'block-end', index: 0, block: { type: 'text', text: payload } }
+        })()
+      },
+    }),
+  }
+  const judge = createJudge({ ctx, core: fakeCore() })
+  const verdict = await judge({ tool: 'bash', args: { command: 'cat /etc/passwd' }, workspace: '/w' })
+  assert.equal(verdict.allow, false)
+  assert.match(verdict.reason, /工作区外/)
+})

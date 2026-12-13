@@ -17,13 +17,41 @@ export const READ_ONLY_TOOLS = new Set([
 ])
 
 /** The judge only ever answers this one shape. */
+function firstJsonObject(text) {
+  const start = text.indexOf('{')
+  if (start < 0) return ''
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
+      continue
+    }
+    if (char === '"') { inString = true; continue }
+    if (char === '{') depth += 1
+    else if (char === '}') {
+      depth -= 1
+      if (depth === 0) return text.slice(start, index + 1)
+    }
+  }
+  return ''
+}
+
+/**
+ * Read the verdict. Models sometimes repeat the whole object (once as a delta,
+ * once as an assembled block); take the first balanced object and ignore the
+ * rest instead of failing the call.
+ */
 function parseVerdict(raw) {
   const text = String(raw || '').trim()
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  if (start < 0 || end <= start) return null
+  const body = firstJsonObject(text)
+  if (!body) return null
   try {
-    const value = JSON.parse(text.slice(start, end + 1))
+    const value = JSON.parse(body)
     if (typeof value?.allow !== 'boolean') return null
     return { allow: value.allow, reason: String(value.reason || '').slice(0, 200) }
   } catch {
@@ -91,10 +119,22 @@ export function createJudge({ ctx, core, logger = null }) {
         purpose: 'ouk-judge',
       })
       const iterable = stream && typeof stream[Symbol.asyncIterator] === 'function' ? stream : await stream
+      // Providers either stream deltas or send one assembled block; some do
+      // both, and appending both produced "{...}{...}" (unparseable, so the
+      // judge denied a harmless `ls`).
+      const streamedBlocks = new Set()
+      let blockIndex = 0
       for await (const chunk of iterable) {
         if (!chunk) continue
-        if (chunk.type === 'text-delta') text += String(chunk.text ?? chunk.delta?.text ?? '')
-        else if (chunk.type === 'block-end' && chunk.block?.type === 'text') text += String(chunk.block.text || '')
+        if (chunk.type === 'text-delta') {
+          text += String(chunk.text ?? chunk.delta?.text ?? '')
+          streamedBlocks.add(chunk.index ?? blockIndex)
+        } else if (chunk.type === 'block-end' && chunk.block?.type === 'text') {
+          const index = chunk.index ?? blockIndex
+          if (!streamedBlocks.has(index)) text += String(chunk.block.text || '')
+        } else if (chunk.type === 'block-start') {
+          blockIndex = chunk.index ?? blockIndex
+        }
       }
     } catch (error) {
       core?.audit?.('judge.failed', { tool: name, error: String(error?.message || error) })
