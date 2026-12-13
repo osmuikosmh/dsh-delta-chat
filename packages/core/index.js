@@ -68,17 +68,9 @@ export function apply(ctx, rawConfig = {}) {
     if (change.enabled) startLoops()
     else stopLoops()
   })
+  if (core.enabled) startLoops()
   ctx.effect(() => {
-    core.start()
-      // Timers only make sense once the schedules are on disk and loaded.
-      .then(() => {
-        if (!core.enabled) {
-          core.audit('engine.skipped', { reason: 'core-disabled' })
-          return
-        }
-        startLoops()
-      })
-      .catch((error) => ctx.logger?.warn?.(`[ouk] start: ${error?.message || error}`))
+    core.start().catch((error) => ctx.logger?.warn?.(`[ouk] start: ${error?.message || error}`))
     return () => {
       stopLoops()
       return core.stop().catch(() => {})
