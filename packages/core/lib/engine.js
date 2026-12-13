@@ -162,7 +162,14 @@ export class Engine {
       await this.core.outbound.say(conversation, [clean]).catch(() => {})
     }
     const reply = await this.brain(message, { conversation, person, core: this.core, outbound: this.core.outbound, onChunk })
-    const texts = normalizeReply(reply).filter((text) => !streamed.includes(text.trim()))
+    // Mid-turn text is spoken as it lands. The final reply repeats that text
+    // when the last agent step is the one carrying the answer, so anything the
+    // person already received must not be sent twice.
+    const spoken = streamed.join("\n")
+    const texts = normalizeReply(reply).filter((text) => {
+      const line = text.trim()
+      return line && !streamed.includes(line) && !spoken.includes(line)
+    })
     if (!texts.length && streamed.length) {
       this.core.audit('turn.streamed', { chatId: message.chat.id, lines: streamed.length })
       await this.#absorbMemory(conversation, person)

@@ -161,3 +161,17 @@ test('sending through a detached adapter fails with a clear message', async () =
   await assert.rejects(() => core.outbound.say(conv, 'hi'), /未安装|不可用/)
   await core.stop()
 })
+
+test('text already streamed mid-turn is not sent again by the final reply', async () => {
+  const long = '有啊，你这个人的工作区就在我这边\n\n现在里面是空的\n\n不过这会儿给我开的是只读模式'
+  const { core, adapter, engine } = await setup({
+    brain: async (_msg, { onChunk }) => {
+      await onChunk(long)
+      return long.split(/\n{2,}/)
+    },
+  })
+  const msg = inbound(core)
+  await drain(engine, msg.conversationKey)
+  assert.deepEqual(adapter.sent.map((item) => item.text), [long],
+    'the streamed message is the whole answer; the split parts must not follow it')
+})
