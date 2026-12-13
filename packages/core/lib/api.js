@@ -438,6 +438,11 @@ export async function registerCoreApi({ ctx, core, webServer, logger }) {
             const status = await core.setAdapterEnabled(body.id, body.enabled !== false)
             return reply(res, 200, { ok: true, adapter: status, state: await state() })
           }
+          if (body.action === 'tidySessions') {
+            const result = await (core.tidySessions?.({ stopActivity: true }) || Promise.resolve({ archived: 0, kept: 0 }))
+            core.audit?.('sessions.tidy_manual', result)
+            return reply(res, 200, { ok: true, result, state: await state() })
+          }
           if (body.action === 'migrate') {
             const report = await core.migrate({ dryRun: body.dryRun !== false })
             return reply(res, 200, { ok: true, report })

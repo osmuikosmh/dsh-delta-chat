@@ -136,6 +136,9 @@ const TAB_ICONS = {
       pairCodeCopy: "复制",
       pairCodeCopied: "已复制",
       pairCodeHint: "还没有主人。把配对码发给愿意当主人的人，让对方在聊天里发 /pair ×××，只有本机设置页看得到它。",
+      tidy: "整理会话",
+      tidyHint: "每个人工作区只留一个会话，其余归档；启动和关闭内核时也会自动做一次。",
+      tidyDone: "归档了 {n} 个会话",
       people: "人",
       conversations: "会话",
       persona: "人格与说话方式（prompts/persona.md）",
@@ -1615,7 +1618,29 @@ const TAB_ICONS = {
               h("div", { style: css.muted }, TEXTS.pairCodeHint))
             : null,
           h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.people), h("span", { style: css.value }, String(people.length))),
-          h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.conversations), h("span", { style: css.value }, String(conversations.length)))),
+          h("div", { style: css.row }, h("span", { style: css.label }, TEXTS.conversations), h("span", { style: css.value }, String(conversations.length))),
+          h("div", { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 4 } },
+            h(Button, {
+              variant: "outline",
+              size: "sm",
+              disabled: busy === "tidySessions",
+              onClick: async () => {
+                setBusy("tidySessions")
+                try {
+                  const data = await call("tidySessions", {})
+                  if (!data.ok) throw new Error(data.error || "整理失败")
+                  setState(data.state)
+                  const archived = Number(data.result?.archived) || 0
+                  setNote(TEXTS.tidyDone.replace("{n}", String(archived)))
+                  setTimeout(() => setNote(""), 3000)
+                } catch (err) {
+                  setError(String(err?.message || err))
+                } finally {
+                  setBusy("")
+                }
+              },
+            }, TEXTS.tidy),
+            h("span", { style: css.muted }, TEXTS.tidyHint))),
         h("div", { style: css.card },
           h("div", { style: css.label }, TEXTS.model),
           h("div", { style: { display: "flex", gap: 8, minWidth: 0 } },

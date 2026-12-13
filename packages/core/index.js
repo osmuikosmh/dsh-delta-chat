@@ -72,6 +72,8 @@ export function apply(ctx, rawConfig = {}) {
   // past attempts are still lying around in their workspaces.
   const tidy = (options) => tidyWorkspaces(ctx, core, { keepByPerson: liveSessions(core), ...options })
     .catch((error) => ctx.logger?.warn?.(`[ouk] tidy: ${error?.message || error}`))
+  // The settings page button and the automatic pass share one implementation.
+  core.tidySessions = (options = {}) => tidyWorkspaces(ctx, core, { keepByPerson: liveSessions(core), ...options })
   // The settings page can switch the core off and on at runtime.
   core.onChange((change) => {
     if (change.reason !== 'enabled') return
