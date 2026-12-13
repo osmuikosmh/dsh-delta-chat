@@ -17,7 +17,8 @@
     "index.js",
     "cordis.patch.yml",
     "lib",
-    "docs"
+    "docs",
+    "skills"
   ],
   "dsh": {
     "bundle": {

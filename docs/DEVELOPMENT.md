@@ -1,4 +1,6 @@
-# 开发文档（Ouk 2.0）
+# 开发文档
+
+> 装了这个插件后，`ouk-adapter-dev` 这个 skill 会随内核一起注册（`packages/core/skills/ouk-adapter-dev/SKILL.md`），卸载插件即消失。在「创造模式」里直接问「给 Ouk 写一个 QQ 适配器」就能用上。（Ouk 2.0）
 
 面向改这个仓库的人：怎么跑、怎么测、怎么加一个适配器/工具/设置项，以及踩过的坑。
 架构背景见 `ARCHITECTURE.md`，适配器接口见 `ADAPTER-CONTRACT.md`，待办见 `../TASKS-ouk.md`。

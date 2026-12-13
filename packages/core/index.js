@@ -61,6 +61,14 @@ export function apply(ctx, rawConfig = {}) {
   core.sessionTitleHook = (sessionId, options) => renameSessionTitle(ctx, core, sessionId, options)
   core.workspaceHook = (sessionId, personId) => ensureWorkspace(ctx, core, { sessionId, personId })
   installJudgeGate(ctx, core)
+  // The adapter-development skill rides on the plugin lifecycle: the provider
+  // is registered on a child scope that owns `skills`, so installing the bundle
+  // adds the skill and removing it takes the skill away with no leftovers.
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['skills'], (child) => { registerOukSkill(child, { logger: ctx.logger }) })
+  } else {
+    registerOukSkill(ctx, { logger: ctx.logger })
+  }
   const book = new ScheduleBook(core)
   core.schedules = book
   const startLoops = () => {
