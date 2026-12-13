@@ -31,7 +31,7 @@ const render = (_args, value) => [{ type: 'text', text: String(value?.text || (v
  * are separate plugins that call `ctx.get('oukCore')`.
  */
 export function apply(ctx, rawConfig = {}) {
-  const core = new OukCore(ctx, { ...rawConfig, discoverAdapters: rawConfig.discoverAdapters !== false })
+  const core = new OukCore(ctx, rawConfig)
   ctx.provide('oukCore', core)
   // Memory compression runs in its own tiny agent: the chat agent must never
   // spend its context rewriting its own memory.

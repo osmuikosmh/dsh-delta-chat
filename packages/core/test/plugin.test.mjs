@@ -23,8 +23,7 @@ test('the core plugin registers its tools and provides oukCore', async () => {
     inject: () => {},
     get: () => null,
   }
-  // Discovery would load real transports from the profile: keep the test hermetic.
-  plugin.apply(ctx, { discoverAdapters: false })
+  plugin.apply(ctx, {})
   const core = provided.get('oukCore')
   assert.ok(core, 'oukCore provided')
   assert.ok(core.root.endsWith(path.join(home, 'ouk')) || core.root.endsWith(path.join('.dsh', 'ouk')), core.root)
