@@ -78,10 +78,19 @@ export function apply(ctx, rawConfig = {}) {
     if (change.enabled) { startLoops(); tidy({ stopActivity: true }) } else { stopLoops(); tidy({ stopActivity: true }) }
   })
   if (core.enabled) startLoops()
+  // Waits for the state instead of hanging off `core.start()`'s promise: in the
+  // host that continuation did not always run, and a timer is easy to reason
+  // about. Runs once.
+  let tidyWanted = true
+  const tidyWhenLoaded = setInterval(() => {
+    if (!tidyWanted || !core.loaded) return
+    tidyWanted = false
+    clearInterval(tidyWhenLoaded)
+    tidy({ stopActivity: true })
+  }, 1500)
+  tidyWhenLoaded.unref?.()
   ctx.effect(() => {
     core.start()
-      // One live session per person, whichever attempts are still around.
-      .then(() => tidy({ stopActivity: true }))
       .catch((error) => ctx.logger?.warn?.(`[ouk] start: ${error?.message || error}`))
     return () => {
       stopLoops()
