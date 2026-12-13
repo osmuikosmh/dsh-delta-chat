@@ -1788,10 +1788,10 @@ const TAB_ICONS = {
       const memory = h("div", { style: css.wrap },
         h("div", { style: css.muted }, TEXTS.memoryHint),
         people.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : people.map((person) => h("div", { key: person.id, style: css.card },
-          h("div", { style: { ...css.row, borderBottom: "none" } },
-            h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, person.name || person.id),
-            h("span", { style: css.muted }, `${person.memoryCount || 0} 条条目 · 长期 ${person.longMemoryChars || 0} 字`),
-            h(Button, { variant: "outline", size: "sm", onClick: () => openEditor(person) }, TEXTS.edit)))))
+          h("div", { style: { ...css.row, borderBottom: "none", flexWrap: "wrap", rowGap: 6, alignItems: "center", flexDirection: narrow ? "column" : "row" } },
+            h("span", { style: { ...css.value, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", width: narrow ? "100%" : undefined } }, person.name || person.id),
+            h("span", { style: { ...css.muted, marginLeft: narrow ? 0 : "auto" } }, `${person.memoryCount || 0} 条条目 · 长期 ${person.longMemoryChars || 0} 字`),
+            h("span", { style: { marginLeft: narrow ? 0 : 10 } }, h(Button, { variant: "outline", size: "sm", onClick: () => openEditor(person) }, TEXTS.edit))))))
 
       const scheduleLabel = (entry) => {
         const at = new Date(Number(entry.at) || 0)
@@ -1901,8 +1901,8 @@ const TAB_ICONS = {
         people.length === 0 ? h("div", { style: css.muted }, TEXTS.empty) : people.map((person) => {
           const form = merge[person.id] || { adapterId: "", address: "" }
           return h("div", { key: person.id, style: css.card },
-            h("div", { style: { ...css.row, borderBottom: "none" } },
-              h("span", { style: css.value }, `${person.name || person.id}${person.isOwner ? " · 主人" : ""}`),
+            h("div", { style: { ...css.row, borderBottom: "none", flexWrap: "wrap", rowGap: 6, alignItems: "center" } },
+              h("span", { style: { ...css.value, minWidth: 0, overflowWrap: "anywhere" } }, `${person.name || person.id}${person.isOwner ? " · 主人" : ""}`),
               person.isOwner ? null : h(Button, {
                 variant: "outline", size: "sm", disabled: busy === "setOwner",
                 onClick: () => runAction("setOwner", { personId: person.id }),
