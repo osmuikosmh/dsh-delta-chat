@@ -28,6 +28,7 @@ export class Engine {
 
   start() {
     if (this.unsubscribe) return
+    this.core.audit('engine.start', { conversations: Object.keys(this.core.state.conversations || {}).length })
     this.unsubscribe = this.core.onMessage((message) => {
       this.#enqueue(message).catch((error) => {
         this.core.audit('turn.error', { adapterId: message.adapterId, chatId: message.chat.id, error: String(error?.message || error) })
