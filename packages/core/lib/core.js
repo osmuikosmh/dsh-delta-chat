@@ -812,6 +812,13 @@ export class OukCore {
     this.save().catch(() => {})
   }
 
+  setConversationTurns(key, turns) {
+    const conversation = this.state.conversations[key]
+    if (!conversation) return
+    conversation.agentTurns = Number(turns) || 0
+    this.save().catch(() => {})
+  }
+
   conversation(adapterId, chatId) {
     return this.state.conversations[OukCore.conversationKey(checkAdapterId(adapterId), chatId)] || null
   }

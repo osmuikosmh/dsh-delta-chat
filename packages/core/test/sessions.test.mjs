@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+const { personOfWorkspace, tidyWorkspaces, liveSessions } = await import('../lib/sessions.js')
+
+test('only person workspaces belong to a person', () => {
+  assert.equal(personOfWorkspace('/x/.dsh/ouk/people/p-abc/workspace'), 'p-abc')
+  assert.equal(personOfWorkspace('\\x\\ouk\\people\\p-1\\workspace\\'), 'p-1')
+  assert.equal(personOfWorkspace('/x/.dsh/ouk/prompts'), null)
+  assert.equal(personOfWorkspace(''), null)
+})
+
+function fakeContext(workspaces) {
+  const archived = []
+  const registry = {
+    archivedSessionIds: [],
+    list: () => workspaces,
+    archiveSession: async (id) => { archived.push(id) },
+  }
+  return { ctx: { get: (name) => (name === 'workspaceRegistry' ? registry : null) }, archived }
+}
+
+test('one live session survives per person, the rest are archived', async () => {
+  const keep = 's-new'
+  const { ctx, archived } = fakeContext([
+    { path: '/r/people/p1/workspace', sessionIds: ['s-old', keep, 's-older'] },
+    { path: '/r/people/p2/workspace', sessionIds: ['s-2a', 's-2b'] },
+    { path: '/somewhere/else', sessionIds: ['x'] },
+  ])
+  const audits = []
+  const core = { audit: (event) => audits.push(event) }
+  const result = await tidyWorkspaces(ctx, core, { keepByPerson: { p1: keep } })
+  assert.equal(result.archived, 3)
+  assert.deepEqual(archived.sort(), ['s-2b', 's-old', 's-older'])
+  assert.ok(audits.includes('sessions.tidied'))
+})
+
+test('the newest session is kept when the conversation has no binding', async () => {
+  const { ctx, archived } = fakeContext([
+    { path: '/r/people/p1/workspace', sessionIds: ['s-newest', 's-old'] },
+  ])
+  await tidyWorkspaces(ctx, { audit() {} })
+  assert.deepEqual(archived, ['s-old'])
+})
+
+test('already archived sessions are left alone', async () => {
+  const registryCalls = []
+  const ctx = {
+    get: () => ({
+      archivedSessionIds: ['s-old'],
+      list: () => [{ path: '/r/people/p1/workspace', sessionIds: ['s-new', 's-old'] }],
+      archiveSession: async (id) => { registryCalls.push(id) },
+    }),
+  }
+  await tidyWorkspaces(ctx, { audit() {} })
+  assert.deepEqual(registryCalls, [])
+})
+
+test('liveSessions maps a person to the session their conversation used', () => {
+  const core = { state: { conversations: {
+    'a:1': { personId: 'p1', agentSessionId: 's1' },
+    'a:2': { personId: 'p1', agentSessionId: 's2' },
+    'a:3': { personId: 'p2' },
+  } } }
+  const map = liveSessions(core)
+  assert.equal(map.p1, 's2')
+  assert.equal(map.p2, undefined)
+})

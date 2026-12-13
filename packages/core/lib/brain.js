@@ -193,6 +193,12 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       selection,
       cwd: path.join(core.personDir(person?.id || conversation.personId), 'workspace'),
       sessionPrefix: 'ouk',
+      // The GUI groups sessions by workspace; the title is what the person
+      // sees, so it says whose agent this is instead of "大肥鱼" three times.
+      workspaceTitle: workspaceTitleFor(core, person),
+      // Come back to the session this conversation used last time.
+      resumeId: conversation.agentSessionId || null,
+      resumeTurns: Number(conversation.agentTurns) || 0,
       permissions: person?.isOwner ? 'danger-full-access' : friendPermissions(core),
       maxTokens: maxTokens(),
       sessionTurns: Number(core.setting('sessionTurns')) || 20,
@@ -200,7 +206,11 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       // A stable fingerprint: the clock inside the prompt must not look like an
       // edit, or every turn would mint a new session.
       systemKey: () => `${person?.id || ''}:${conversation.key}`,
-      onSession: (sessionId) => core.setConversationSession(conversation.key, sessionId),
+      onSession: (sessionId) => {
+        core.setConversationSession(conversation.key, sessionId)
+        scheduleTidy(core, ctx)
+      },
+      onTurns: (turns) => core.setConversationTurns?.(conversation.key, turns),
       systemPrompt: () => bridge.__system || '',
     })
     bridges.set(key, bridge)
@@ -269,6 +279,27 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
  * working sandbox (Android, for one) `workspace-write` cannot be enforced, so
  * the honest alternatives are `read-only` or `danger-full-access`.
  */
+/** Workspace title the GUI shows above this person's sessions. */
+function workspaceTitleFor(core, person) {
+  const name = String(person?.name || person?.id || '朋友')
+  const address = String((person?.identities || []).map((item) => item.address).filter(Boolean)[0] || '')
+  return `${core.displayName()} · ${name}${address ? `（${address}）` : ''}`
+}
+
+let tidyTimer = null
+/** Coalesce: several new sessions at once must not each run a cleanup. */
+function scheduleTidy(core, ctx) {
+  if (tidyTimer) return
+  tidyTimer = setTimeout(async () => {
+    tidyTimer = null
+    try {
+      const { tidyWorkspaces, liveSessions } = await import('./sessions.js')
+      await tidyWorkspaces(ctx, core, { keepByPerson: liveSessions(core) })
+    } catch {}
+  }, 3000)
+  tidyTimer.unref?.()
+}
+
 function friendPermissions(core) {
   const value = String(core.setting('friendPermissions') || 'danger-full-access')
   return ['read-only', 'workspace-write', 'danger-full-access'].includes(value) ? value : 'danger-full-access'

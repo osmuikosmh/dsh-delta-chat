@@ -4,6 +4,7 @@ import { Outbound } from './lib/outbound.js'
 import { registerCoreApi } from './lib/api.js'
 import { createBrain } from './lib/brain.js'
 import { createJudge, installJudgeGate } from './lib/judge.js'
+import { tidyWorkspaces, liveSessions } from './lib/sessions.js'
 import { AgentBridge, serviceOf } from './lib/agent-bridge.js'
 import { MemoryKeeper } from './lib/memory.js'
 import { fadeMood } from './lib/mood.js'
@@ -67,17 +68,24 @@ export function apply(ctx, rawConfig = {}) {
     book.stop()
     engine.stop()
   }
+  // One live session per person: starting or stopping the core tidies whatever
+  // past attempts are still lying around in their workspaces.
+  const tidy = (options) => tidyWorkspaces(ctx, core, { keepByPerson: liveSessions(core), ...options })
+    .catch((error) => ctx.logger?.warn?.(`[ouk] tidy: ${error?.message || error}`))
   // The settings page can switch the core off and on at runtime.
   core.onChange((change) => {
     if (change.reason !== 'enabled') return
-    if (change.enabled) startLoops()
-    else stopLoops()
+    if (change.enabled) { startLoops(); tidy({ stopActivity: true }) } else { stopLoops(); tidy({ stopActivity: true }) }
   })
   if (core.enabled) startLoops()
   ctx.effect(() => {
-    core.start().catch((error) => ctx.logger?.warn?.(`[ouk] start: ${error?.message || error}`))
+    core.start()
+      // One live session per person, whichever attempts are still around.
+      .then(() => tidy({ stopActivity: true }))
+      .catch((error) => ctx.logger?.warn?.(`[ouk] start: ${error?.message || error}`))
     return () => {
       stopLoops()
+      tidy({ stopActivity: true })
       return core.stop().catch(() => {})
     }
   })
