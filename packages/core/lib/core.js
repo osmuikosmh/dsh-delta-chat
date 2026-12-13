@@ -108,6 +108,9 @@ export class OukCore {
     /** adapterId → {dir, entry, exportName, packageName} discovered on disk */
     this.adapterSpecs = new Map()
     this.adapterConfigs = new Map()
+    // Tests construct the core directly; only the plugin installs ask it to
+    // go looking for transports on disk.
+    this.discoverOnStart = config.discoverAdapters === true
     /** Inbound messages that arrived before start() finished. */
     this.pendingMessages = []
     this.startPromise = null
@@ -180,7 +183,7 @@ export class OukCore {
     }
     // Installed adapter plugins: the core finds them itself and starts the
     // ones that are switched on.
-    await this.discoverAdapters()
+    if (this.discoverOnStart) await this.discoverAdapters()
     for (const spec of this.adapterSpecs.values()) {
       if (this.adapters.has(spec.id) || !this.isAdapterEnabled(spec.id)) continue
       if (this.adapterFactories.has(spec.id)) continue
@@ -451,14 +454,26 @@ export class OukCore {
     return true
   }
 
-  /** Where installed plugins live: the `node_modules` holding this package. */
-  #modulesRoot() {
+  /**
+   * Where installed plugins live. A linked package resolves to its real path,
+   * so walking up from `import.meta.url` only works for a real install; the
+   * profile `node_modules` folders are scanned as well.
+   */
+  #modulesRoots() {
+    const roots = []
+    const push = (dir) => { if (dir && !roots.includes(dir)) roots.push(dir) }
+    if (process.env.DSH_OUK_MODULES) push(process.env.DSH_OUK_MODULES)
     let dir = path.dirname(new URL(import.meta.url).pathname)
     for (let depth = 0; depth < 8; depth += 1) {
       dir = path.dirname(dir)
-      if (path.basename(dir) === 'node_modules') return dir
+      if (path.basename(dir) === 'node_modules') { push(dir); break }
     }
-    return null
+    const profiles = path.join(os.homedir(), '.dsh', 'profiles')
+    try {
+      for (const name of fs.readdirSync(profiles)) push(path.join(profiles, name, 'node_modules'))
+    } catch {}
+    if (process.env.DSH_HOME) push(path.join(process.env.DSH_HOME, 'node_modules'))
+    return roots
   }
 
   /**
@@ -468,18 +483,18 @@ export class OukCore {
    */
   async discoverAdapters() {
     this.adapterSpecs ||= new Map()
-    const root = this.#modulesRoot()
-    if (!root) return [...this.adapterSpecs.values()]
     const dirs = []
-    let entries = []
-    try { entries = await fsp.readdir(root) } catch { return [...this.adapterSpecs.values()] }
-    for (const name of entries) {
-      if (name.startsWith('.')) continue
-      if (name.startsWith('@')) {
-        const scoped = await fsp.readdir(path.join(root, name)).catch(() => [])
-        for (const sub of scoped) dirs.push(path.join(root, name, sub))
-      } else {
-        dirs.push(path.join(root, name))
+    for (const root of this.#modulesRoots()) {
+      let entries = []
+      try { entries = await fsp.readdir(root) } catch { continue }
+      for (const name of entries) {
+        if (name.startsWith('.')) continue
+        if (name.startsWith('@')) {
+          const scoped = await fsp.readdir(path.join(root, name)).catch(() => [])
+          for (const sub of scoped) dirs.push(path.join(root, name, sub))
+        } else {
+          dirs.push(path.join(root, name))
+        }
       }
     }
     for (const dir of dirs) {
@@ -503,7 +518,7 @@ export class OukCore {
   async loadAdapter(id) {
     const key = checkAdapterId(id)
     if (this.adapters.has(key)) return this.adapters.get(key).status
-    if (!this.adapterSpecs?.size) await this.discoverAdapters()
+    await this.discoverAdapters()
     const spec = this.adapterSpecs.get(key)
     if (!spec) throw new Error(`没有找到适配器插件：${key}`)
     const module = await import(pathToFileURL(path.join(spec.dir, spec.entry)).href)
