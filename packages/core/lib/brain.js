@@ -194,11 +194,6 @@ export function createBrain(core, { ctx = null, config = {}, logger, ask = null 
       cwd: path.join(core.personDir(person?.id || conversation.personId), 'workspace'),
       sessionPrefix: 'ouk',
       permissions: person?.isOwner ? 'danger-full-access' : friendPermissions(core),
-      // A friend gets the whole workspace, but the judge model sees every
-      // write or command first.
-      judge: person?.isOwner ? null : (info) => core.judgeTool
-        ? core.judgeTool(info)
-        : { allow: false, reason: '没有判断模型，这次不执行。' },
       maxTokens: maxTokens(),
       sessionTurns: Number(core.setting('sessionTurns')) || 20,
       timeoutMs: timeoutMs(),

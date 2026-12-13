@@ -115,3 +115,29 @@ export function createJudge({ ctx, core, logger = null }) {
     return { allow: true, reason: verdict.reason }
   }
 }
+
+/**
+ * One gate for the whole plugin. It is registered on the plugin context rather
+ * than on a single agent: the tool pipeline dispatches on the agent that owns
+ * the call, and only calls that belong to an Ouk conversation (and to somebody
+ * who is not the owner) are judged. Everyone else's tools stay untouched.
+ */
+export function installJudgeGate(ctx, core) {
+  if (!ctx?.on) return () => {}
+  const handler = async (exec, next) => {
+    let conversation = null
+    try {
+      const sessionId = exec?.agent?.session?.id
+      conversation = sessionId ? core.conversationForSession(sessionId) : null
+    } catch {
+      conversation = null
+    }
+    if (!conversation) return next()
+    const person = core.person?.(conversation.personId)
+    if (person?.isOwner) return next()
+    const verdict = await core.judgeTool({ tool: exec?.name, args: exec?.arguments, workspace: person?.id ? path.join(core.personDir(person.id), 'workspace') : undefined })
+    if (verdict?.allow) return next()
+    return { kind: 'deny', reason: String(verdict?.reason || '这个操作没有通过判断。') }
+  }
+  return ctx.on('tools/pre-execute', handler)
+}

@@ -83,3 +83,30 @@ test('an identical call is not judged twice', async () => {
   assert.equal((await judge(call)).allow, true)
   assert.equal(ctx.calls.length, 1)
 })
+
+test('the plugin gate judges friends only and passes every other tool call', async () => {
+  const { installJudgeGate } = await import('../lib/judge.js')
+  const judged = []
+  const core = {
+    ...fakeCore(),
+    conversationForSession: (id) => (id === 's-friend' ? { personId: 'p1' } : id === 's-owner' ? { personId: 'p2' } : null),
+    person: (id) => (id === 'p2' ? { id: 'p2', isOwner: true } : { id, isOwner: false }),
+    personDir: (id) => `/root/people/${id}`,
+    judgeTool: async (info) => { judged.push(info); return { allow: false, reason: '路径在工作区外' } },
+  }
+  let handler = null
+  const ctx = { on: (name, fn) => { assert.equal(name, 'tools/pre-execute'); handler = fn; return () => {} } }
+  installJudgeGate(ctx, core)
+  assert.equal(typeof handler, 'function')
+
+  const next = () => ({ kind: 'allow' })
+  const owner = await handler({ name: 'bash', arguments: { command: 'ls' }, agent: { session: { id: 's-owner' } } }, next)
+  assert.deepEqual(owner, { kind: 'allow' })
+  const foreign = await handler({ name: 'bash', arguments: { command: 'ls' }, agent: { session: { id: 'other' } } }, next)
+  assert.deepEqual(foreign, { kind: 'allow' })
+
+  const friend = await handler({ name: 'write', arguments: { file_path: '/etc/x' }, agent: { session: { id: 's-friend' } } }, next)
+  assert.equal(friend.kind, 'deny')
+  assert.match(friend.reason, /工作区外/)
+  assert.equal(judged[0].workspace, '/root/people/p1/workspace')
+})

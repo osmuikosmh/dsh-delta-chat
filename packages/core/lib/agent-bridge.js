@@ -102,8 +102,6 @@ export class AgentBridge {
     /** Called with a mid-turn reply text once the step after it has started. */
     this.onMidText = options.onMidText ?? null
     this.topicJudge = options.topicJudge ?? null
-    /** Async gate run before every mutating tool call (the judge model). */
-    this.judge = options.judge ?? null
     this.lastAskEndedAt = 0
     /** Recycle the agent session after this many replies, so its context cannot grow. */
     // 0 (or anything non-positive) means the session is never rotated.
@@ -330,40 +328,12 @@ export class AgentBridge {
         systemPrompt.section({ name: 'ouk:persona', order: 0, text: systemText })
       }
       this.#pinPermissions(agent)
-      this.#installJudge(agentCtx)
       await this.setup?.(agentCtx, agent)
     }
     const handle = await agents.create({ sessionId, meta, agentOptions, setup })
     this.#bind(handle)
     this.logger?.info?.(`[ouk] ${this.sessionPrefix} agent ready: ${sessionId}`)
     return this.agent
-  }
-
-  /**
-   * Every tool call passes the judge first when one is installed. The handler
-   * is fail-closed: a judge that throws or answers nothing forbids the call.
-   */
-  #installJudge(agentCtx) {
-    if (!this.judge || typeof agentCtx?.on !== 'function') return
-    const handler = async (exec, next) => {
-      try {
-        const verdict = await this.judge({
-          tool: exec?.name,
-          args: exec?.arguments,
-          workspace: this.cwd,
-        })
-        if (verdict?.allow) return next()
-        return { kind: 'deny', reason: String(verdict?.reason || '这个操作没有通过判断。') }
-      } catch (error) {
-        this.logger?.warn?.(`[ouk] judge guard: ${error?.message || error}`)
-        return { kind: 'deny', reason: '判断出错，这次不执行。' }
-      }
-    }
-    try {
-      agentCtx.on('tools/pre-execute', handler)
-    } catch (error) {
-      this.logger?.warn?.(`[ouk] judge hook: ${error?.message || error}`)
-    }
   }
 
   /**
@@ -409,7 +379,6 @@ export class AgentBridge {
             systemPrompt.section({ name: 'ouk:persona', order: 0, text: systemText })
           }
           this.#pinPermissions(agent)
-          this.#installJudge(agentCtx)
           await this.setup?.(agentCtx, agent)
         },
       })
