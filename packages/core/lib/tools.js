@@ -427,6 +427,61 @@ export function registerCoreTools(ctx, core, { book = null, config = {} } = {}) 
     },
   })
 
+  register({
+    name: 'ouk_archive_sessions',
+    description: 'Tidy the session list: keep one live session per person workspace and archive the rest. Owner only.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(_args = {}, exec) {
+      if (!isOwnerSession(exec)) return { ok: false, text: 'Only the owner can tidy sessions.' }
+      if (typeof core.tidySessions !== 'function') return { ok: false, text: 'Nothing to tidy on this host.' }
+      const result = await core.tidySessions({ stopActivity: true })
+      return { ok: true, text: `Archived ${result.archived || 0}, kept ${result.kept || 0}.` }
+    },
+  })
+
+  register({
+    name: 'ouk_workspaces',
+    description: 'Show where each person\'s agent lives: workspace path, the session it is bound to, and how many conversations it serves. Owner only, diagnostics.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(_args = {}, exec) {
+      if (!isOwnerSession(exec)) return { ok: false, text: 'Only the owner can inspect workspaces.' }
+      const lines = []
+      for (const person of Object.values(core.state.people || {})) {
+        const conversations = Object.values(core.state.conversations || {}).filter((item) => item.personId === person.id)
+        const live = conversations.find((item) => item.agentSessionId)
+        lines.push(`${person.isOwner ? '★' : '·'} ${person.name} → ${path.join(core.personDir(person.id), 'workspace')}`)
+        lines.push(`  session: ${live?.agentSessionId || '(none yet)'} · conversations: ${conversations.length}`)
+      }
+      return { ok: true, text: lines.length ? lines.join('\n') : 'No people yet.' }
+    },
+  })
+
+  register({
+    name: 'ouk_start',
+    description: 'Turn the kernel back on after it was stopped (adapters reconnect, timers resume). Owner only.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(_args = {}, exec) {
+      if (!isOwnerSession(exec)) return { ok: false, text: 'Only the owner can start the core.' }
+      await core.setEnabled(true)
+      return { ok: true, text: 'Kernel on.' }
+    },
+  })
+
+  register({
+    name: 'ouk_stop',
+    description: 'Stop the kernel: adapters disconnect and timers pause. Data is kept. Owner only; nothing is said after this turn.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: { schema: OUTPUT_SCHEMA, render },
+    async execute(_args = {}, exec) {
+      if (!isOwnerSession(exec)) return { ok: false, text: 'Only the owner can stop the core.' }
+      await core.setEnabled(false)
+      return { ok: true, text: 'Kernel off. Say my name in the settings page when you want me back.' }
+    },
+  })
+
   return () => {
     for (const dispose of disposers) {
       try {
