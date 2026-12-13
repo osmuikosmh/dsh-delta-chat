@@ -4,7 +4,7 @@ import { Outbound } from './lib/outbound.js'
 import { registerCoreApi } from './lib/api.js'
 import { createBrain } from './lib/brain.js'
 import { createJudge, installJudgeGate } from './lib/judge.js'
-import { tidyWorkspaces, liveSessions } from './lib/sessions.js'
+import { tidyWorkspaces, liveSessions, renameSessionTitle } from './lib/sessions.js'
 import { AgentBridge, serviceOf } from './lib/agent-bridge.js'
 import { MemoryKeeper } from './lib/memory.js'
 import { fadeMood } from './lib/mood.js'
@@ -58,6 +58,7 @@ export function apply(ctx, rawConfig = {}) {
   // Friends keep full workspace access; the judge model approves each write
   // and each command, and refuses anything it cannot read with certainty.
   core.judgeTool = createJudge({ ctx, core, logger: ctx.logger })
+  core.sessionTitleHook = (sessionId, options) => renameSessionTitle(ctx, core, sessionId, options)
   installJudgeGate(ctx, core)
   const book = new ScheduleBook(core)
   const startLoops = () => {

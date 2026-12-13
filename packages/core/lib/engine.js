@@ -140,6 +140,14 @@ export class Engine {
       return null
     }
     appendIncoming(conversation, message.message, person)
+    // Titles follow the newest message, not the first one: master renamed on
+    // every turn, and a title frozen at "别回" tells the person nothing.
+    if (conversation.agentSessionId) {
+      core.refreshSessionTitle(conversation.agentSessionId, {
+        kind: person?.isOwner ? 'owner' : 'friend',
+        chat: { history: conversation.history },
+      })
+    }
     if (message.message.id !== null && message.message.id !== undefined) {
       await this.core.outbound.read(conversation, [message.message.id])
     }

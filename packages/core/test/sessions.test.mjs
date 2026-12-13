@@ -85,3 +85,23 @@ test('without a conversation the title still names the person', () => {
   const core = { adapterLabel: (id) => id, state: { conversations: {} } }
   assert.equal(personWorkspaceTitle(core, { id: 'p2', name: 'sb' }), 'OC · sb')
 })
+
+test('title refresh follows the newest friend message', async () => {
+  const { renameSessionTitle } = sessions
+  const renamed = []
+  const core = { audit() {} }
+  const ctx = {
+    get: (name) => (name === 'sessions'
+      ? { get: (id) => ({ id }) }
+      : name === 'sessionTitle'
+        ? { get: () => ({ title: '[对话] 旧的' }), rename: (_session, title) => renamed.push(title) }
+        : null),
+  }
+  const history = [
+    { role: 'friend', text: '别回' },
+    { role: 'me', text: '在吗' },
+    { role: 'friend', text: '今天天气怎么样，帮我看下外面是不是下雨了' },
+  ]
+  assert.equal(renameSessionTitle(ctx, core, 's-1', { kind: 'friend', chat: { history } }), true)
+  assert.equal(renamed[0], '[对话] 今天天气怎么样，帮我看下外面是不是下雨了')
+})

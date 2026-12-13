@@ -940,6 +940,19 @@ export class OukCore {
     return ensurePairCode(this)
   }
 
+  /**
+   * The host owns session titles; the plugin only asks for a refresh. Set in
+   * index.js where the plugin ctx (and its sessionTitle service) is in hand.
+   */
+  refreshSessionTitle(sessionId, options = {}) {
+    if (typeof this.sessionTitleHook !== 'function') return false
+    try {
+      return this.sessionTitleHook(String(sessionId || ''), options) === true
+    } catch {
+      return false
+    }
+  }
+
   /** Quiet hours from settings ("HH:MM" strings; empty or invalid = off). */
   inQuietHours(at = new Date()) {
     const start = String(this.setting('quietStart') || '').trim()
