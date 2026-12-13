@@ -95,23 +95,6 @@ test('members and reactions go through adapter methods', async () => {
   assert.deepEqual(calls.at(-1), ['send_reaction', [7, 99, '👍']])
 })
 
-test('move asks for a new relay and makes it the default', async () => {
-  const calls = []
-  const adapter = adapterWith({
-    async call(method, params) {
-      calls.push([method, params])
-      if (method === 'list_transports') {
-        return params[0] === 7 && calls.filter(([m]) => m === 'add_transport_from_qr').length ? [{ addr: 'me@chatmail.uk' }, { addr: 'new@nine.testrun.org' }] : [{ addr: 'me@chatmail.uk' }]
-      }
-      return null
-    },
-  })
-  const move = adapter.commands().find((command) => command.name === 'move')
-  const answer = await move.run({ arg: 'nine.testrun.org' })
-  assert.match(answer, /new@nine\.testrun\.org/)
-  assert.ok(calls.some(([method]) => method === 'batch_set_config'))
-})
-
 test('chat list maps entries and items, newest first', async () => {
   const adapter = adapterWith({
     async call(method) {

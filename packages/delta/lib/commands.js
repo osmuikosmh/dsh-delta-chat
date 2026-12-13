@@ -1,6 +1,7 @@
 /**
- * Slash commands only this transport can understand. The core dispatches
- * `/name arg` here after the owner gate; the wording stays in this package.
+ * Double-slash commands only this transport understands (`//relay`, `//delete`).
+ * The kernel dispatches them here after the owner gate; a single slash never
+ * reaches this file.
  */
 export function createDeltaCommands({ adapter }) {
   const relay = {
@@ -22,41 +23,39 @@ export function createDeltaCommands({ adapter }) {
         const [addr, password] = target.split(/\s+/, 2)
         return `接上已有邮箱：${(await adapter.relayLogin(addr, password)).addr}`
       }
-      return '用法：/relay list|add 域名|set 地址|remove 地址|login 地址 密码'
+      return '用法：//relay list|add 域名|set 地址|remove 地址|login 地址 密码'
     },
   }
 
   const del = {
     name: 'delete',
     aliases: ['删除'],
-    description: '删除本对话里的消息：/delete 12 15（消息 id 见消息页脚）',
+    description: '删除本对话里的消息：//delete 12 15（消息 id 见消息页脚）',
     ownerOnly: true,
     async run({ conversation, arg }) {
       const ids = String(arg || '').split(/[\s,，]+/).map(Number).filter(Number.isFinite)
-      if (!ids.length) return '要给消息 id，比如 /delete 12 15'
+      if (!ids.length) return '要给消息 id，比如 //delete 12 15'
       const result = await adapter.deleteMessages({ chatId: conversation.chatId }, ids)
       return `删了 ${result.deleted ?? ids.length} 条`
     },
   }
 
-  /**
-   * Ask for a new address on another relay and make it the default. This is
-   * "move where new friends write to", not a mailbox migration: old chats stay
-   * on the old address, deltachat keeps both transports.
-   */
-  const move = {
-    name: 'move',
-    aliases: ['迁移'],
-    description: '把新朋友入口迁到另一个中转：/move nine.testrun.org',
+  /** This transport's own view; the kernel's /status never mentions relays. */
+  const status = {
+    name: 'status',
+    aliases: ['状态'],
+    description: '这个适配器自己的状态：地址、账号 id、邀请链接',
     ownerOnly: true,
-    async run({ arg }) {
-      const host = String(arg || '').trim()
-      if (!host) return '用法：/move nine.testrun.org（先 add 再 set）'
-      const added = await adapter.relayAdd(host)
-      await adapter.relaySet(added.addr)
-      return `新地址是 ${added.addr}，以后新朋友写这里；旧对话仍在原来的地址上。`
+    async run() {
+      const lines = [
+        `适配器：Delta Chat（${adapter.running ? '运行中' : '已停止'}）`,
+        `地址：${adapter.addr || '未就绪'}`,
+        `accountId：${adapter.accountId ?? '—'}`,
+        `数据：${adapter.dataDir}`,
+      ]
+      return lines.join('\n')
     },
   }
 
-  return [relay, del, move]
+  return [relay, status, del]
 }

@@ -20,7 +20,9 @@ test('delta commands: relay list and delete map to adapter calls', async () => {
       return null
     },
   })
-  const [relay, del] = adapter.commands()
+  const [relay, status, del] = adapter.commands()
+  assert.equal(status.name, 'status')
+  assert.match(status.description, /适配器/)
   const listed = await relay.run({ arg: 'list' })
   assert.match(listed, /me@chatmail\.uk/)
   const deleted = await del.run({ conversation: { chatId: '42' }, arg: '11 12' })
@@ -33,6 +35,7 @@ test('delta commands are owner-gated and delta-specific wording lives here', asy
   for (const command of adapter.commands()) {
     assert.equal(command.ownerOnly, true, `${command.name} should be owner-only`)
   }
+  assert.equal(adapter.commands().some((command) => command.name === 'move'), false, 'move belongs to the kernel')
   const [relay] = adapter.commands()
   assert.match(await relay.run({ arg: '' }), /还没有地址/)
 })

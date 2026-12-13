@@ -8,6 +8,15 @@ import { loopbackAdapter } from './adapters/loopback.mjs'
 
 const tempDir = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix))
 
+async function waitFor(check, timeoutMs = 2000) {
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    if (check()) return
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  assert.fail('condition not met in time')
+}
+
 test('a transport registers a factory and the core owns the lifecycle', async () => {
   process.env.DSH_HOME = tempDir('ouk-registry-')
   const core = new OukCore({ logger: { warn() {} } })
@@ -35,10 +44,8 @@ test('registering after the core is up starts the transport immediately', async 
   const core = new OukCore({ logger: { warn() {} } })
   await core.start()
   const off = core.registerAdapter('late', async () => loopbackAdapter({ id: 'late' }))
-  await new Promise((resolve) => setTimeout(resolve, 20))
-  assert.equal(core.adapters.get('late')?.state, 'up')
+  await waitFor(() => core.adapters.get('late')?.state === 'up')
   off()
-  await new Promise((resolve) => setTimeout(resolve, 20))
-  assert.equal(core.adapters.has('late'), false)
+  await waitFor(() => !core.adapters.has('late'))
   await core.stop()
 })

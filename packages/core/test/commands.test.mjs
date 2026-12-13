@@ -23,9 +23,11 @@ function coreWith(command) {
   return { core, adapter, sent }
 }
 
-test('parseCommand splits name and argument, ignores bare slash', () => {
-  assert.deepEqual(parseCommand('/relay add x.org'), { name: 'relay', arg: 'add x.org' })
-  assert.deepEqual(parseCommand('／帮助'), { name: '帮助', arg: '' })
+test('one slash is the kernel, two slashes are the adapter', () => {
+  assert.deepEqual(parseCommand('/relay add x.org'), { scope: 'kernel', name: 'relay', arg: 'add x.org' })
+  assert.deepEqual(parseCommand('//relay add x.org'), { scope: 'adapter', name: 'relay', arg: 'add x.org' })
+  assert.deepEqual(parseCommand('／帮助'), { scope: 'kernel', name: '帮助', arg: '' })
+  assert.deepEqual(parseCommand('／／帮助'), { scope: 'adapter', name: '帮助', arg: '' })
   assert.equal(parseCommand('/'), null)
   assert.equal(parseCommand('hi /relay'), null)
 })
@@ -41,7 +43,7 @@ test('known command runs for the owner and answers in one line', async () => {
   const person = core.resolvePerson({ adapterId: 'loopback', address: 'me@x', name: '我' })
   person.isOwner = true
   conversation.personId = person.id
-  const handled = await runCommand(core, { conversation, person, text: '/relay add x.org' })
+  const handled = await runCommand(core, { conversation, person, text: '//relay add x.org' })
   assert.equal(handled, true)
   assert.deepEqual(sent, ['ok:add x.org'])
 })
@@ -56,14 +58,17 @@ test('owner-only commands are refused for friends, and /help lists commands', as
   const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'c1', name: '朋友' })
   const friend = core.resolvePerson({ adapterId: 'loopback', address: 'f@x', name: '朋友' })
   conversation.personId = friend.id
-  assert.equal(await runCommand(core, { conversation, person: friend, text: '/relay list' }), true)
+  assert.equal(await runCommand(core, { conversation, person: friend, text: '//relay list' }), true)
   assert.match(sent[0], /只有主人/)
 
   sent.length = 0
-  assert.equal(await runCommand(core, { conversation, person: friend, text: '/help' }), true)
-  assert.match(sent[0], /\/relay 中转站/)
+  assert.equal(await runCommand(core, { conversation, person: friend, text: '//help' }), true)
+  assert.match(sent[0], /\/\/relay 中转站/)
 
-  // An unknown command is just chat.
+  // The kernel namespace is closed: /relay is not a kernel command.
+  assert.equal(await runCommand(core, { conversation, person: friend, text: '/relay list' }), null)
+  // An unknown command is just chat too.
   assert.equal(await runCommand(core, { conversation, person: friend, text: '/unknown' }), null)
   assert.match(helpText(core), /\/help/)
+  assert.doesNotMatch(helpText(core), /\/relay/)
 })
