@@ -31,7 +31,6 @@ export const CORE_SETTINGS = [
   { key: 'continueText', label: '续答指令', kind: 'text', fallback: '接着上面没说完的继续说完，不要重复已经说过的。' },
   { key: 'quietStart', label: '免打扰开始（HH:MM，空=关）', kind: 'text', fallback: '' },
   { key: 'quietEnd', label: '免打扰结束（HH:MM，空=关）', kind: 'text', fallback: '' },
-  { key: 'presence', label: '运行期间保持在线（绿点当健康检查用）', kind: 'bool', fallback: true },
   { key: 'retryEveryMinutes', label: '适配器重试间隔（分钟）', kind: 'number', fallback: 30, min: 1, max: 1440 },
   { key: 'retryMax', label: '适配器最多重试几次', kind: 'number', fallback: 8, min: 0, max: 100 },
   // Model choices are edited through the model pickers, not as raw text: the

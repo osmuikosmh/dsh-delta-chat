@@ -50,7 +50,7 @@ export class DeltaChatAdapter {
     this.createRpc = createRpc
     this.id = 'delta-chat'
     this.displayName = 'Delta Chat'
-    this.capabilities = { files: true, typing: true, readReceipts: true, groups: true, contacts: true, rpc: true, presence: true, reactions: true }
+    this.capabilities = { files: true, typing: true, readReceipts: true, groups: true, contacts: true, rpc: true, reactions: true }
     this.rpcHelp = [
       'Delta Chat JSON-RPC: every call takes [accountId, ...args]. Examples:',
       '  get_config(accountId, "displayname") - one config key',
@@ -98,7 +98,6 @@ export class DeltaChatAdapter {
     this.seen = new Set()
     this.selfContactId = null
     this.online = false
-    this.presenceTimer = null
   }
 
   // ── lifecycle ───────────────────────────────────────────────────────────
@@ -137,75 +136,14 @@ export class DeltaChatAdapter {
     await this.rpc.start()
     const account = await this.#ensureAccount()
     await this.rpc.call('start_io', [this.accountId], { timeoutMs: 60_000 })
-    // Read receipts are what keeps the other side's green dot lit after we
-    // read; make sure the account did not inherit a client that turned them off.
-    await this.rpc.call('set_config', [this.accountId, 'send_read_receipts', '1'], { timeoutMs: 15_000 })
-      .catch((error) => this.core.audit('adapter.delta.receipts_failed', { error: cleanError(error) }))
     this.core.audit('adapter.delta.ready', { accountId: this.accountId, addr: this.addr })
     this.#loop()
     return this
   }
 
-  /**
-   * Delta Chat's green dot is not presence: it means "this contact did
-   * something in the last ten minutes" (message, read receipt, reaction).
-   * Read receipts cover the case where somebody writes; between messages the
-   * only invisible-ish interaction left is a reaction, and an empty reaction
-   * list is a no-op that never reaches the other side. So: react to our own
-   * latest message with one emoji, then take it back a few seconds later. The
-   * other side records the interaction (dot lights up) and the bubble only
-   * flickers once per period.
-   */
-  async setOnline(online, { reason = '' } = {}) {
-    this.online = Boolean(online)
-    if (this.presenceTimer) {
-      clearInterval(this.presenceTimer)
-      this.presenceTimer = null
-    }
-    if (!this.online || !this.running) return
-    const every = Number(this.settings.get('seenPingSeconds')) || 0
-    if (!(every > 0)) return
-    this.#presencePulse().catch(() => {})
-    this.presenceTimer = setInterval(() => {
-      this.#presencePulse().catch(() => {})
-    }, every * 1000)
-    this.presenceTimer.unref?.()
-    this.core.audit('adapter.delta.online', { reason, every })
-  }
-
-  async #presencePulse() {
-    if (!this.running || !this.rpc) return
-    const accountId = this.accountId
-    const entries = await this.rpc.call('get_chatlist_entries', [accountId, 0, null, null], { timeoutMs: 20_000 })
-    const items = await this.rpc.call('get_chatlist_items_by_entries', [accountId, entries], { timeoutMs: 20_000 })
-    let lit = 0
-    for (const item of Object.values(items || {})) {
-      if (item?.kind !== 'ChatListItem') continue
-      if (item.chatType !== 'Single' || item.isDeviceChat) continue
-      if (!item.lastMessageId) continue
-      const messageId = Number(item.lastMessageId)
-      try {
-        const raw = await this.rpc.call('get_messages', [accountId, [messageId]], { timeoutMs: 15_000 })
-        const message = Array.isArray(raw) ? raw[0] : raw?.[messageId] ?? raw?.[String(messageId)]
-        const sender = String(message?.sender?.address || '').toLowerCase()
-        // Reacting to the friend's own message would look like an answer, so
-        // only touch messages this account wrote.
-        if (sender && sender !== String(this.addr || '').toLowerCase()) continue
-        await this.rpc.call('send_reaction', [accountId, messageId, ['👍']], { timeoutMs: 15_000 })
-        lit += 1
-        const undo = setTimeout(() => {
-          this.rpc?.call('send_reaction', [accountId, messageId, []], { timeoutMs: 10_000 }).catch(() => {})
-        }, 6000)
-        undo.unref?.()
-      } catch { /* one stubborn chat must not stop the rest */ }
-    }
-    if (lit) this.core.audit('adapter.delta.presence_pulse', { chats: lit })
-  }
-
   async stop() {
     if (!this.running) return
     this.running = false
-    if (this.presenceTimer) { clearInterval(this.presenceTimer); this.presenceTimer = null }
     this.abort?.abort()
     this.abort = null
     try { await this.rpc?.stop?.() } catch {}

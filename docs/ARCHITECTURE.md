@@ -24,7 +24,7 @@ Delta Chat ──► │ adapter.receiveMessage() → 人(身份/指纹) → 会
 | 「一个对话」映射到「一个人」 | 规则（指纹/地址） | 提供地址与指纹 |
 | 人设、提示词文件、记忆、心情 | ✓ | ✗ |
 | 子智能体、DSH 会话、工具权限 | ✓ | ✗ |
-| 定时消息、安静时段、presence | ✓ | ✓（提供 `typing`/`setOnline`） |
+| 定时消息、安静时段 | ✓ | ✓（提供 `typing`/`markRead`） |
 | 群判定、@提及、引用、贴纸 | 使用上报字段 | ✓ 上报 |
 | 主人识别（`/pair` 六位码） | ✓ | 只提供联系人与指纹 |
 | 传输专有工具/命令 | 挂载 + owner 闸门 | ✓ 定义与执行 |
@@ -37,7 +37,7 @@ Delta Chat ──► │ adapter.receiveMessage() → 人(身份/指纹) → 会
 packages/
   core/            dsh-ouk-core          内核插件（服务名 oukCore）
     index.js       装配：core + engine + brain + 工具 + 设置 API + 生命周期
-    lib/core.js    状态：人、会话、适配器注册、设置、审计、presence
+    lib/core.js    状态：人、会话、适配器注册、设置、审计
     lib/engine.js  每个会话一条队列，串行跑一回合（命令 → 记忆 → 子智能体 → 出站）
     lib/brain.js   拼提示词、调 AgentBridge、解析回复（拆条/标记/引用）
     lib/outbound.js 统一出站：typing、已读、逐条发送、重试

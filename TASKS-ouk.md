@@ -24,7 +24,7 @@
 
 ## C. 通用能力补齐（内核 API + 适配器实现）
 
-- [x] presence（`core.setPresence` + `adapter.setOnline`）
+- [x] ~~presence（`core.setPresence` + `adapter.setOnline`）~~ 已按产品决定移除（绿点语义不够通用）
 - [x] typing / readReceipts / deleteMessages 的低层方法（`Outbound`）
 - [ ] 内核工具层暴露：`ouk_typing`、`ouk_mark_read`、`ouk_delete`（按人/会话，套 owner 闸门）
 - [ ] 会话列表：`core.chats()` 给设置页和模型用（适配器 `chats()` 拉取）

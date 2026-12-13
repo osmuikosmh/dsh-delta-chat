@@ -11,23 +11,21 @@
 | **会话** | key=`adapterId:chatId`、`name`、`isGroup`、`address`、`personId`、`history[]`、`historySeq`、`memoryUpto`、`mood` | `core.ensureConversation({adapterId, chatId, name, isGroup, personId})`，或让 `receiveMessage` 自动建 |
 | **消息** | `text`、`senderId`、`senderName`、`ts`、`messageId`、`quote`、`mentions[]`、`attachments[]`、`sticker`、`viewType` | `core.receiveMessage({adapterId, chat, message})` |
 | **附件** | `path`、`name`、`mime`、`bytes` | 先落到 `dataDir/inbox`，路径随消息给；内核再复制进人的 workspace |
-| **状态** | `core.setPresence(online,{reason})` | 适配器实现 `setOnline()` 决定“在线”表现 |
 
-内核负责：会话/人的持久化、历史与记忆压缩、提示词、调度与唤醒、回复拆条（**发几条由内核决定**）、主人闸门、工具挂载。适配器负责：连上外部网络、收发原语、把厂商消息翻译成上表、把“在线/已读/正在输入/删除”等动作翻译成厂商调用。
+内核负责：会话/人的持久化、历史与记忆压缩、提示词、调度与唤醒、回复拆条（**发几条由内核决定**）、主人闸门、工具挂载。适配器负责：连上外部网络、收发原语、把厂商消息翻译成上表、把“已读/正在输入/删除”等动作翻译成厂商调用。
 
 ## 2. 适配器接口
 
 ```js
 {
   id, displayName,
-  capabilities: { files, typing, readReceipts, groups, contacts, rpc, presence, reactions },
+  capabilities: { files, typing, readReceipts, groups, contacts, rpc, reactions },
   brief() -> string,          // [Transport] 段落，写“本传输是什么、模型怎么用它”，不许写进内核
   tools() -> ToolDef[],       // 本传输专属工具（access:'owner' 默认，'friend'|'both' 放开）
   async start({core}), async stop(),
   async send({chatId}, {text, replyTo}),
   async sendFile({chatId}, {path, caption}),
   async typing({chatId}, on) / markRead({chatId}, ids) / deleteMessages({chatId}, ids),
-  async setOnline(online, {reason}),          // capabilities.presence
   rpcCall(method, params) / rpcHelp / rpcWrites[]  // capabilities.rpc
 }
 ```
@@ -47,7 +45,7 @@
 
 ## 4. 当前实现状态
 
-见 `TASKS-ouk.md`：内核侧（人/会话/历史/记忆/调度/工具挂载/主人闸门/传输中立提示词）已具备；Delta 适配器已实现 `send/sendFile/typing/markRead/deleteMessages/setOnline/rpcCall`；**缺**的是把 1.x 的适配器工具（relay、welcome、pair、delete、move、send_file 指令）搬进 `packages/delta`，以及 QQ/微信骨架。
+见 `TASKS-ouk.md`：内核侧（人/会话/历史/记忆/调度/工具挂载/主人闸门/传输中立提示词）已具备；Delta 适配器已实现 `send/sendFile/typing/markRead/deleteMessages/rpcCall`；**缺**的是把 1.x 的适配器工具（relay、welcome、pair、delete、move、send_file 指令）搬进 `packages/delta`，以及 QQ/微信骨架。
 
 ## 工具、命令与配对
 

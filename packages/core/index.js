@@ -66,12 +66,10 @@ export function apply(ctx, rawConfig = {}) {
   const startLoops = () => {
     engine.start()
     book.start({ handler: (entry) => engine.wake(entry) })
-    core.setPresence(true, { reason: 'running' }).catch(() => {})
   }
   const stopLoops = () => {
     book.stop()
     engine.stop()
-    core.setPresence(false, { reason: 'stopped' }).catch(() => {})
   }
   // One live session per person: starting or stopping the core tidies whatever
   // past attempts are still lying around in their workspaces.
