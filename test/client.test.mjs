@@ -40,16 +40,24 @@ test('core client registers the Ouk core settings section', () => {
   assert.equal(mod.bundleId, 'dsh-ouk-core', 'bundle id must match the package name')
   assert.deepEqual(mod.inject, ['slots'])
   const sections = []
-  let injections = 0
+  const tabs = []
+  const injections = []
   const ctx = {
     slots: {
-      inject: (name, run) => { injections += 1; assert.equal(name, 'settings.section'); run() },
-      register: (declaration, Component) => { sections.push({ id: declaration.id, label: declaration.label?.(), children: declaration.children, Component }) },
+      inject: (name, run) => { injections.push(name); run() },
+      register: (declaration, Component) => {
+        if (declaration.name === 'settings.section') sections.push({ id: declaration.id, label: declaration.label?.(), children: declaration.children, Component })
+        else tabs.push({ slot: declaration.name, id: declaration.id, Component })
+      },
     },
   }
   mod.apply(ctx)
-  assert.equal(injections, 1)
+  assert.deepEqual(injections, ['ouk.settings.tab', 'settings.section'])
   assert.equal(sections.length, 1)
+  assert.equal(tabs.length, 1, 'the bundled Delta Chat card registers into the adapters tab')
+  assert.equal(tabs[0].slot, 'ouk.settings.tab')
+  assert.equal(tabs[0].id, 'delta-chat')
+  assert.equal(typeof tabs[0].Component, 'function')
   assert.equal(sections[0].id, 'ouk-core')
   assert.equal(sections[0].label, 'Ouk core')
   assert.equal(typeof sections[0].Component, 'function')

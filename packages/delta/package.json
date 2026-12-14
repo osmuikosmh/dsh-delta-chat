@@ -7,23 +7,12 @@
   "exports": {
     ".": "./index.js",
     "./lib/*": "./lib/*",
-    "./client": {
-      "default": "./lib/client.js"
-    },
     "./adapter": "./lib/adapter.js"
   },
   "files": [
     "index.js",
     "lib"
   ],
-  "dsh": {
-    "client": {
-      "platform": "web",
-      "inject": [
-        "@deepseek-ai/dsh-client-ui-settings"
-      ]
-    }
-  },
   "peerDependencies": {
     "dsh-ouk-core": "^2.0.0"
   },

@@ -51,7 +51,7 @@ Delta Chat ──► │ adapter.receiveMessage() → 人(身份/指纹) → 会
     lib/adapter.js 账号、RPC 进程、轮询、附件、relay、联系人、群成员、reaction
     lib/tools.js   传输专有工具（relay/contacts/send_file/delete/chatlist/members/react）
     lib/commands.js 传输专有命令（/relay /delete /move）
-    lib/client.js  适配器卡片（地址、邀请、中转、启停、设置字段）
+    lib/client.js  设置页；自带的 Delta Chat 卡片也在这里注册（地址、邀请、中转、启停、设置字段）
 ```
 
 ## 4. 消息流水线

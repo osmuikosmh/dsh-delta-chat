@@ -42,7 +42,9 @@ pnpm dsh plugin add /path/to/dsh_ext
 - 数据落在 `~/.dsh/ouk/`（`DSH_HOME` 可改根）；
 - 服务名 `oukCore`，适配器用 `ctx.get('oukCore').attachAdapter(adapter)` 注册。
 
-**改完客户端（`packages/*/lib/client.js`）要重启 DSH 进程再刷新页面**，热更新不覆盖设置页。
+**改完客户端（`lib/client.js`）要重启 DSH 进程再刷新页面**，热更新不覆盖设置页。
+
+安装后的 profile 里只需要 `dsh-ouk-core` 一个包：Delta 适配器的服务端插件由内核 `ctx.plugin()` 加载，设置页里的 Delta 卡片也由内核的客户端 bundle 注册；`packages/delta` 只作为源码/工作区包存在。
 
 ## 4. 测试
 

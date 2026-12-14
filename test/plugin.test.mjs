@@ -21,6 +21,7 @@ test('the core plugin registers its tools and provides oukCore', async () => {
     provide: (name, value) => { provided.set(name, value); return () => provided.delete(name) },
     effect: (fn) => { const dispose = fn(); if (typeof dispose === 'function') effects.push(dispose) },
     inject: () => {},
+    plugin: () => {},
     get: () => null,
   }
   plugin.apply(ctx, {})
