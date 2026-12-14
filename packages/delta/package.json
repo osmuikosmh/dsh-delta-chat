@@ -14,7 +14,6 @@
   },
   "files": [
     "index.js",
-    "cordis.patch.yml",
     "lib"
   ],
   "dsh": {
@@ -30,7 +29,12 @@
   },
   "license": "MIT",
   "private": false,
-  "dependencies": {
-    "dsh-ouk-core": "^2.0.0"
+  "optionalDependencies": {
+    "@deltachat/stdio-rpc-server-android-arm64": "^2.66.0",
+    "@deltachat/stdio-rpc-server-linux-x64": "^2.66.0",
+    "@deltachat/stdio-rpc-server-linux-arm64": "^2.66.0",
+    "@deltachat/stdio-rpc-server-darwin-x64": "^2.66.0",
+    "@deltachat/stdio-rpc-server-darwin-arm64": "^2.66.0",
+    "@deltachat/stdio-rpc-server-win32-x64": "^2.65.0"
   }
 }

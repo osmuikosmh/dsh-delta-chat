@@ -6,12 +6,12 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { tempDir } from '../packages/core/test/tmp.mjs'
+import { tempDir } from '../test/tmp.mjs'
 
 const home = tempDir('ouk-e2e-')
 process.env.DSH_HOME = home
 
-const { OukCore } = await import('../packages/core/lib/core.js')
+const { OukCore } = await import('../lib/core.js')
 const { DeltaChatAdapter } = await import('../packages/delta/lib/adapter.js')
 
 const core = new OukCore({ logger: { warn: (m) => console.log('warn', m), info: () => {} } })

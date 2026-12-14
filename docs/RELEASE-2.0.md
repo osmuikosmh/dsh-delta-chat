@@ -8,8 +8,7 @@
 // ~/.dsh/profiles/<name>/package.json
 {
   "dependencies": {
-    "dsh-ouk-core": "link:/data/data/com.termux/files/home/dsh_ext/packages/core",
-    "dsh-ouk-delta-chat": "link:/data/data/com.termux/files/home/dsh_ext/packages/delta"
+    "dsh-ouk-core": "link:/path/to/dsh_ext"
   },
   "dsh": {
     "profile": {
@@ -25,7 +24,8 @@
 
 - `dsh-ouk-core` 的 `cordis.patch.yml` 会同时插入 `dsh-ouk-core` 与 `dsh-ouk-delta-chat` 两个插件（后者 `inject: [oukCore]`）。因此**只要 `dsh-ouk-core` 出现在 `bundles` 里**，Delta Chat 适配器就会一起加载。
 - 必须把 1.x 的 `dsh-delta-chat` 从 `bundles` 和 `dependencies` 里去掉：两个适配器同时在线会争用同一个 Delta 账号的 `accounts.lock`。
-- 只想装内核（不要 Delta Chat）：把 `packages/core/cordis.patch.yml` 里 `dsh-ouk-delta-chat` 那段删掉，或给那段加 `disabled: true`。
+- 仓库根目录就是内核，`packages/delta` 是随包自带的适配器；不需要单独安装 `dsh-ouk-delta-chat`。
+- 只想装内核（不要 Delta Chat）：把根目录 `cordis.patch.yml` 里 `dsh-ouk-delta-chat` 那段删掉，或给那段加 `disabled: true`。
 
 ## 2. 迁移旧数据
 
@@ -49,16 +49,15 @@ ouk_migrate({ dryRun: true })
 ## 3. 启动检查
 
 ```bash
-# 单元测试 + 提示词冒烟
-node --test packages/core/test packages/delta/test
-node test/smoke.mjs
+# 单元测试
+node --test test packages/delta/test
 ```
 
 真实 profile 里逐项确认：
 
 | 检查 | 期望 |
 | --- | --- |
-| 设置页卡片 | 只有 `Ouk core`，五个 Tab 都在 |
+| 设置页卡片 | 只有 `Ouk core`，六个 Tab 都在 |
 | 「适配器」Tab | 有 `delta-chat`，状态「运行中」、地址正确 |
 | 「用户」Tab | 主人只有一个，旧地址都在 identities 里 |
 | 「记忆」Tab | 每个会话的历史条数、长期记忆、心情与 1.x 一致 |

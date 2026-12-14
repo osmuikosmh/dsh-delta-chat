@@ -30,7 +30,7 @@
 }
 ```
 
-`tools()` 由内核挂载并套 owner 闸门（`packages/core/lib/adapter-tools.js`），适配器不需自己判断谁是主人。
+`tools()` 由内核挂载并套 owner 闸门（`lib/adapter-tools.js`），适配器不需自己判断谁是主人。
 
 ## 3. 硬规则
 

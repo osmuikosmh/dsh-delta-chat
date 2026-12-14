@@ -1,26 +1,27 @@
 {
-  "name": "dsh-delta-chat",
-  "version": "1.3.0",
-  "description": "让 DSH 以“大肥鱼”的人设自动创建 Delta Chat 账号，像真人网友一样和好友聊天，并让主人通过私聊调用完整 DSH 工具：深度思考、联网搜索、shell、文件读写与真人口吻。",
+  "name": "dsh-ouk-core",
+  "version": "2.0.0",
+  "description": "Ouk core: people, memory, prompts and conversations, with chat transports plugged in as adapters. Ships the Delta Chat adapter.",
   "type": "module",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
+    "./core": "./lib/core.js",
+    "./lib/*": "./lib/*",
+    "./package.json": "./package.json",
     "./client": {
       "default": "./lib/client.js"
-    },
-    "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    }
   },
   "files": [
     "index.js",
     "cordis.patch.yml",
     "lib",
-    "prompts",
-    "locale",
-    "icon.svg",
+    "skills",
+    "packages/delta",
+    "docs",
     "README.md",
-    "config.json"
+    "LICENSE"
   ],
   "dsh": {
     "bundle": {
@@ -33,27 +34,15 @@
       ]
     }
   },
-  "keywords": [
-    "dsh",
-    "dsh-plugin",
-    "delta-chat",
-    "chatmail",
-    "ai-assistant",
-    "shell"
-  ],
-  "license": "MIT",
-  "optionalDependencies": {
-    "@deltachat/stdio-rpc-server-android-arm64": "^2.66.0",
-    "@deltachat/stdio-rpc-server-linux-x64": "^2.66.0",
-    "@deltachat/stdio-rpc-server-linux-arm64": "^2.66.0",
-    "@deltachat/stdio-rpc-server-darwin-x64": "^2.66.0",
-    "@deltachat/stdio-rpc-server-darwin-arm64": "^2.66.0",
-    "@deltachat/stdio-rpc-server-win32-x64": "^2.65.0"
-  },
   "workspaces": [
     "packages/*"
   ],
+  "dependencies": {
+    "dsh-ouk-delta-chat": "file:./packages/delta"
+  },
   "scripts": {
-    "test": "node --test packages/core/test/ && node test/smoke.mjs"
-  }
+    "test": "node --test test packages/delta/test"
+  },
+  "license": "MIT",
+  "private": false
 }

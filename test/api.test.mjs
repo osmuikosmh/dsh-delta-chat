@@ -178,6 +178,18 @@ test('the API can flip the master switch and reports it', async () => {
 
   const state = await request(web.handler('/dsh-ouk/api'))
   assert.equal(state.body.enabled, false)
+  assert.equal(state.body.adapters[0].enabled, false, 'a paused adapter is drawn as off')
+
+  // Flipping the adapter while the kernel is off must not pretend it started.
+  const adapterOn = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'setAdapterEnabled', id: 'loopback', enabled: true } })
+  assert.equal(adapterOn.code, 200)
+  assert.equal(adapterOn.body.state.adapters[0].state, 'disabled')
+  assert.equal(adapterOn.body.state.adapters[0].enabled, false)
+
+  await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'setEnabled', enabled: true } })
+  const back = await request(web.handler('/dsh-ouk/api'))
+  assert.equal(back.body.adapters[0].enabled, true)
+  assert.equal(back.body.adapters[0].state, 'up')
   await core.stop()
 })
 

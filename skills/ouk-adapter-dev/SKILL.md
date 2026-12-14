@@ -1,18 +1,19 @@
 ---
 name: ouk-adapter-dev
-description: 开发或调试 Ouk（dsh-ouk-core）内核与聊天适配器时用：给 Ouk 加新的传输适配器（QQ/微信/Telegram）、加内核工具/设置项/设置页、修 Delta Chat 适配器的问题、理解内核-适配器契约、迁移或发布 Ouk 插件。涉及 packages/core、packages/delta、ouk_* 工具、Ouk 设置界面时加载。
+description: 开发或调试 Ouk（dsh-ouk-core）内核与聊天适配器时用：给 Ouk 加新的传输适配器（QQ/微信/Telegram）、加内核工具/设置项/设置页、修 Delta Chat 适配器的问题、理解内核-适配器契约、迁移或发布 Ouk 插件。涉及根目录内核（index.js / lib/）、packages/delta、ouk_* 工具、Ouk 设置界面时加载。
 ---
 
 # Ouk kernel & adapter development
 
-Ouk (package `dsh-ouk-core`) is the 2.0 rewrite of the 大肥鱼 Delta Chat plugin: a
-transport-neutral **kernel** plus one **adapter** per messenger. The Delta Chat
+Ouk core (package `dsh-ouk-core`) is the 2.0 rewrite of the 1.x Delta Chat
+plugin: a transport-neutral **kernel** plus one **adapter** per messenger. The Delta Chat
 adapter lives in `packages/delta` (`dsh-ouk-delta-chat`). Use this skill when
 building a new transport (QQ, WeChat, Telegram), adding a kernel tool or setting,
 touching the Ouk settings page, or debugging adapter lifecycle bugs.
 
-Repository: `/data/data/com.termux/files/home/dsh_ext` (branch `master` is 2.0;
-the repo-root `index.js` is the retired 1.x monolith — do not extend it).
+Repository: `/path/to/dsh_ext`. The repository root *is* the kernel plugin
+(`index.js`, `lib/`, `test/`, `skills/`); `packages/delta/` is the bundled Delta
+Chat adapter. The 1.x monolith only exists in git history — do not reintroduce it.
 
 ## Mental model
 
@@ -45,7 +46,7 @@ short:
    `groups`, `contacts`, `rpc`, `reactions`, `presence`).
 
 Adapter shape (see `packages/delta/lib/adapter.js` and the loopback test adapter
-`packages/core/test/adapters/loopback.mjs`):
+`test/adapters/loopback.mjs`):
 
 ```js
 export class MyAdapter {
@@ -76,23 +77,23 @@ data directory).
 
 ## Kernel extension points
 
-- Settings: add an entry to `packages/core/lib/settings.js` (`kind` must be
+- Settings: add an entry to `lib/settings.js` (`kind` must be
   `text | number | bool`; use `hidden: true` + a custom client control for
   anything else). Read with `core.setting('key')`; read at call time, not at
   construction, so the settings page takes effect without a restart.
-- Tools: `packages/core/lib/tools.js` (`ouk_*`, owner gate), adapter-owned tools
-  via `adapter.tools()` mounted by `packages/core/lib/adapter-tools.js`.
-- Commands: `/foo` = kernel (`packages/core/lib/commands.js`), `//foo` =
+- Tools: `lib/tools.js` (`ouk_*`, owner gate), adapter-owned tools
+  via `adapter.tools()` mounted by `lib/adapter-tools.js`.
+- Commands: `/foo` = kernel (`lib/commands.js`), `//foo` =
   adapter (`packages/delta/lib/commands.js`). Unknown commands answer help and
   never reach the model. Command output uses `remember: false` so it stays out of
   history.
-- Persona/prompt: `packages/core/lib/persona.js` (`SYSTEM_RULES`,
+- Persona/prompt: `lib/persona.js` (`SYSTEM_RULES`,
   `OWNER_RULES`), never mention file paths, sandbox/permission jargon or tool
   names to friends.
 - Judge model: every non-read-only tool call from a non-owner goes through
-  `packages/core/lib/judge.js`; paths outside the person's workspace are denied
+  `lib/judge.js`; paths outside the person's workspace are denied
   without asking the model.
-- Settings UI: `packages/core/lib/client.js` (bundled React, registered through
+- Settings UI: `lib/client.js` (bundled React, registered through
   `dsh.client` in `package.json`; bundle id must equal package name).
   Persisted-class toggles, `useNarrow()` for phones, `themeHost()` portals for
   dialogs.
@@ -120,8 +121,7 @@ brain (agent session in the person's workspace) → parseReplyText → outbound.
 - Message splitting: `parseReplyText` splits on blank lines and long lines
   (>90 chars); the agent must emit real newlines (U+2028/U+2029 break rendering).
 - Deduplicate streamed text against the final reply (`spoken.includes(line)`).
-- Tests: `node --test packages/core/test packages/delta/test`, smoke:
-  `node test/smoke.mjs`; temp dirs come from `packages/core/test/tmp.mjs`
+- Tests: `node --test test packages/delta/test`; temp dirs come from `test/tmp.mjs`
   (`~/temp`, never `/tmp` on Termux).
 
 ## Where to read more
@@ -132,5 +132,5 @@ brain (agent session in the person's workspace) → parseReplyText → outbound.
 - `docs/RELEASE-2.0.md` — install, migration from 1.x, rollback.
 - `packages/delta/lib/adapter.js` — the reference adapter, start to finish.
 
-When unsure, read the code in `packages/core/lib/` first; the docs describe the
+When unsure, read the code in the root `lib/` first; the docs describe the
 same files and go stale faster than they do.

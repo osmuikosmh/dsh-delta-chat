@@ -3,10 +3,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { tempDir } from '../../core/test/tmp.mjs'
+import { tempDir } from '../../../test/tmp.mjs'
 
 const { DeltaChatAdapter } = await import('../lib/adapter.js')
-const { OukCore } = await import('../../core/lib/core.js')
+const { OukCore } = await import('../../../lib/core.js')
 
 async function makeAdapter(calls = {}) {
   const home = tempDir('ouk-delta-')

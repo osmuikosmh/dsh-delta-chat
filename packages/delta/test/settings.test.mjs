@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { tempDir } from '../../core/test/tmp.mjs'
+import { tempDir } from '../../../test/tmp.mjs'
 
 const { AdapterSettings, DELTA_SETTINGS } = await import('../lib/settings.js')
 

@@ -1,9 +1,9 @@
 # 开发文档
 
-> `ouk-adapter-dev` skill（源文件 `packages/core/skills/ouk-adapter-dev/SKILL.md`）已装到全局 `~/.dsh/skills/ouk-adapter-dev/`，所有预设（含「创造模式」）都能用。改了这份 SKILL.md 之后记得同步一次：
+> `ouk-adapter-dev` skill（源文件 `skills/ouk-adapter-dev/SKILL.md`）已装到全局 `~/.dsh/skills/ouk-adapter-dev/`，所有预设（含「创造模式」）都能用。改了这份 SKILL.md 之后记得同步一次：
 >
 > ```bash
-> cp packages/core/skills/ouk-adapter-dev/SKILL.md ~/.dsh/skills/ouk-adapter-dev/SKILL.md
+> cp skills/ouk-adapter-dev/SKILL.md ~/.dsh/skills/ouk-adapter-dev/SKILL.md
 > ```（Ouk 2.0）
 
 面向改这个仓库的人：怎么跑、怎么测、怎么加一个适配器/工具/设置项，以及踩过的坑。
@@ -18,20 +18,22 @@
 ## 2. 仓库结构
 
 ```
-packages/core    dsh-ouk-core          内核（服务名 oukCore）
-packages/delta   dsh-ouk-delta-chat    Delta 适配器
-lib/             1.x 单文件实现（对照 + 迁移来源，勿新增功能）
-docs/            架构、契约、开发文档
-scripts/         真实传输冒烟：e2e-real.mjs / e2e-receive.mjs
-test/            1.x 的 smoke（node test/smoke.mjs）
+/                 dsh-ouk-core          内核插件（服务名 oukCore）
+  index.js        装配：core + engine + brain + 工具 + 设置 API + 生命周期
+  lib/            内核实现
+  test/           内核测试
+  skills/         随包 skill（ouk-adapter-dev）
+packages/delta/   dsh-ouk-delta-chat    Delta Chat 适配器（随内核一起分发）
+docs/             架构、契约、开发文档
+scripts/          真实传输冒烟：e2e-real.mjs / e2e-receive.mjs
 ```
 
 ## 3. 装到 DSH 里
 
 ```bash
-# 在 profile 的 package.json 里做 link（示例：ouk-web）
-"dependencies": { "dsh-ouk-core": "link:/path/to/dsh_ext/packages/core",
-                  "dsh-ouk-delta-chat": "link:/path/to/dsh_ext/packages/delta" }
+pnpm dsh plugin add /path/to/dsh_ext
+# 或者手动 link 仓库根目录（它自带 packages/delta 适配器）
+"dependencies": { "dsh-ouk-core": "link:/path/to/dsh_ext" }
 ```
 
 启动后：
@@ -45,16 +47,15 @@ test/            1.x 的 smoke（node test/smoke.mjs）
 ## 4. 测试
 
 ```bash
-npm test                                  # packages/core/test + packages/delta/test
-node --test packages/core/test/api.test.mjs   # 单文件
-node test/smoke.mjs                       # 1.x 冒烟（提示词拼接）
+npm test                                  # test + packages/delta/test
+node --test test/api.test.mjs             # 单文件
 node scripts/e2e-real.mjs                 # 真账号启动：起适配器、读地址/邀请、停
 node scripts/e2e-receive.mjs              # 两个临时账号 secure join 后收发一轮
 ```
 
 e2e 会新建临时 `DSH_HOME` 与临时 chatmail 账号，不发消息给真人；需要网络。
 
-测试与 e2e 的临时目录统一放在 **`~/temp`**（`packages/core/test/tmp.mjs` 的 `tempDir()`），
+测试与 e2e 的临时目录统一放在 **`~/temp`**（`test/tmp.mjs` 的 `tempDir()`），
 不往 `$HOME` 根下写东西；`OUK_TMP=/some/dir` 可以改位置，每次运行会顺手删掉一天前的旧 `ouk-*/dc-*/dsh-dc-*` 目录。
 
 测试用 `node:test` + `assert/strict`，不引第三方断言库。每个新行为至少一条用例；
@@ -97,7 +98,7 @@ core.receiveMessage({
 
 ## 6. 加工具 / 命令 / 设置项
 
-**内核工具**：`packages/core/lib/tools.js` 里加 `{ name: 'ouk_x', description, parameters, execute }`，
+**内核工具**：`lib/tools.js` 里加 `{ name: 'ouk_x', description, parameters, execute }`，
 默认 owner-only；要给好友用加 `access: 'friend' | 'both'`。
 
 **适配器工具**：`packages/delta/lib/tools.js`，由 `adapter.tools()` 返回，内核 `mountAdapterTools` 挂载，
@@ -106,12 +107,12 @@ detach 自动卸载。工具里拿当前会话用 `resolveRef(adapter, args, exe
 **斜杠命令**：`packages/delta/lib/commands.js` 返回 `{ name, aliases, description, ownerOnly, run({core, conversation, person, arg}) }`；
 内核 `commands.js` 负责解析 `/name arg`、owner 闸门与 `/help`。
 
-**设置项**：`packages/core/lib/settings.js` 的 `CORE_SETTINGS` 加一行。
+**设置项**：`lib/settings.js` 的 `CORE_SETTINGS` 加一行。
 `kind` 只认 **`text` / `number` / `bool`**——写成 `boolean` 不会被 coerce，读出来是字符串，布尔判断永远不成立（踩过）。
 
 ## 7. 客户端（设置页）
 
-入口：`packages/core/lib/client.js` 的 `apply(ctx)`，注册 `settings.section`；子槽 `ouk.settings.tab` 给适配器。
+入口：`lib/client.js` 的 `apply(ctx)`，注册 `settings.section`；子槽 `ouk.settings.tab` 给适配器。
 
 约定：
 
@@ -159,5 +160,5 @@ jq '.people | keys' ~/.dsh/ouk/state.json
 
 - 所有改动只进 `api` 分支，`master` 保持 1.x 不动；
 - 提交信息用「ouk: 做了什么」；一次提交一件事；
-- 发布：改 `packages/*/package.json` 版本 → `npm test` + smoke + e2e → `git push origin api`；
+- 发布：改根 `package.json` 与 `packages/delta/package.json` 版本 → `npm test` + e2e → 合并到 `master` 并推送；
 - 2.0 稳定后再决定是否合回 `master`、删除根 `lib/`。

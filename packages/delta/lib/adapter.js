@@ -109,7 +109,7 @@ export class DeltaChatAdapter {
     // Same inheritance as the core: the mailbox's knobs come from 1.x config.json.
     const home = path.dirname(this.core.root)
     // Optional: only present when the core package sits next to this one.
-    const legacy = await import('../../core/lib/legacy-settings.js').catch(() => null)
+    const legacy = await import('../../../lib/legacy-settings.js').catch(() => null)
     const seeded = legacy
       ? await legacy.seedSettingsFromLegacy({ home, deltaSettings: this.settings })
         .catch((error) => ({ seeded: false, reason: String(error?.message || error) }))

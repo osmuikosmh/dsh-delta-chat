@@ -1,6 +1,6 @@
 # Ouk 架构：内核 + 聊天适配器
 
-> 适用于 `api` 分支的 2.0（`packages/core` + `packages/delta`）。1.x 的单文件实现仍留在仓库根 `lib/`，只作为对照与迁移来源。
+> 适用于 2.0：仓库根目录是内核插件 `dsh-ouk-core`，`packages/delta` 是随包自带的 Delta Chat 适配器。1.x 的实现只保留在 git 历史里。
 
 ## 1. 一句话
 
@@ -34,8 +34,7 @@ Delta Chat ──► │ adapter.receiveMessage() → 人(身份/指纹) → 会
 ## 3. 目录
 
 ```
-packages/
-  core/            dsh-ouk-core          内核插件（服务名 oukCore）
+/                dsh-ouk-core          内核插件（服务名 oukCore）
     index.js       装配：core + engine + brain + 工具 + 设置 API + 生命周期
     lib/core.js    状态：人、会话、适配器注册、设置、审计
     lib/engine.js  每个会话一条队列，串行跑一回合（命令 → 记忆 → 子智能体 → 出站）
@@ -48,7 +47,7 @@ packages/
     lib/tools.js   ouk_* 工具；adapter-tools.js 挂载适配器工具
     lib/api.js     设置页后端 /dsh-ouk/api
     lib/client.js  设置页（Tab 外壳 + 适配器子槽）
-  delta/           dsh-ouk-delta-chat    内置适配器
+  packages/delta/  dsh-ouk-delta-chat    随包自带的 Delta Chat 适配器
     lib/adapter.js 账号、RPC 进程、轮询、附件、relay、联系人、群成员、reaction
     lib/tools.js   传输专有工具（relay/contacts/send_file/delete/chatlist/members/react）
     lib/commands.js 传输专有命令（/relay /delete /move）

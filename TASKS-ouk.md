@@ -4,7 +4,7 @@
 
 ## A. 内核去厂商化
 
-- [x] 提示词去掉 `Delta Chat` 字样，改 `{{transport}}` + `[Transport]` 段落（`packages/core/lib/persona.js`）
+- [x] 提示词去掉 `Delta Chat` 字样，改 `{{transport}}` + `[Transport]` 段落（`lib/persona.js`）
 - [x] `core.transportBrief(adapterId)`：标签与说明由 `adapter.brief()` 提供
 - [x] `bindOwner()` 不默认 `delta-chat`（取第一个适配器）
 - [x] 内核日志前缀 `[delta-chat]` → `[ouk]`
@@ -13,7 +13,7 @@
 
 ## B. 适配器自带工具
 
-- [x] `adapter.tools()` 挂载机制 + owner 闸门 + detach 卸载（`packages/core/lib/adapter-tools.js`）
+- [x] `adapter.tools()` 挂载机制 + owner 闸门 + detach 卸载（`lib/adapter-tools.js`）
 - [x] Delta：`ouk_contacts`（`get_contacts` 翻译成一行一人）
 - [x] Delta：`ouk_relay`（add/list/set/remove/login，`packages/delta/lib/tools.js`）
 - [ ] Delta：`ouk_welcome`（邀请链接、配对码）
