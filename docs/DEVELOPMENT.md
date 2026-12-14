@@ -13,7 +13,7 @@
 
 - Node ≥ 22（用到 `node --test`、`fs.cpSync`、顶层 await）；
 - Termux/Android 也能跑，但没有可用沙箱：`workspace-write` 实际不可用，见 §7；
-- Delta 适配器依赖 `--deltachat/stdio-rpc-server-*` 里的原生二进制（`lib/rpc-binary.js` 负责找）。
+- Delta 适配器依赖 `@deltachat/stdio-rpc-server-*` 里的原生二进制（`packages/delta/lib/rpc-binary.js` 负责找）。
 
 ## 2. 仓库结构
 
@@ -158,7 +158,6 @@ jq '.people | keys' ~/.dsh/ouk/state.json
 
 ## 10. 分支与发布
 
-- 所有改动只进 `api` 分支，`master` 保持 1.x 不动；
+- 发布前跑全量测试；仓库根目录是内核，`packages/delta` 是自带适配器；
 - 提交信息用「ouk: 做了什么」；一次提交一件事；
 - 发布：改根 `package.json` 与 `packages/delta/package.json` 版本 → `npm test` + e2e → 合并到 `master` 并推送；
-- 2.0 稳定后再决定是否合回 `master`、删除根 `lib/`。
