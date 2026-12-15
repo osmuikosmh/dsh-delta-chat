@@ -8,7 +8,7 @@
         ownerName: 主人
 
     - id: dsh-ouk-delta-chat
-      name: ./packages/delta/index.js
+      name: dsh-ouk-core/packages/delta
       inject: [oukCore]
       config:
         displayName: 大肥鱼

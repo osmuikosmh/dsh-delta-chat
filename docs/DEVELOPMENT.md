@@ -44,7 +44,7 @@ pnpm dsh plugin add /path/to/dsh_ext
 
 **改完客户端（`lib/client.js`）要重启 DSH 进程再刷新页面**，热更新不覆盖设置页。
 
-安装后的 profile 里只需要 `dsh-ouk-core` 一个包：`cordis.patch.yml` 的第二行用相对路径 `./packages/delta/index.js` 把自带适配器作为独立插件条目加载（插件页能看到它），设置页里的 Delta 卡片由内核的客户端 bundle 注册；`packages/delta` 随包分发，不作为单独的 npm 依赖。
+安装后的 profile 里只需要 `dsh-ouk-core` 一个包：`cordis.patch.yml` 的第二行用子路径 `dsh-ouk-core/packages/delta`（导出到 `packages/delta/index.js`）把自带适配器作为独立插件条目加载（插件页能看到它），设置页里的 Delta 卡片由内核的客户端 bundle 注册；`packages/delta` 随包分发，不作为单独的 npm 依赖。
 
 ## 4. 测试
 

@@ -11,7 +11,8 @@
     "./package.json": "./package.json",
     "./client": {
       "default": "./lib/client.js"
-    }
+    },
+    "./packages/delta": "./packages/delta/index.js"
   },
   "files": [
     "index.js",
