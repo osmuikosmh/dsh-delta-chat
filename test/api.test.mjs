@@ -371,3 +371,104 @@ test('a schedule can be created and edited from the settings page', async () => 
   assert.equal(edited.body.state.schedules[0].text, '提醒他吃饭')
   assert.equal(edited.body.state.schedules[0].everySeconds, 0)
 })
+
+test('memory item and history writes reject invalid fields on the server', async () => {
+  const home = tempDir('ouk-api-validate-mem-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  const handler = web.handler('/dsh-ouk/api')
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'v@b', name: 'V' })
+  const post = (body) => request(handler, { method: 'POST', body })
+
+  for (const [label, body] of [
+    ['empty text', { text: '   ', level: 1, weight: 10, triggers: [] }],
+    ['text too long', { text: 'x'.repeat(2001), level: 1, weight: 10, triggers: [] }],
+    ['level zero', { text: 'ok', level: 0, weight: 10, triggers: [] }],
+    ['level too high', { text: 'ok', level: 4, weight: 10, triggers: [] }],
+    ['level not integer', { text: 'ok', level: 1.5, weight: 10, triggers: [] }],
+    ['weight too high', { text: 'ok', level: 1, weight: 1001, triggers: [] }],
+    ['weight negative', { text: 'ok', level: 1, weight: -1, triggers: [] }],
+    ['weight not integer', { text: 'ok', level: 1, weight: 1.5, triggers: [] }],
+    ['weight empty', { text: 'ok', level: 1, weight: '', triggers: [] }],
+    ['level empty', { text: 'ok', level: '', weight: 1, triggers: [] }],
+    ['too many triggers', { text: 'ok', level: 1, weight: 10, triggers: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'] }],
+    ['trigger too long', { text: 'ok', level: 1, weight: 10, triggers: ['x'.repeat(33)] }],
+    ['empty trigger', { text: 'ok', level: 1, weight: 10, triggers: [' '] }],
+  ]) {
+    const res = await post({ action: 'saveMemoryItem', personId: person.personId, ...body })
+    assert.equal(res.code, 400, label)
+    assert.equal(res.body.ok, false, label)
+  }
+  assert.equal((core.person(person.personId).memories?.items || []).length, 0, 'nothing was written')
+
+  const good = await post({ action: 'saveMemoryItem', personId: person.personId, text: '喜欢喝茶', level: 2, weight: 250, triggers: ['茶'] })
+  assert.equal(good.code, 200)
+  const id = good.body.item.id
+
+  const unknown = await post({ action: 'saveMemoryItem', personId: person.personId, id: 'missing', text: 'x', level: 1, weight: 1, triggers: [] })
+  assert.equal(unknown.code, 404)
+  const badEdit = await post({ action: 'saveMemoryItem', personId: person.personId, id, text: '改', level: 9, weight: 1, triggers: [] })
+  assert.equal(badEdit.code, 400)
+  assert.equal(core.person(person.personId).memories.items.find((item) => item.id === id).level, 2, 'rejected edit left the item alone')
+
+  const long = await post({ action: 'setPersonLongMemory', personId: person.personId, text: 'x'.repeat(20001) })
+  assert.equal(long.code, 400)
+})
+
+test('schedule writes reject missing target and bad fields on the server', async () => {
+  const home = tempDir('ouk-api-validate-sched-')
+  process.env.DSH_HOME = home
+  const { ScheduleBook } = await import('../lib/schedule.js')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  core.schedules = new ScheduleBook(core)
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  const handler = web.handler('/dsh-ouk/api')
+  const post = (body) => request(handler, { method: 'POST', body })
+  const at = new Date(Date.now() + 3600_000).toISOString()
+
+  const noTarget = await post({ action: 'saveSchedule', conversationKey: '', at, text: '提醒', everySeconds: null })
+  assert.equal(noTarget.code, 400)
+  assert.equal(noTarget.body.ok, false)
+
+  await core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'c1', name: 'Chat' },
+    sender: { id: 'u1', address: 's@b', name: 'S' },
+    message: { id: 'm1', text: 'hi', at: Date.now() },
+  })
+  const key = Object.keys(core.state.conversations)[0]
+
+  for (const [label, body] of [
+    ['missing target', { conversationKey: 'nope', at, text: '提醒', everySeconds: null }],
+    ['empty text', { conversationKey: key, at, text: '  ', everySeconds: null }],
+    ['text too long', { conversationKey: key, at, text: 'x'.repeat(1001), everySeconds: null }],
+    ['past time', { conversationKey: key, at: new Date(Date.now() - 1000).toISOString(), text: '提醒', everySeconds: null }],
+    ['bad time', { conversationKey: key, at: 'not-a-time', text: '提醒', everySeconds: null }],
+    ['bad repeat', { conversationKey: key, at, text: '提醒', everySeconds: 15 }],
+    ['fractional repeat', { conversationKey: key, at, text: '提醒', everySeconds: 90.5 }],
+  ]) {
+    const res = await post({ action: 'saveSchedule', ...body })
+    assert.equal(res.code, 400, label)
+    assert.equal(res.body.ok, false, label)
+  }
+  assert.equal((core.state.schedules || []).length, 0, 'no invalid schedule was stored')
+
+  const created = await post({ action: 'saveSchedule', conversationKey: key, at, text: '提醒', everySeconds: 600 })
+  assert.equal(created.code, 200)
+  const id = core.state.schedules[0].id
+  const badEdit = await post({ action: 'saveSchedule', id, conversationKey: key, at, text: '', everySeconds: 600 })
+  assert.equal(badEdit.code, 400)
+  assert.equal(core.state.schedules[0].text, '提醒', 'rejected edit left the schedule alone')
+
+  // The model-facing tool shares the same checks.
+  const { ScheduleBook: Book } = await import('../lib/schedule.js')
+  const book = new Book(core)
+  assert.throws(() => book.add({ conversationKey: key, adapterId: 'loopback', chatId: 'c1', text: '', at }), /empty text/)
+  assert.throws(() => book.add({ conversationKey: 'nope', adapterId: 'loopback', chatId: 'c1', text: 'x', at }), /no target/)
+  assert.throws(() => book.add({ conversationKey: key, adapterId: 'loopback', chatId: 'c1', text: 'x', at, everySeconds: 5 }), /bad repeat/)
+})

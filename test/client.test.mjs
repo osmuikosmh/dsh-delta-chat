@@ -89,3 +89,15 @@ test('narrow screens get their own layout, not just smaller type', () => {
   assert.match(source, /flexDirection: narrow \? "column" : "row"/, 'rows stack instead of crushing')
   assert.match(source, /gridTemplateColumns: narrow \? "auto minmax\(0, 1fr\)"/, 'level/weight inputs stack')
 })
+
+test('memory and schedule dialogs block invalid input before calling the API', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /memoryIssues\.length > 0, onClick: save/, 'memory save is disabled while the draft is invalid')
+  assert.match(source, /disabled: busy === "long" \|\| longIssues\.length > 0/, 'long memory save is disabled while too long')
+  assert.match(source, /disabled: scheduleIssues\.length > 0, onClick: saveSchedule/, 'schedule save is disabled while the draft is invalid')
+  assert.match(source, /disabled: conversationOptions\.length === 0, onClick: \(\) => openSchedule\(null\)/, 'no conversation means no add button')
+  assert.match(source, /TEXTS\.scheduleNoConversation/, 'the page explains why adding is blocked')
+  for (const issue of ['先选中要给哪个会话', '这个时间已经过去了', '重复间隔必须是 1 分钟以上的整数分钟', '等级只能是 1、2、3 中的一个整数', '权重必须是 0 到 1000 之间的整数', '触发词最多 8 个']) {
+    assert.ok(source.includes(issue), `client validation mentions ${issue}`)
+  }
+})
