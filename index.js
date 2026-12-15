@@ -12,7 +12,6 @@ import { MEMORY_RULES } from './lib/persona.js'
 import { registerCoreTools } from './lib/tools.js'
 import { registerTool as registerAliased } from './lib/aliases.js'
 import { ScheduleBook } from './lib/schedule.js'
-import * as bundledDelta from './packages/delta/index.js'
 
 export const name = 'dsh-ouk-core'
 export const inject = ['tools', 'agents']
@@ -34,10 +33,6 @@ const render = (_args, value) => [{ type: 'text', text: String(value?.text || (v
  * are separate plugins that call `ctx.get('oukCore')`.
  */
 export function apply(ctx, rawConfig = {}) {
-  // The Delta Chat adapter ships inside this package; loading it here keeps a
-  // single install working even where linked packages do not get their
-  // dependencies installed.
-  ctx.plugin(bundledDelta, { displayName: rawConfig.displayName || '大肥鱼' })
   const core = new OukCore(ctx, rawConfig)
   ctx.provide('oukCore', core)
   // Memory compression runs in its own tiny agent: the chat agent must never

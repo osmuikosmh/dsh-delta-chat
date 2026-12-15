@@ -1,6 +1,6 @@
 # Ouk core
 
-Ouk core（`dsh-ouk-core`）是 DSH 的聊天人格内核：人、身份、会话、历史、记忆、心情、提示词、日程、命令、设置页都在这里。真正的聊天传输由**适配器**接入，仓库自带一个 Delta Chat 适配器（`packages/delta`，包名 `dsh-ouk-delta-chat`）。QQ、微信、Telegram 之类的传输按同一份契约另写适配器即可。
+Ouk core（`dsh-ouk-core`）是 DSH 的聊天人格内核：人、身份、会话、历史、记忆、心情、提示词、日程、命令、设置页都在这里。真正的聊天传输由**适配器**接入，仓库自带一个 Delta Chat 适配器（`packages/delta`，插件条目 id `dsh-ouk-delta-chat`）。QQ、微信、Telegram 之类的传输按同一份契约另写适配器即可。
 
 数据只有一份，放在 `~/.dsh/ouk/`；换 profile 不换数据。
 

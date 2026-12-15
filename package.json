@@ -37,9 +37,6 @@
   "workspaces": [
     "packages/*"
   ],
-  "dependencies": {
-    "dsh-ouk-delta-chat": "file:./packages/delta"
-  },
   "scripts": {
     "test": "node --test test packages/delta/test"
   },
