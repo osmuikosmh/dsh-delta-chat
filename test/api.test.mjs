@@ -472,3 +472,38 @@ test('schedule writes reject missing target and bad fields on the server', async
   assert.throws(() => book.add({ conversationKey: 'nope', adapterId: 'loopback', chatId: 'c1', text: 'x', at }), /no target/)
   assert.throws(() => book.add({ conversationKey: key, adapterId: 'loopback', chatId: 'c1', text: 'x', at, everySeconds: 5 }), /bad repeat/)
 })
+
+test('the API installs the bundled skill, saves limits and exposes translation status', async () => {
+  const home = tempDir('ouk-skill-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  await core.attachAdapter(loopbackAdapter())
+
+  const post = (body) => request(web.handler('/dsh-ouk/api'), { method: 'POST', body })
+  const first = await request(web.handler('/dsh-ouk/api'))
+  assert.equal(first.body.skill.installed, false)
+  assert.equal(first.body.personaEnglish.needsEnglish, true, 'the shipped persona has no English cache yet')
+  assert.equal(first.body.prompts.limits, fs.readFileSync(path.join(home, 'ouk', 'prompts', 'limits.md'), 'utf8'))
+
+  const installed = await post({ action: 'installSkill' })
+  assert.equal(installed.code, 200)
+  const target = path.join(home, 'skills', 'ouk-adapter-dev', 'SKILL.md')
+  assert.ok(fs.existsSync(target), 'skill directory is created before copying')
+  assert.match(fs.readFileSync(target, 'utf8'), /name: ouk-adapter-dev/)
+  assert.equal(installed.body.state.skill.installed, true)
+
+  const limits = await post({ action: 'saveLimits', text: '- 别乱动文件' })
+  assert.equal(limits.code, 200)
+  assert.equal(fs.readFileSync(path.join(home, 'ouk', 'prompts', 'limits.md'), 'utf8'), '- 别乱动文件')
+  assert.equal(limits.body.state.prompts.limits, '- 别乱动文件')
+  assert.equal(limits.body.state.personaEnglish.needsLimitsEnglish, true)
+
+  const tr = await post({ action: 'translatePrompts', force: false })
+  assert.equal(tr.code, 200)
+  assert.equal(tr.body.ok, true)
+  assert.equal(typeof tr.body.started, 'boolean')
+  await core.stop()
+})

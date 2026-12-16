@@ -93,6 +93,7 @@ export function apply(ctx, rawConfig = {}) {
     tidyWanted = false
     clearInterval(tidyWhenLoaded)
     tidy({ stopActivity: true })
+    core.translator?.kick?.()
   }, 1500)
   tidyWhenLoaded.unref?.()
   ctx.effect(() => {

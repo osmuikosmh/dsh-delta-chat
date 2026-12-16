@@ -1,6 +1,6 @@
 # 开发文档
 
-> `ouk-adapter-dev` skill（源文件 `skills/ouk-adapter-dev/SKILL.md`）已装到全局 `~/.dsh/skills/ouk-adapter-dev/`，所有预设（含「创造模式」）都能用。改了这份 SKILL.md 之后记得同步一次：
+> `ouk-adapter-dev` skill（源文件 `skills/ouk-adapter-dev/SKILL.md`）可在设置页「核心」点「安装 skill」复制到全局 `~/.dsh/skills/ouk-adapter-dev/`（目录不存在会自动创建）；改了这份 SKILL.md 之后也可以手动同步：
 >
 > ```bash
 > cp skills/ouk-adapter-dev/SKILL.md ~/.dsh/skills/ouk-adapter-dev/SKILL.md

@@ -40,7 +40,8 @@ pnpm dsh plugin add /path/to/dsh_ext
 | `index.js`、`cordis.patch.yml` | 内核插件入口与 bundle 补丁（同时插入内核和自带的 Delta 适配器） |
 | `lib/` | 内核：`core.js`（状态/适配器/设置/审计）、`engine.js`（回合流水线）、`brain.js`（子智能体）、`persona.js`（提示词）、`judge.js`（好友写入审核）、`api.js`（设置页后端）、`client.js`（设置页 UI） |
 | `test/` | 内核测试（`node --test test`） |
-| `skills/ouk-adapter-dev/` | 适配器开发 skill 的源文件 |
+| `skills/ouk-adapter-dev/` | 适配器开发 skill 的源文件（设置页「核心」里点「安装 skill」会复制到 `~/.dsh/skills/`） |
+| `prompts/` | 默认的 `persona.md` 与 `limits.md`（首次启动复制到用户数据目录） |
 | `docs/` | 架构、适配器契约、开发、发布 |
 | `packages/delta/` | 自带的 Delta Chat 适配器（账号、收发、附件、中转站、RPC） |
 

@@ -98,7 +98,8 @@ adapter #loop（get_next_msgs）
 ~/.dsh/ouk/                     内核
   state.json                    人、会话、原文、定时、seen、pairCode
   settings.json                 设置（类型化，见 lib/settings.js）
-  prompts/persona.md, style.md  可热改的提示词文件
+  prompts/persona.md, limits.md, style.md  可热改的提示词文件
+  prompts/persona.en.md, limits.en.md  英文翻译缓存（源文件改动后后台重新生成）
   people/<id>/workspace/        子智能体 cwd
   people/<id>/memory/           记忆页（每人一页）
   audit.jsonl                   审计（追加写，失败不影响主流程）

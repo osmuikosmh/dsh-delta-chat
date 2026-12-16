@@ -18,6 +18,7 @@
     "index.js",
     "cordis.patch.yml",
     "lib",
+    "prompts",
     "skills",
     "packages/delta",
     "docs",
