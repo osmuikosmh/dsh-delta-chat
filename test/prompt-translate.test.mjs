@@ -95,3 +95,110 @@ test('a broken model records the translation error instead of throwing forever',
   assert.equal(translator.status().needsEnglish, true)
   await core.stop()
 })
+
+test('translation uses the host default model and skips unsupported reasoning effort', async () => {
+  const home = tempDir('ouk-translate-host-')
+  process.env.DSH_HOME = home
+  const calls = []
+  const llm = {
+    async resolveModelInfo(provider, model) {
+      return { provider, id: model, name: model, reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] } }
+    },
+    stream(options) {
+      calls.push(options)
+      if (options.reasoningEffort !== undefined) {
+        throw new Error(`does not support reasoning effort "${options.reasoningEffort}"`)
+      }
+      return (async function* gen() {
+        yield { type: 'text-delta', index: 0, text: ENGLISH }
+      })()
+    },
+  }
+  const hostDefault = { currentSelection: () => ({ provider: 'magpie', model: 'apikeyfan/gpt-6.3-astra' }) }
+  const ctx = {
+    logger: { warn() {} },
+    agentDefaultModel: hostDefault,
+    get: (name) => (name === 'llm' ? llm : name === 'agentDefaultModel' ? hostDefault : null),
+  }
+  const core = new OukCore(ctx, {})
+  await core.start()
+  await core.writePrompt('persona', '你是深酱。'.repeat(20))
+  assert.equal(core.utilitySelection(), null)
+  assert.equal(core.defaultSelection()?.provider, 'magpie')
+  const translator = createTranslator({ ctx, core, logger: { warn() {} } })
+  assert.equal(await translator.translate({ force: true }), true)
+  assert.ok(calls.length > 0)
+  assert.equal(calls[0].reasoningEffort, undefined)
+  assert.equal(calls[0].provider, 'magpie')
+  assert.equal(calls[0].model, 'apikeyfan/gpt-6.3-astra')
+  assert.equal(translator.status().error, null)
+  assert.equal(translator.status().needsEnglish, false)
+  await core.stop()
+})
+
+test('translation falls back to the only advertised model when nothing is configured', async () => {
+  const home = tempDir('ouk-translate-catalog-')
+  process.env.DSH_HOME = home
+  const calls = []
+  const llm = {
+    listProviders: () => [{ id: 'magpie', name: 'Magpie' }],
+    async listModels(provider) {
+      return [{ provider, id: 'apikeyfan/gpt-6.3-astra', name: 'Astra' }]
+    },
+    async resolveModelInfo(provider, model) {
+      return { provider, id: model, name: model, reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }
+    },
+    stream(options) {
+      calls.push(options)
+      if (options.reasoningEffort !== undefined) throw new Error('unsupported reasoning effort')
+      return (async function* gen() {
+        yield { type: 'text-delta', index: 0, text: ENGLISH }
+      })()
+    },
+  }
+  const ctx = { logger: { warn() {} }, get: (name) => (name === 'llm' ? llm : null) }
+  const core = new OukCore(ctx, {})
+  await core.start()
+  await core.writePrompt('persona', '你是深酱。'.repeat(20))
+  assert.equal(core.defaultSelection(), null)
+  const translator = createTranslator({ ctx, core, logger: { warn() {} } })
+  assert.equal(await translator.translate({ force: true }), true)
+  assert.equal(calls[0].provider, 'magpie')
+  assert.equal(calls[0].model, 'apikeyfan/gpt-6.3-astra')
+  assert.equal(calls[0].reasoningEffort, undefined)
+  assert.equal(translator.status().error, null)
+  await core.stop()
+})
+
+test('a stale pinned utility provider falls back to the host model', async () => {
+  const home = tempDir('ouk-translate-stale-')
+  process.env.DSH_HOME = home
+  const calls = []
+  const llm = {
+    listProviders: () => [{ id: 'magpie', name: 'Magpie' }],
+    async listModels() { return [{ provider: 'magpie', id: 'apikeyfan/gpt-6.3-astra', name: 'Astra' }] },
+    async resolveModelInfo(provider, model) {
+      return { provider, id: model, name: model, reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }
+    },
+    stream(options) {
+      calls.push(options)
+      if (options.reasoningEffort !== undefined) throw new Error('unsupported reasoning effort')
+      return (async function* gen() {
+        yield { type: 'text-delta', index: 0, text: ENGLISH }
+      })()
+    },
+  }
+  const hostDefault = { currentSelection: () => ({ provider: 'magpie', model: 'apikeyfan/gpt-6.3-astra' }) }
+  const ctx = { logger: { warn() {} }, agentDefaultModel: hostDefault, get: (name) => (name === 'llm' ? llm : name === 'agentDefaultModel' ? hostDefault : null) }
+  const core = new OukCore(ctx, {})
+  await core.start()
+  await core.saveSettings({ utilityProvider: 'deepseek-account', utilityModel: 'deepseek-flash' })
+  await core.writePrompt('persona', '你是深酱。'.repeat(20))
+  assert.equal(core.utilitySelection()?.provider, 'deepseek-account')
+  const translator = createTranslator({ ctx, core, logger: { warn() {} } })
+  assert.equal(await translator.translate({ force: true }), true)
+  assert.equal(calls[0].provider, 'magpie')
+  assert.equal(calls[0].model, 'apikeyfan/gpt-6.3-astra')
+  assert.equal(translator.status().error, null)
+  await core.stop()
+})

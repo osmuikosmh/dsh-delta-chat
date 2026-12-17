@@ -170,3 +170,30 @@ test('a shell command naming /etc or /sdcard is refused without asking the model
   const relative = await judge({ tool: 'bash', args: { command: 'cat notes/todo.md' }, workspace: '/w/p1' })
   assert.notEqual(relative.reason, undefined)
 })
+
+test('the judge uses a fallback model and never forces an unsupported reasoning effort', async () => {
+  const calls = []
+  const llm = {
+    async resolveModelInfo(provider, model) {
+      return { provider, id: model, name: model, reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }
+    },
+    stream(options) {
+      calls.push(options)
+      if (options.reasoningEffort !== undefined) throw new Error('unsupported reasoning effort')
+      return (async function* gen() {
+        yield { type: 'text-delta', index: 0, text: '{"allow":true,"reason":"ok"}' }
+      })()
+    },
+  }
+  const ctx = { get: (name) => (name === 'llm' ? llm : null) }
+  const core = {
+    ...fakeCore(),
+    resolveUtilitySelection: async () => ({ provider: 'magpie', model: 'apikeyfan/gpt-6.3-astra' }),
+  }
+  const judge = createJudge({ ctx, core })
+  const verdict = await judge({ tool: 'write', args: { file_path: '/w/a.txt' }, workspace: '/w' })
+  assert.equal(verdict.allow, true)
+  assert.equal(calls[0].provider, 'magpie')
+  assert.equal(calls[0].model, 'apikeyfan/gpt-6.3-astra')
+  assert.equal(calls[0].reasoningEffort, undefined)
+})
