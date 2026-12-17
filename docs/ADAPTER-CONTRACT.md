@@ -55,6 +55,6 @@
 
 **斜杠命令**（人打的字）：`adapter.commands()` 返回 `{name, aliases?, description?, ownerOnly?, run({core, conversation, person, arg})}`。内核在 `runCommand` 里识别 `/name arg`，默认 owner-only，`/help` 由内核自己列出全部命令。命令文本不进对话历史，也不触发子智能体。
 
-**配对**：内核提供 `/pair 六位码`（`lib/pairing.js`）。没有主人时启动会生成 `state.pairCode`，设置页显示；输错 5 次锁 10 分钟。配对的命令是内核的，不是适配器的——任何适配器都不需要自己实现“谁是主人”。
+**配对**：内核提供 `/pair` / `/pair 六位码`（`lib/pairing.js`）。执行 `/pair` 才生成 60 秒有效的 `state.pairCode`（设置页显示，不在聊天里泄露），错误 5 次锁 10 分钟；启动不会自动生成。跨适配器合并用户由内核 `/merge` 提供（`lib/merge.js`），同样是 60 秒匹配码。这些命令都是内核的，不是适配器的——任何适配器都不需要自己实现“谁是主人”或用户合并。
 
 **身份**：`person.identities[]` 记录 `{adapterId, address}`，`person.fingerprints[]` 记指纹；适配器只负责把 transport 的地址/指纹交给 `core.receiveMessage`，谁是主人由内核判定。
