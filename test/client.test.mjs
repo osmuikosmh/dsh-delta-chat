@@ -101,3 +101,9 @@ test('memory and schedule dialogs block invalid input before calling the API', (
     assert.ok(source.includes(issue), `client validation mentions ${issue}`)
   }
 })
+
+test('the plugin page scrollbar is reserved as well', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /closest\?\.\('\[data-plugin-body\], \[class\*="pageBody"\]'\)/, 'finds the plugin manager page body')
+  assert.match(source, /host\.style\.overflowY = "scroll"/, 'reserves its scrollbar')
+})
