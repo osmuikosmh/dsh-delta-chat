@@ -26,6 +26,7 @@ Delta Chat ──► │ adapter.receiveMessage() → 人(身份/指纹) → 会
 | 子智能体、DSH 会话、工具权限 | ✓ | ✗ |
 | 定时消息、安静时段 | ✓ | ✓（提供 `typing`/`markRead`） |
 | 群判定、@提及、引用、贴纸 | 使用上报字段 | ✓ 上报 |
+| 群聊实体、成员关系与群记忆 | ✓ | 只上报 `chat.members` / `message.addressed` / `mentions` |
 | 主人识别（pair 命令按需生成 60 秒六位码） | ✓ | 只提供联系人与指纹 |
 | 传输专有工具/命令 | 挂载 + owner 闸门 | ✓ 定义与执行 |
 
@@ -43,6 +44,7 @@ Delta Chat ──► │ adapter.receiveMessage() → 人(身份/指纹) → 会
     lib/persona.js 系统提示词、朋友提示词、记忆提示词（含 {{transport}}）
     lib/memory.js  可选的历史压缩（memoryAuto；默认关）
     lib/memory-ops.js 结构化记忆条目、预算、原子 add/replace/remove、威胁扫描、每轮注入摘要
+    lib/group.js   群聊上下文：成员名单、发言者、@提及、关系与成员相关记忆摘要
     lib/self-evolve.js 回合后微反思、nudge、每日整理与技能草稿（utility 模型，默认轻量开）
     lib/pairing.js pair 按需生成 60 秒配对码、错误次数锁定
     lib/merge.js   merge 跨适配器用户合并：60 秒匹配码、单用户单码
@@ -63,8 +65,9 @@ Delta Chat ──► │ adapter.receiveMessage() → 人(身份/指纹) → 会
 adapter #loop（get_next_msgs）
   → 去重、过滤自己/设备消息、接受陌生人的联系请求
   → core.receiveMessage({chat, sender, message})
-      · 指纹/地址 → person（resolvePerson，按 fingerprint 合并）
-      · ensureConversation(adapterId, chatId) → conversation
+      · 指纹/地址 → person（resolvePerson，按 fingerprint 合并）；群聊的发送者仍是这个普通 person
+      · ensureConversation(adapterId, chatId) → conversation；群聊指向独立的 kind='group' 实体
+      · 群消息同步 members/mentions/addressed，未点名消息也进入历史与记忆
       · 记 seen，save()
   → Engine 队列（同一会话串行，不同会话并行）
       · runCommand：按适配器声明的前缀解析内核命令与适配器命令；命中则本回合结束
@@ -82,7 +85,8 @@ adapter #loop（get_next_msgs）
 ## 5. 身份与权限
 
 - **人**：`state.people[id] = {identities:[{adapterId,address}], fingerprints:[], memories{}, longMemory, isOwner}`；
-  同指纹跨地址合并，同地址跨适配器合并。
+  同指纹跨地址合并，同地址跨适配器合并。群聊在同一个表里以 `kind:'group'` 保存，id 由 `adapterId+chatId` 稳定生成，`isOwner:false`，不进入用户列表/配对/合并。
+- **群聊**：`conversation.personId` 指向群实体，但 `message.personId`、历史条目的 `personId`、工具与权限仍按真实发送者或群实体区分；群实体有自己的 `people/<id>/workspace`、长期记忆、结构化记忆和 lessons。适配器上报的 `members` 会解析/绑定到普通 person，`addressed:false` 只影响提示词，不会丢弃消息。
 - **主人**：启动不自动生成配对码；任何人用当前适配器前缀执行 pair 命令才生成 60 秒有效的 `pairCode`（设置页显示，未过期前重复执行保持同一码），在聊天里带六位码绑定，错 5 次锁 10 分钟。
 - **跨适配器合并用户**：merge 命令为当前用户生成 60 秒匹配码（每个用户同时只有一个未过期码）；另一个适配器上的用户带六位码执行 merge 后两个 person 记录合并（生成者保留 id，身份/会话/记忆/工作区文件并入）。
 - **会话权限**：主人 `danger-full-access`；好友默认 `read-only`，可用设置 `friendPermissions`
@@ -97,6 +101,7 @@ adapter #loop（get_next_msgs）
 - 长期记忆 `person.longMemory` 可在设置页手改；
 - 自我进化（`selfEvolve` 默认开，可在设置页关闭）：回合结束异步调用 utility 小模型（`purpose: ouk-evolve-reflect`，maxTokens 400，增量≤6条/冷却10分钟/每日上限），输出 JSON 提案，由代码校验预算/威胁/版本后原子应用；失败不推进游标，读取出错保留旧快照；
 - 主人教训写 `~/.dsh/ouk/evolve.md`（≤1200 字），好友教训只写个人 `person.lessons`；空闲整理每天每人最多一次且记忆无变化不调用；连续 N 轮没用记忆工具时下一轮 prompt 加一行 nudge；
+- 群聊反思写群实体（群整体事实/关系、群 lessons）以及被明确提到的成员 `person.memories`；群实体不写全局 `evolve.md`，群成员在私聊/其他群仍各用自己的记忆，群聊 prompt 会按当前发言者与点名情况带上相关成员记忆；
 - 技能草稿（`evolveSkills` 默认关）：多步任务成功后生成草稿到 `~/.dsh/ouk/skills/drafts/`，主人确认后才提升，好友草稿不能提升；
 - 自动压缩（`memoryAuto`，默认关）：历史超过 `transcriptLimit` 且攒够新行时，用只读子智能体压一次；
 - 会话原文仍留在 `state.json`（`transcriptLimit` 控制提示词里带多少条）。

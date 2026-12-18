@@ -255,11 +255,19 @@ export class DeltaChatAdapter {
     if (!this.accountId || !ref?.chatId) return []
     let chat = null
     try { chat = await this.rpc.call('get_full_chat_by_id', [this.accountId, Number(ref.chatId)], { timeoutMs: 15_000 }) } catch { return [] }
-    const ids = Array.isArray(chat?.memberIds) ? chat.memberIds : []
+    const ids = Array.isArray(chat?.memberIds)
+      ? chat.memberIds
+      : Array.isArray(chat?.contactIds) ? chat.contactIds : []
+    const selfId = await this.#selfId().catch(() => null)
+    const selfAddr = String(this.addr || '').trim().toLowerCase()
     const out = []
     for (const id of ids.slice(0, limit)) {
+      if (selfId !== null && Number(id) === selfId) continue
       const contact = await this.rpc.call('get_contact', [this.accountId, Number(id)], { timeoutMs: 15_000 }).catch(() => null)
-      if (contact) out.push({ id: Number(id), name: String(contact.name || contact.displayName || ''), address: String(contact.address || '') })
+      if (!contact) continue
+      const address = String(contact.address || '').trim().toLowerCase()
+      if (selfId === null && address && (address === selfAddr || this.transportAddrs.has(address))) continue
+      out.push({ id: Number(id), name: String(contact.name || contact.displayName || ''), address })
     }
     return out
   }
@@ -453,23 +461,36 @@ export class DeltaChatAdapter {
     }
 
     const isGroup = fullChat?.chatType === 'Group' || (Array.isArray(fullChat?.contactIds) && fullChat.contactIds.length > 1)
-    const attachments = await this.#receiveAttachments(messageId, isGroup ? '' : sender)
+    const attachments = await this.#receiveAttachments(messageId, sender)
     const text = this.#describe(message, attachments)
     if (!text) return null
     const quote = this.#quoteOf(message)
-    const mentions = this.#mentionsOf(message)
-    if (isGroup && !(await this.#addressedToMe(text, message, fullChat, quote, mentions))) return null
+    const rawMentions = this.#mentionsOf(message)
+    const members = isGroup ? await this.chatMembers({ chatId }).catch(() => []) : []
+    const memberById = new Map(members.map((member) => [String(member.id), member]))
+    const mentions = rawMentions.map((id) => {
+      const member = memberById.get(String(id))
+      return member ? { id, name: member.name, address: member.address } : { id }
+    })
+    if (isGroup && quote && !quote.author && quote.authorId !== null && quote.authorId !== undefined) {
+      const author = memberById.get(String(quote.authorId))
+      if (author) quote.author = author.name
+    }
+    // Group chatter that is not addressed to the bot still belongs in the
+    // kernel: it is context and memory, just not necessarily something to answer.
+    const addressed = isGroup ? await this.#addressedToMe(text, message, fullChat, quote, rawMentions) : true
 
     await this.#markSeenRemote(messageId).catch(() => {})
-    this.core.audit('adapter.delta.message_in', { chatId, messageId, isGroup, chars: text.length })
+    this.core.audit('adapter.delta.message_in', { chatId, messageId, isGroup, addressed, chars: text.length })
 
     return this.core.receiveMessage({
       adapterId: this.id,
       chat: {
         id: String(chatId),
-        name: fullChat?.name || message.sender?.displayName || message.sender?.address || `#${chatId}`,
+        name: fullChat?.name || (isGroup ? `群 ${chatId}` : message.sender?.displayName || message.sender?.address || `#${chatId}`),
         isGroup,
         address: isGroup ? null : sender,
+        members,
       },
       sender: {
         id: message.sender?.id ?? message.fromId ?? null,
@@ -486,6 +507,7 @@ export class DeltaChatAdapter {
         attachments,
         quote,
         mentions,
+        addressed,
         sticker: String(message.viewType || '').toLowerCase() === 'sticker',
         viewType: message.viewType ? String(message.viewType) : null,
       },

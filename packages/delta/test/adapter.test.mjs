@@ -57,6 +57,12 @@ class FakeRpc extends EventEmitter {
       case 'markseen_msgs': return null
       case 'send_chat_typing': return null
       case 'get_message_files': return []
+      case 'get_contact': {
+        const id = Number(params[1])
+        if (id === 2) return { name: 'friend', address: 'friend@y' }
+        if (id === 3) return { name: 'other', address: 'other@y' }
+        return null
+      }
       case 'misc_send_text_message': {
         this.sent.push({ chatId: params[1], text: params[2] })
         return 900 + this.sent.length
@@ -139,15 +145,25 @@ test('own messages and info messages are ignored', async () => {
   await core.stop()
 })
 
-test('group chatter needs to address the bot before it reaches the core', async () => {
+test('group chatter reaches the core with its sender and group identity', async () => {
   const { core, adapter, rpc } = await setup({
     messages: [incoming(301, 'just chatting')],
     group: true,
   })
   await adapter.start()
-  await waitFor(() => rpc.polled)
-  await new Promise((resolve) => setTimeout(resolve, 200))
-  assert.equal(Object.keys(core.state.conversations).length, 0)
+  await waitFor(() => core.conversation('delta-chat', '42')?.history?.some((item) => item.text === 'just chatting'))
+  const conv = core.conversation('delta-chat', '42')
+  const entry = conv.history.find((item) => item.text === 'just chatting')
+  const group = core.person(conv.personId)
+  assert.equal(conv.isGroup, true)
+  assert.equal(group.kind, 'group')
+  assert.equal(group.isOwner, false)
+  assert.equal(entry.name, 'friend')
+  assert.equal(core.person(entry.personId).name, 'friend')
+  assert.ok(group.members.some((member) => member.personId === entry.personId))
+  assert.ok(group.members.some((member) => member.name === 'other'))
+  assert.equal(core.status().people, 2)
+  assert.equal(core.status().groups, 1)
   await adapter.stop()
   await core.stop()
 })
@@ -163,17 +179,20 @@ test('adapter reports capabilities and account address after start', async () =>
   await core.stop()
 })
 
-test('a quote of the bot counts as addressing it, a quote of others does not', async () => {
+test('a quote of the bot counts as addressing it, a quote of others is still kept as context', async () => {
   const toMe = { ...incoming(401, 'look at this'), quote: { text: 'earlier', messageId: 9, authorId: 1 } }
   const toOther = { ...incoming(402, 'haha'), quote: { text: 'elsewhere', messageId: 8, authorId: 3 } }
   const { core, adapter, rpc } = await setup({ messages: [toMe, toOther], group: true })
   await adapter.start()
-  await waitFor(() => core.conversation('delta-chat', '42')?.history?.length > 0)
-  await new Promise((resolve) => setTimeout(resolve, 150))
+  await waitFor(() => core.conversation('delta-chat', '42')?.history?.filter((item) => item.role === 'friend').length >= 2)
   const history = core.conversation('delta-chat', '42').history
   assert.equal(history.filter((item) => item.text.includes('look at this')).length, 1)
-  assert.equal(history.filter((item) => item.text.includes('haha')).length, 0)
-  assert.equal(history[0].quote.text, 'earlier')
+  assert.equal(history.filter((item) => item.text.includes('haha')).length, 1)
+  const first = history.find((item) => item.text.includes('look at this'))
+  const second = history.find((item) => item.text.includes('haha'))
+  assert.equal(first.quote.text, 'earlier')
+  assert.equal(second.quote.text, 'elsewhere')
+  assert.equal(second.quote.author, 'other')
   await adapter.stop()
   await core.stop()
 })

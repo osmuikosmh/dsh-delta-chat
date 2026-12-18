@@ -26,6 +26,10 @@ Chat adapter. The 1.x monolith only exists in git history — do not reintroduce
   `people/<personId>/…`, `adapters/<adapterId>/`.
 - One person = one fixed workspace `people/<personId>/workspace`; `personId`
   never changes.
+- A group chat is its own long-lived entity (`kind:'group'`) with its own
+  memory/lessons/workspace, while every message still carries its real human
+  sender. The adapter reports group membership/mentions/`addressed`; it never
+  drops unaddressed group chatter.
 
 ## Adapter contract (hard rules)
 
@@ -35,7 +39,10 @@ short:
 1. The adapter only implements the interface; it does not keep conversation
    state or decide replies.
 2. Incoming messages go through `core.receiveMessage({adapterId, chat, sender,
-   message})` exactly once; dedupe by message id.
+   message})` exactly once; dedupe by message id. For groups send
+   `chat.isGroup: true`, `chat.members` when available, `message.addressed`,
+   `message.mentions`, and forward unaddressed messages too (the kernel keeps
+   them as context and marks the prompt when the bot was not addressed).
 3. **One `send()` call = one bubble.** Splitting on blank lines / length is the
    kernel's job (`outbound.say` → `parseReplyText`).
 4. Outgoing echoes must be recognised (`registerSentId`) and never re-delivered
@@ -92,7 +99,8 @@ data directory).
   `state.adapters[].commandPrefixes`, and each adapter card shows them.
 - Persona/prompt: `lib/persona.js` (`SYSTEM_RULES`,
   `OWNER_RULES`), never mention file paths, sandbox/permission jargon or tool
-  names to friends.
+  names to friends. Group context (members, speaker, mentions, relationships,
+  relevant member memories) comes from `lib/group.js`.
 - Judge model: every non-read-only tool call from a non-owner goes through
   `lib/judge.js`; paths outside the person's workspace are denied
   without asking the model.
@@ -104,8 +112,12 @@ data directory).
 ## Pipeline in one line
 
 `adapter poll → core.receiveMessage → engine queue per conversation → command? →
-brain (agent session in the person's workspace) → parseReplyText → outbound.say
-(one bubble per line) → adapter.send`
+brain (agent session in the person's or group's workspace) → parseReplyText →
+outbound.say (one bubble per line) → adapter.send`
+
+For groups, `conversation.personId` points at the group entity, while the
+engine passes the real sender separately; unaddressed messages are still
+recorded in history and may be summarized into group or member memory.
 
 ## Footguns that already cost us days
 

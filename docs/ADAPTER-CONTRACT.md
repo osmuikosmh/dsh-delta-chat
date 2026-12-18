@@ -7,12 +7,21 @@
 
 | 对象 | 内核字段 | 适配器怎么交 |
 |---|---|---|
-| **人** | `personId`、`name`、`address`、`isOwner`、`memory`/`longMemory`、`memories` | `resolvePerson({adapterId, address, name, fingerprint})` 或随 `receiveMessage` 一起给 |
-| **会话** | key=`adapterId:chatId`、`name`、`isGroup`、`address`、`personId`、`history[]`、`historySeq`、`memoryUpto`、`mood` | `core.ensureConversation({adapterId, chatId, name, isGroup, personId})`，或让 `receiveMessage` 自动建 |
-| **消息** | `text`、`senderId`、`senderName`、`ts`、`messageId`、`quote`、`mentions[]`、`attachments[]`、`sticker`、`viewType` | `core.receiveMessage({adapterId, chat, message})` |
+| **人** | `personId`、`name`、`address`、`isOwner`、`memory`/`longMemory`、`memories`、`lessons` | `resolvePerson({adapterId, address, name, fingerprint})` 或随 `receiveMessage` 一起给 |
+| **会话** | key=`adapterId:chatId`、`name`、`isGroup`、`address`、`personId`、`history[]`、`historySeq`、`memoryUpto`、`mood` | `core.ensureConversation({adapterId, chatId, name, isGroup, personId})`，或让 `receiveMessage` 自动建；群聊的 `personId` 由内核指向群实体 |
+| **群聊** | `kind:'group'`、`members[{personId,externalId,name,address}]`、独立 `longMemory`/`memories`/`lessons`、工作区 | 内核按 `adapterId+chatId` 自动创建稳定实体，不出现在主人/用户列表；适配器在 `chat.members` 上报成员（能拿到时） |
+| **消息** | `text`、`senderId`、`senderName`、`ts`、`messageId`、`quote`、`mentions[]`、`attachments[]`、`sticker`、`viewType`、`addressed` | `core.receiveMessage({adapterId, chat, message})`；`message.addressed` 表示是否直接点名机器人（群聊必报） |
 | **附件** | `path`、`name`、`mime`、`bytes` | 先落到 `dataDir/inbox`，路径随消息给；内核再复制进人的 workspace |
 
 内核负责：会话/人的持久化、历史与记忆压缩、提示词、调度与唤醒、回复拆条（**发几条由内核决定**）、主人闸门、工具挂载。适配器负责：连上外部网络、收发原语、把厂商消息翻译成上表、把“已读/正在输入/删除”等动作翻译成厂商调用。
+
+### 群聊语义
+
+- 一个群既是会话的聊天对象，也是**独立实体**：内核在内部以 `kind:'group'` 保存它（自己的长期记忆、结构化记忆、教训和工作区），`conversation.personId` 指向群实体；每条消息的 `normalized.personId` 和历史的 `personId` 仍是真实发送者（普通 `person`）。
+- 适配器必须上报 `chat.isGroup`；群聊时尽量上报 `chat.members`（`{id, name, address}` 数组）、`message.addressed`、带名字/地址的 `message.mentions`；`message.quote` 的 `authorId`/`author` 也用于区分说话人。机器人自己不应放进 `members`。
+- **未点名的群消息也要转发**给 `core.receiveMessage`，不能丢弃：内核把它当上下文和记忆。`addressed:false` 时提示词会说明“这次没人直接叫你，通常保持安静”；是否回复仍由模型决定。
+- 群聊提示词会带上群成员、当前发言者、是否被点名、群关系和其他成员的相关记忆；成员事实与群关系由群反思维护。适配器不需要自己判断记忆写到哪里。
+- 群实体不参与主人绑定、用户列表、合并，也不会出现在设置页的用户列表中；成员仍各自是独立的人。
 
 ## 2. 适配器接口
 

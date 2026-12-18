@@ -91,11 +91,13 @@ export class MyAdapter {
 ```js
 core.receiveMessage({
   adapterId: this.id,
-  chat: { id: String(chatId), name, isGroup: false, address },
+  chat: { id: String(chatId), name, isGroup: false, address, members: [] },
   sender: { id, address, name, fingerprint },
-  message: { id, text, at, attachments: [], quote: null },
+  message: { id, text, at, attachments: [], quote: null, mentions: [], addressed: true },
 })
 ```
+
+群聊时 `chat.isGroup: true`，`chat.members` 尽量给出 `{id, name, address}`，`message.addressed` 必须反映机器人是否被直接点名；未点名的群消息也要交给内核（`addressed: false`），内核会把它当上下文和记忆，而不是丢弃。
 
 不要在内核里 import 这个包的代码；两边只通过对象接口说话。
 

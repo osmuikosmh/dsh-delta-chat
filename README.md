@@ -51,6 +51,7 @@ pnpm dsh plugin add /path/to/dsh_ext
 - **记忆**：长期记忆 + 记忆条目（等级/权重/触发词/可选画像与来源）+ 原文记录；设置页里可以逐条编辑、删除、翻页加载。
 - **自我进化**：回合结束后由 utility 小模型异步提炼记忆和教训（默认开，不阻塞回复）；USER 画像、记忆条目和教训有字符预算与威胁扫描；每轮按当前消息只注入画像、相关记忆 top 3 和教训，system prompt 保持稳定。设置页「核心」可看用量、立即反思/整理、草稿提升。
 - **会话**：每人一个固定工作区 `~/.dsh/ouk/people/<personId>/workspace`，同一会话跨重启复用；启动/停止/手动按钮都会整理多余会话。
+- **群聊**：群是独立的特殊“用户”，有自己的长期记忆、教训和工作区；每位发言者仍是独立的人，提示词会带上成员、当前说话人、是否被点名、关系和相关成员记忆。群内未被点名的消息也会进入上下文与记忆，由模型决定是否加入聊天。
 - **日程**：定时或周期消息，到点由内核唤醒模型，按当时情况决定说什么（也可以选择不说）。
 - **命令**：命令前缀由适配器自己声明（Delta Chat 当前是内核 `/`、适配器 `//`）；命令和命令回复都不进原文记录。
 - **适配器**：设置页里逐个开关；内核总开关关掉时所有适配器暂停，打开后按原开关恢复。
@@ -75,7 +76,7 @@ pnpm dsh plugin add /path/to/dsh_ext
 
 ## 工具
 
-内核工具（`lib/tools.js`，主人可用）：`ouk_status`、`ouk_note`（记忆支持 add/replace/remove）、`ouk_recall`、`ouk_say`、`ouk_end_turn`、`ouk_wakeup`、`ouk_schedule`、`ouk_schedules`、`ouk_schedule_cancel`、`ouk_prompt`、`ouk_session_search`、`ouk_evolve`（show/note/forget/reflect）、`ouk_self`、`ouk_move`、`ouk_delete`、`ouk_start`、`ouk_stop`、`ouk_archive_sessions`、`ouk_workspaces`、`ouk_send_file`、`ouk_migrate`、`ouk_rpc`。
+内核工具（`lib/tools.js`，主人可用）：`ouk_status`、`ouk_note`（记忆支持 add/replace/remove；群聊可用 `about` 指定成员/群）、`ouk_recall`、`ouk_say`、`ouk_end_turn`、`ouk_wakeup`、`ouk_schedule`、`ouk_schedules`、`ouk_schedule_cancel`、`ouk_prompt`、`ouk_session_search`、`ouk_evolve`（show/note/forget/reflect）、`ouk_self`、`ouk_move`、`ouk_delete`、`ouk_start`、`ouk_stop`、`ouk_archive_sessions`、`ouk_workspaces`、`ouk_send_file`、`ouk_migrate`、`ouk_rpc`。
 
 Delta 适配器自己的工具：`ouk_contacts`、`ouk_relay`、`ouk_owner`、`ouk_delta_status`。适配器工具由内核挂载并套主人闸门，适配器不自己判断权限。
 
