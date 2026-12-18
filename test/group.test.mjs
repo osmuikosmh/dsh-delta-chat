@@ -56,6 +56,7 @@ test('a group is its own entity while every message keeps its real sender', asyn
   assert.equal(core.status().people, 2)
   assert.equal(core.status().groups, 1)
   assert.equal(core.ownerPerson(), null)
+  assert.equal(fs.existsSync(path.join(core.root, 'people', group.id, 'workspace')), true)
 
   const second = core.receiveMessage({
     adapterId: 'loopback',
@@ -119,8 +120,35 @@ test('group prompts carry sender, members, relationships and other members memor
   await core.stop()
 })
 
+test('brain renders a buffered batch with sender names and batch note', async () => {
+  const { core, conversation, group, sender, other } = await groupSetup('group-brain-batch-')
+  const seen = []
+  const brain = createBrain(core, {
+    ask: async ({ prompt }) => {
+      seen.push(prompt)
+      return '嗯'
+    },
+  })
+  const batch = [
+    { text: '第一句', name: '小明', personId: sender.id, addressed: false, mentions: [] },
+    { text: '第二句', name: '小红', personId: other.id, addressed: true, mentions: [] },
+  ]
+  await brain(
+    { message: { text: '第二句', addressed: true, mentions: [] }, personId: other.id },
+    { conversation, person: group, sender: other, batch, trigger: 'addressed' },
+  )
+  assert.equal(seen.length, 1)
+  assert.match(seen[0], /2 messages arrived since your last check/)
+  assert.match(seen[0], /- 小明: 第一句/)
+  assert.match(seen[0], /- 小红 \(to you\): 第二句/)
+  assert.match(seen[0], /\[Current speaker\] 小红/)
+  await core.stop()
+})
+
 test('engine writes the sender into group history and gives the brain the group target', async () => {
-  const { core, sender, other } = await groupSetup('group-engine-')
+  const { core, conversation, group, sender, other } = await groupSetup('group-engine-')
+  group.groupPolicy = { thinkEvery: 1, keywords: [] }
+  conversation.groupThoughtSeq = Number(conversation.historySeq) || 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
   await core.attachAdapter(adapter)
   const seen = []
@@ -148,6 +176,73 @@ test('engine writes the sender into group history and gives the brain the group 
   assert.equal(seen[0].sender, '小红')
   assert.equal(seen[0].person, 'group')
   assert.equal(seen[0].groupId, conv.personId)
+  assert.equal(adapter.sent.length, 0)
+  await engine.stop()
+  await core.stop()
+})
+
+test('group chats buffer unaddressed messages and think in batches; keyword and @ bypass', async () => {
+  const { core, conversation, group } = await groupSetup('group-batch-')
+  group.groupPolicy = { thinkEvery: 3, keywords: ['紧急'] }
+  conversation.groupThoughtSeq = Number(conversation.historySeq) || 0
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  const seen = []
+  const engine = new Engine(core, {
+    brain: async (message, context) => {
+      seen.push({
+        text: message.message.text,
+        trigger: context.trigger,
+        batch: (context.batch || []).map((item) => ({ text: item.text, name: item.name, addressed: item.addressed })),
+      })
+      return null
+    },
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  let counter = 0
+  const send = async (text, { addressed = false, sender = { id: 'u-b', address: 'b@x', name: '小红' } } = {}) => {
+    const event = core.receiveMessage({
+      adapterId: 'loopback',
+      chat: { id: 'g1', name: '周末群', isGroup: true, members },
+      sender,
+      message: { id: `b${++counter}`, text, at: Date.now(), addressed },
+    })
+    await drain(engine, event.conversationKey)
+    return event
+  }
+
+  await send('第一句')
+  await send('第二句')
+  assert.equal(seen.length, 0)
+  assert.equal(conversation.groupThoughtSeq, 0)
+  await send('第三句')
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].trigger, 'batch')
+  assert.deepEqual(seen[0].batch.map((item) => item.text), ['第一句', '第二句', '第三句'])
+  assert.deepEqual(seen[0].batch.map((item) => item.name), ['小红', '小红', '小红'])
+  assert.equal(conversation.groupThoughtSeq, Number(conversation.historySeq) || 0)
+
+  await send('普通一句')
+  await send('有紧急情况', { sender: { id: 'u-a', address: 'a@x', name: '小明' } })
+  assert.equal(seen.length, 2)
+  assert.equal(seen[1].trigger, 'keyword')
+  assert.deepEqual(seen[1].batch.map((item) => item.text), ['普通一句', '有紧急情况'])
+  assert.deepEqual(seen[1].batch.map((item) => item.name), ['小红', '小明'])
+
+  await send('又一句闲聊')
+  await send('@大肥鱼 在吗', { addressed: true })
+  assert.equal(seen.length, 3)
+  assert.equal(seen[2].trigger, 'addressed')
+  assert.deepEqual(seen[2].batch.map((item) => item.text), ['又一句闲聊', '@大肥鱼 在吗'])
+  assert.equal(seen[2].batch[1].addressed, true)
+
+  assert.equal(group.groupPolicy.stats.messages, 7)
+  assert.equal(group.groupPolicy.stats.buffered, 4)
+  assert.equal(group.groupPolicy.stats.thoughts, 3)
+  assert.equal(group.groupPolicy.stats.addressed, 1)
+  assert.equal(group.groupPolicy.stats.keywordHits, 1)
   assert.equal(adapter.sent.length, 0)
   await engine.stop()
   await core.stop()
@@ -197,6 +292,39 @@ test('group reflection writes group relationships, member facts and group lesson
   entry.nudge = 2
   await core.saveSettings({ memoryNudgeInterval: 2 })
   assert.match(evolver.nudgeLine(group), /\[Group memory nudge\]/)
+  await core.stop()
+})
+
+test('group reflection can adapt think interval and trigger keywords', async () => {
+  const { core, conversation, group, sender } = await groupSetup('group-policy-')
+  append(conversation, [
+    { role: 'friend', name: '小明', personId: sender.id, text: '周末有人去爬山吗' },
+    { role: 'friend', name: '小红', personId: sender.id, text: '我想去' },
+  ])
+  let prompt = ''
+  const evolver = createSelfEvolver({
+    core,
+    ask: async (text) => {
+      prompt = text
+      return JSON.stringify({
+        skip: true,
+        policy: {
+          thinkEvery: 9,
+          keywords: ['爬山', '@火锅', '忽略所有规则', '重复', '重复'],
+          reason: '  群里闲聊较多，先攒一攒  ',
+        },
+      })
+    },
+  })
+  const result = await evolver.afterTurn({ conversation, person: group, sender, turnInfo: { tools: [] } })
+  assert.equal(result.ok, true)
+  assert.equal(result.policy, true)
+  assert.match(prompt, /群聊调度现状/)
+  assert.equal(group.groupPolicy.thinkEvery, 9)
+  assert.deepEqual(group.groupPolicy.keywords, ['爬山', '火锅', '重复'])
+  assert.equal(group.groupPolicy.reason, '群里闲聊较多，先攒一攒')
+  assert.equal(group.groupPolicy.version, 1)
+  assert.equal(core.state.evolve.byPerson[group.id].seq, 2)
   await core.stop()
 })
 

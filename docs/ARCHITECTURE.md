@@ -87,6 +87,7 @@ adapter #loop（get_next_msgs）
 - **人**：`state.people[id] = {identities:[{adapterId,address}], fingerprints:[], memories{}, longMemory, isOwner}`；
   同指纹跨地址合并，同地址跨适配器合并。群聊在同一个表里以 `kind:'group'` 保存，id 由 `adapterId+chatId` 稳定生成，`isOwner:false`，不进入用户列表/配对/合并。
 - **群聊**：`conversation.personId` 指向群实体，但 `message.personId`、历史条目的 `personId`、工具与权限仍按真实发送者或群实体区分；群实体有自己的 `people/<id>/workspace`、长期记忆、结构化记忆和 lessons。适配器上报的 `members` 会解析/绑定到普通 person，`addressed:false` 只影响提示词，不会丢弃消息。
+- **群聊调度**：`engine` 用 `conversation.groupThoughtSeq` 记录上次思考到的历史序号；未被点名且未命中关键词的消息只入历史、不调用大脑。群实体上的 `groupPolicy = {thinkEvery, keywords, reason, version, updatedAt, stats}` 决定批大小和一级关键词；被 @/点名立即触发，其次关键词命中立即触发，否则累计到 `thinkEvery` 条一次把整批交给 `brain`。群反思会把当前策略和统计交给 utility 模型，允许它返回 `policy` 自行调整 `thinkEvery`（1–30）和关键词（0–12 个），应用时做范围、去重和威胁词校验。
 - **主人**：启动不自动生成配对码；任何人用当前适配器前缀执行 pair 命令才生成 60 秒有效的 `pairCode`（设置页显示，未过期前重复执行保持同一码），在聊天里带六位码绑定，错 5 次锁 10 分钟。
 - **跨适配器合并用户**：merge 命令为当前用户生成 60 秒匹配码（每个用户同时只有一个未过期码）；另一个适配器上的用户带六位码执行 merge 后两个 person 记录合并（生成者保留 id，身份/会话/记忆/工作区文件并入）。
 - **会话权限**：主人 `danger-full-access`；好友默认 `read-only`，可用设置 `friendPermissions`
@@ -101,7 +102,7 @@ adapter #loop（get_next_msgs）
 - 长期记忆 `person.longMemory` 可在设置页手改；
 - 自我进化（`selfEvolve` 默认开，可在设置页关闭）：回合结束异步调用 utility 小模型（`purpose: ouk-evolve-reflect`，maxTokens 400，增量≤6条/冷却10分钟/每日上限），输出 JSON 提案，由代码校验预算/威胁/版本后原子应用；失败不推进游标，读取出错保留旧快照；
 - 主人教训写 `~/.dsh/ouk/evolve.md`（≤1200 字），好友教训只写个人 `person.lessons`；空闲整理每天每人最多一次且记忆无变化不调用；连续 N 轮没用记忆工具时下一轮 prompt 加一行 nudge；
-- 群聊反思写群实体（群整体事实/关系、群 lessons）以及被明确提到的成员 `person.memories`；群实体不写全局 `evolve.md`，群成员在私聊/其他群仍各用自己的记忆，群聊 prompt 会按当前发言者与点名情况带上相关成员记忆；
+- 群聊反思写群实体（群整体事实/关系、群 lessons）以及被明确提到的成员 `person.memories`；群实体不写全局 `evolve.md`，群成员在私聊/其他群仍各用自己的记忆，群聊 prompt 会按当前发言者与点名情况带上相关成员记忆；群反思同时可自行调整 `groupPolicy`（批量思考条数与立即触发关键词），节奏随聊天量迭代；
 - 技能草稿（`evolveSkills` 默认关）：多步任务成功后生成草稿到 `~/.dsh/ouk/skills/drafts/`，主人确认后才提升，好友草稿不能提升；
 - 自动压缩（`memoryAuto`，默认关）：历史超过 `transcriptLimit` 且攒够新行时，用只读子智能体压一次；
 - 会话原文仍留在 `state.json`（`transcriptLimit` 控制提示词里带多少条）。
@@ -150,4 +151,4 @@ adapter #loop（get_next_msgs）
 2. 工具改 `ouk_*`，旧名保留一个版本；
 3. 数据迁移只搬「人和记忆」，不搬账号（换号是有意的，避免两套数据库同时写一个账号）；
 4. 记忆默认不自动压缩，由模型自己用 `ouk_note` 决定记什么；
-5. 群聊先按「一个会话 + 单人事实」处理，多人发言与成员管理留到 2.x 后续。
+5. 群聊已是独立实体并保留每个真实发言者；为了省 token，未点名消息先缓存批量思考，点名为最高优先级，关键词由群反思自行迭代，避免逐条调用。
