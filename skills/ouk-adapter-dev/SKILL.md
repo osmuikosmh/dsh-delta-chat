@@ -88,7 +88,8 @@ data directory).
   Delta declares `/`+`／` for kernel and `//`+`／／` for its own commands
   (`lib/commands.js`, `packages/delta/lib/commands.js`). Unknown commands
   answer help and never reach the model. Command output uses `remember: false`
-  so it stays out of history.
+  so it stays out of history. The API exposes normalized prefixes as
+  `state.adapters[].commandPrefixes`, and each adapter card shows them.
 - Persona/prompt: `lib/persona.js` (`SYSTEM_RULES`,
   `OWNER_RULES`), never mention file paths, sandbox/permission jargon or tool
   names to friends.

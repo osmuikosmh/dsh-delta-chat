@@ -66,6 +66,7 @@ test('the settings API reports state and saves prompts', async () => {
   assert.equal(first.body.running, true)
   assert.equal(first.body.adapters[0].id, 'loopback')
   assert.equal(first.body.adapters[0].state, 'up')
+  assert.deepEqual(first.body.adapters[0].commandPrefixes, { kernel: ['/', '／'], adapter: ['//', '／／'] })
   assert.ok(fs.existsSync(first.body.paths.persona))
 
   const saved = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'savePersona', text: '# 新的人格\n' } })
@@ -83,6 +84,7 @@ test('the settings API reports state and saves prompts', async () => {
   const off = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'setAdapterEnabled', id: 'loopback', enabled: false } })
   assert.equal(off.code, 200, JSON.stringify(off.body))
   assert.equal(off.body.state.adapters[0].enabled, false, 'the switch needs the flag it is drawn from')
+  assert.deepEqual(off.body.state.adapters[0].commandPrefixes, { kernel: ['/', '／'], adapter: ['//', '／／'] })
   const on = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'setAdapterEnabled', id: 'loopback', enabled: true } })
   assert.equal(on.body.state.adapters[0].enabled, true)
 
@@ -190,6 +192,26 @@ test('the API can flip the master switch and reports it', async () => {
   const back = await request(web.handler('/dsh-ouk/api'))
   assert.equal(back.body.adapters[0].enabled, true)
   assert.equal(back.body.adapters[0].state, 'up')
+  await core.stop()
+})
+
+
+test('adapter factories that never started report unknown command prefixes', async () => {
+  const home = tempDir('ouk-api-prefix-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  core.state.adapterEnabled ||= {}
+  core.state.adapterEnabled.ghost = false
+  await core.save()
+  core.registerAdapter('ghost', async () => loopbackAdapter({ id: 'ghost' }))
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  const state = await request(web.handler('/dsh-ouk/api'))
+  const ghost = state.body.adapters.find((item) => item.id === 'ghost')
+  assert.ok(ghost, 'the disabled factory still gets an adapter card')
+  assert.equal(ghost.state, 'disabled')
+  assert.equal(ghost.commandPrefixes, null, 'there is no adapter instance to ask before it starts')
   await core.stop()
 })
 

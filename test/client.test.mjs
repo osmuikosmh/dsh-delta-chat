@@ -145,3 +145,14 @@ test('model pickers group models by provider and the evolution card is readable 
   assert.match(source, /color: "var\(--dsw-alias-label-secondary\)"/, 'secondary text no longer falls back to the dimmest token')
   assert.match(source, /sectionTitle:/, 'card headings use a readable primary style')
 })
+
+test('adapter cards show the command prefixes declared by each adapter', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /commandPrefixes: "命令前缀"/)
+  assert.match(source, /commandPrefixKernel: "内核前缀"/)
+  assert.match(source, /commandPrefixAdapter: "适配器前缀"/)
+  assert.match(source, /adapter\.commandPrefixes/, 'the card reads prefixes from the adapter state')
+  assert.match(source, /TEXTS\.commandPrefixUnavailable/, 'a not-yet-started adapter explains why prefixes are missing')
+  assert.match(source, /kernel\.join\("、"\)/, 'kernel prefixes are listed readably')
+  assert.match(source, /own\.join\("、"\)/, 'adapter prefixes are listed readably')
+})

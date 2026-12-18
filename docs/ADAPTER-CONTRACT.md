@@ -55,7 +55,7 @@
 
 **工具**（模型可调）：`adapter.tools()` 返回工具定义数组。内核用 `mountAdapterTools` 挂载，默认 owner-only，工具定义里写 `access: 'friend' | 'both'` 才对好友开放；`detach` 时自动卸载。
 
-**命令**（人打的字）：`adapter.commandPrefixes()` 返回 `{ kernel, adapter }`，每项是一个前缀字符串或字符串数组，例如 `{ kernel: ['/', '／'], adapter: ['//', '／／'] }`。内核不内置任何前缀；`runCommand` 只按当前会话适配器声明的 `kernel` 前缀解析内核命令、按 `adapter` 前缀解析适配器命令。适配器命令由 `adapter.commands()` 返回 `{name, aliases?, description?, ownerOnly?, run({core, conversation, person, arg, prefix})}`，默认 owner-only；内核的 help 命令列出当前适配器前缀下的内核命令，适配器 help 显示它自己的命令。命令文本不进对话历史，也不触发子智能体。
+**命令**（人打的字）：`adapter.commandPrefixes()` 返回 `{ kernel, adapter }`，每项是一个前缀字符串或字符串数组，例如 `{ kernel: ['/', '／'], adapter: ['//', '／／'] }`。内核不内置任何前缀；`runCommand` 只按当前会话适配器声明的 `kernel` 前缀解析内核命令、按 `adapter` 前缀解析适配器命令。适配器命令由 `adapter.commands()` 返回 `{name, aliases?, description?, ownerOnly?, run({core, conversation, person, arg, prefix})}`，默认 owner-only；内核的 help 命令列出当前适配器前缀下的内核命令，适配器 help 显示它自己的命令。命令文本不进对话历史，也不触发子智能体。设置 API 的 `state.adapters[].commandPrefixes` 暴露规范化后的 `{ kernel, adapter }` 数组，适配器卡片据此显示前缀；已注册但尚未启动的 factory 适配器为 `null`。
 
 **配对**：内核提供 pair / pair 六位码 命令（`lib/pairing.js`；在 Delta Chat 下写作 `/pair`）。执行 pair 才生成 60 秒有效的 `state.pairCode`（设置页显示，不在聊天里泄露），错误 5 次锁 10 分钟；启动不会自动生成。跨适配器合并用户由内核 merge 命令提供（`lib/merge.js`；Delta Chat 下写作 `/merge`），同样是 60 秒匹配码。这些命令都是内核的，不是适配器的——任何适配器都不需要自己实现“谁是主人”或用户合并；聊天文案使用当前适配器声明的前缀。
 
