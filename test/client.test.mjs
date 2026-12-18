@@ -130,3 +130,18 @@ test('the Delta card explains start failures and never tells users to restart to
   assert.match(source, /DELTA_T\.retry/, 'users can retry starting the adapter themselves')
   assert.match(source, /JSON\.stringify\(\{ action, \.\.\.payload \}\)/, 'saveSettings payload reaches the API')
 })
+
+test('model pickers group models by provider and the evolution card is readable in dark mode', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /utility: "辅助模型"/)
+  assert.match(source, /utilityHint:/)
+  assert.match(source, /TEXTS\.modelPick/, 'model dropdown has a visible caption')
+  assert.match(source, /options\.push\(\{ type: "label", id: `provider:\$\{provider\}`, text: group\.name \}\)/, 'provider headings use the host menu label entry')
+  assert.match(source, /selectedLabel: `\$\{modelName\} · \$\{providerName\}`/, 'the closed trigger keeps the model and provider name readable')
+  assert.match(source, /minWidthFromAnchor: true/, 'the menu is at least as wide as its trigger')
+  assert.match(source, /const modelPicker = \(current, onChange\)/, 'model and effort controls share one responsive row')
+  assert.match(source, /flex: narrow \? "0 0 auto" : "1 1 200px"/, 'narrow model fields do not inherit a 200px vertical flex basis')
+  assert.match(source, /background: "var\(--dsw-alias-bg-layer-2\)"/, 'cards have a visible surface in dark mode')
+  assert.match(source, /color: "var\(--dsw-alias-label-secondary\)"/, 'secondary text no longer falls back to the dimmest token')
+  assert.match(source, /sectionTitle:/, 'card headings use a readable primary style')
+})
