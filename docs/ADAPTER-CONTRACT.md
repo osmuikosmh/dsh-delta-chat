@@ -22,6 +22,8 @@
   capabilities: { files, typing, readReceipts, groups, contacts, rpc, reactions },
   brief() -> string,          // [Transport] 段落，写“本传输是什么、模型怎么用它”，不许写进内核
   tools() -> ToolDef[],       // 本传输专属工具（access:'owner' 默认，'friend'|'both' 放开）
+  commands() -> CommandDef[], // 本传输专属命令
+  commandPrefixes() -> { kernel, adapter }, // 可选；不声明则本适配器的消息不识别任何命令
   async start({core}), async stop(),
   async send({chatId}, {text, replyTo}),
   async sendFile({chatId}, {path, caption}),
@@ -53,8 +55,8 @@
 
 **工具**（模型可调）：`adapter.tools()` 返回工具定义数组。内核用 `mountAdapterTools` 挂载，默认 owner-only，工具定义里写 `access: 'friend' | 'both'` 才对好友开放；`detach` 时自动卸载。
 
-**斜杠命令**（人打的字）：`adapter.commands()` 返回 `{name, aliases?, description?, ownerOnly?, run({core, conversation, person, arg})}`。内核在 `runCommand` 里识别 `/name arg`，默认 owner-only，`/help` 由内核自己列出全部命令。命令文本不进对话历史，也不触发子智能体。
+**命令**（人打的字）：`adapter.commandPrefixes()` 返回 `{ kernel, adapter }`，每项是一个前缀字符串或字符串数组，例如 `{ kernel: ['/', '／'], adapter: ['//', '／／'] }`。内核不内置任何前缀；`runCommand` 只按当前会话适配器声明的 `kernel` 前缀解析内核命令、按 `adapter` 前缀解析适配器命令。适配器命令由 `adapter.commands()` 返回 `{name, aliases?, description?, ownerOnly?, run({core, conversation, person, arg, prefix})}`，默认 owner-only；内核的 help 命令列出当前适配器前缀下的内核命令，适配器 help 显示它自己的命令。命令文本不进对话历史，也不触发子智能体。
 
-**配对**：内核提供 `/pair` / `/pair 六位码`（`lib/pairing.js`）。执行 `/pair` 才生成 60 秒有效的 `state.pairCode`（设置页显示，不在聊天里泄露），错误 5 次锁 10 分钟；启动不会自动生成。跨适配器合并用户由内核 `/merge` 提供（`lib/merge.js`），同样是 60 秒匹配码。这些命令都是内核的，不是适配器的——任何适配器都不需要自己实现“谁是主人”或用户合并。
+**配对**：内核提供 pair / pair 六位码 命令（`lib/pairing.js`；在 Delta Chat 下写作 `/pair`）。执行 pair 才生成 60 秒有效的 `state.pairCode`（设置页显示，不在聊天里泄露），错误 5 次锁 10 分钟；启动不会自动生成。跨适配器合并用户由内核 merge 命令提供（`lib/merge.js`；Delta Chat 下写作 `/merge`），同样是 60 秒匹配码。这些命令都是内核的，不是适配器的——任何适配器都不需要自己实现“谁是主人”或用户合并；聊天文案使用当前适配器声明的前缀。
 
 **身份**：`person.identities[]` 记录 `{adapterId, address}`，`person.fingerprints[]` 记指纹；适配器只负责把 transport 的地址/指纹交给 `core.receiveMessage`，谁是主人由内核判定。

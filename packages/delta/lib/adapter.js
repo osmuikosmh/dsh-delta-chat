@@ -87,6 +87,9 @@ export class DeltaChatAdapter {
     /** Slash commands only this transport understands (see ./commands.js). */
     this.commands = () => createDeltaCommands({ adapter: this })
 
+    /** This transport owns its command prefixes; the kernel does not assume a slash. */
+    this.commandPrefixes = () => ({ kernel: ['/', '／'], adapter: ['//', '／／'] })
+
     this.rpc = null
     this.accountId = null
     this.addr = null

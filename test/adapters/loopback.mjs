@@ -13,6 +13,7 @@ export function loopbackAdapter({ id = 'loopback', displayName = 'Loopback', cap
     id,
     displayName,
     capabilities: { files: true, typing: true, readReceipts: true, groups: false, ...capabilities },
+    commandPrefixes: () => ({ kernel: ['/', '／'], adapter: ['//', '／／'] }),
     sent,
     typingCalls,
     readCalls,

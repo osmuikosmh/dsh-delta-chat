@@ -23,13 +23,21 @@ function coreWith(command) {
   return { core, adapter, sent }
 }
 
-test('one slash is the kernel, two slashes are the adapter', () => {
-  assert.deepEqual(parseCommand('/relay add x.org'), { scope: 'kernel', name: 'relay', arg: 'add x.org' })
-  assert.deepEqual(parseCommand('//relay add x.org'), { scope: 'adapter', name: 'relay', arg: 'add x.org' })
-  assert.deepEqual(parseCommand('／帮助'), { scope: 'kernel', name: '帮助', arg: '' })
-  assert.deepEqual(parseCommand('／／帮助'), { scope: 'adapter', name: '帮助', arg: '' })
-  assert.equal(parseCommand('/'), null)
-  assert.equal(parseCommand('hi /relay'), null)
+const PREFIXES = { kernel: ['/', '／'], adapter: ['//', '／／'] }
+
+test('the adapter declares which prefix belongs to the kernel and which to its own commands', () => {
+  assert.deepEqual(parseCommand('/relay add x.org', PREFIXES), { scope: 'kernel', prefix: '/', name: 'relay', arg: 'add x.org' })
+  assert.deepEqual(parseCommand('//relay add x.org', PREFIXES), { scope: 'adapter', prefix: '//', name: 'relay', arg: 'add x.org' })
+  assert.deepEqual(parseCommand('／帮助', PREFIXES), { scope: 'kernel', prefix: '／', name: '帮助', arg: '' })
+  assert.deepEqual(parseCommand('／／帮助', PREFIXES), { scope: 'adapter', prefix: '／／', name: '帮助', arg: '' })
+  assert.equal(parseCommand('/', PREFIXES), null)
+  assert.equal(parseCommand('hi /relay', PREFIXES), null)
+
+  const bang = { kernel: '!', adapter: '!!' }
+  assert.deepEqual(parseCommand('!help me', bang), { scope: 'kernel', prefix: '!', name: 'help', arg: 'me' })
+  assert.deepEqual(parseCommand('!!relay x', bang), { scope: 'adapter', prefix: '!!', name: 'relay', arg: 'x' })
+  assert.equal(parseCommand('/help', bang), null, 'nothing is a command unless this adapter says its prefix is')
+  assert.equal(parseCommand('//help', bang), null)
 })
 
 test('known command runs for the owner and answers in one line', async () => {
@@ -75,6 +83,50 @@ test('owner-only commands are refused for friends, and /help lists commands', as
   assert.equal(await runCommand(core, { conversation, person: friend, text: '/nosuch' }), true)
   assert.match(sent[0], /没有 \/nosuch 这条命令/)
   assert.match(sent[0], /\/pair/)
-  assert.match(helpText(core), /\/help/)
-  assert.doesNotMatch(helpText(core), /\/relay/)
+  assert.match(helpText(core, 'loopback'), /\/help/)
+  assert.doesNotMatch(helpText(core, 'loopback'), /\/relay/)
+})
+
+test('runCommand takes prefixes from the adapter, not from the kernel', async () => {
+  const { core, adapter, sent } = coreWith({
+    name: 'relay', description: '中转站', ownerOnly: true,
+    async run({ arg }) { return `ok:${arg}` },
+  })
+  adapter.commandPrefixes = () => ({ kernel: '!', adapter: '!!' })
+  await core.start()
+  await core.attachAdapter(adapter)
+  const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'c1', name: '我' })
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'me@x', name: '我' })
+  person.isOwner = true
+  conversation.personId = person.id
+
+  assert.equal(await runCommand(core, { conversation, person, text: '/help' }), null, 'old slash prefix is no longer special')
+  assert.equal(sent.length, 0)
+
+  await runCommand(core, { conversation, person, text: '!nosuch' })
+  assert.match(sent.at(-1), /没有 !nosuch 这条命令/)
+  assert.match(sent.at(-1), /!pair/)
+
+  sent.length = 0
+  await runCommand(core, { conversation, person, text: '!!help' })
+  assert.match(sent[0], /!!relay 中转站/)
+
+  sent.length = 0
+  await runCommand(core, { conversation, person, text: '!!relay add x.org' })
+  assert.deepEqual(sent, ['ok:add x.org'])
+})
+
+test('an adapter without commandPrefixes gets no command namespace', async () => {
+  const { core, adapter, sent } = coreWith({
+    name: 'relay', description: '中转站', ownerOnly: false,
+    async run() { return 'should not run' },
+  })
+  delete adapter.commandPrefixes
+  await core.start()
+  await core.attachAdapter(adapter)
+  const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'c1', name: '朋友' })
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'f@x', name: '朋友' })
+  conversation.personId = person.id
+  assert.equal(await runCommand(core, { conversation, person, text: '/help' }), null)
+  assert.equal(sent.length, 0)
 })

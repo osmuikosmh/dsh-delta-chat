@@ -1,7 +1,7 @@
 /**
- * Double-slash commands only this transport understands (`//relay`, `//delete`).
- * The kernel dispatches them here after the owner gate; a single slash never
- * reaches this file.
+ * Transport-only commands (`//relay`, `//delete` when this adapter declares
+ * `//` as its adapter prefix). The kernel dispatches them here after the owner
+ * gate; kernel commands never reach this file.
  */
 export function createDeltaCommands({ adapter }) {
   const relay = {
@@ -40,7 +40,7 @@ export function createDeltaCommands({ adapter }) {
     },
   }
 
-  /** This transport's own view; the kernel's /status never mentions relays. */
+  /** This transport's own view; the kernel's status command never mentions relays. */
   const status = {
     name: 'status',
     aliases: ['状态'],

@@ -81,7 +81,8 @@ export class MyAdapter {
   async send({ chatId }, { text }) { return { messageId: '…' } }
   brief() { return '- 这是 My Chat…' }
   tools() { return [] }      // 可选：本传输专有工具
-  commands() { return [] }   // 可选：/xxx 命令
+  commands() { return [] }   // 可选：本传输专有命令
+  commandPrefixes() { return { kernel: '/', adapter: '//' } } // 可选：前缀由适配器决定
 }
 ```
 
@@ -106,8 +107,7 @@ core.receiveMessage({
 **适配器工具**：`packages/delta/lib/tools.js`，由 `adapter.tools()` 返回，内核 `mountAdapterTools` 挂载，
 detach 自动卸载。工具里拿当前会话用 `resolveRef(adapter, args, exec)`。
 
-**斜杠命令**：`packages/delta/lib/commands.js` 返回 `{ name, aliases, description, ownerOnly, run({core, conversation, person, arg}) }`；
-内核 `commands.js` 负责解析 `/name arg`、owner 闸门与 `/help`。
+**命令**：适配器实现 `commandPrefixes()` 返回 `{ kernel, adapter }`（字符串或数组），前缀由适配器自己决定；`packages/delta/lib/commands.js` 返回 `{ name, aliases, description, ownerOnly, run({core, conversation, person, arg, prefix}) }`。内核 `commands.js` 按当前适配器声明的前缀解析 kernel/adapter 命令、处理 owner 闸门与 help；没有声明前缀的适配器不触发命令。
 
 **设置项**：`lib/settings.js` 的 `CORE_SETTINGS` 加一行。
 `kind` 只认 **`text` / `number` / `bool`**——写成 `boolean` 不会被 coerce，读出来是字符串，布尔判断永远不成立（踩过）。

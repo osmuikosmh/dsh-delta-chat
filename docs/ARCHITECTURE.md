@@ -26,7 +26,7 @@ Delta Chat ──► │ adapter.receiveMessage() → 人(身份/指纹) → 会
 | 子智能体、DSH 会话、工具权限 | ✓ | ✗ |
 | 定时消息、安静时段 | ✓ | ✓（提供 `typing`/`markRead`） |
 | 群判定、@提及、引用、贴纸 | 使用上报字段 | ✓ 上报 |
-| 主人识别（`/pair` 按需生成 60 秒六位码） | ✓ | 只提供联系人与指纹 |
+| 主人识别（pair 命令按需生成 60 秒六位码） | ✓ | 只提供联系人与指纹 |
 | 传输专有工具/命令 | 挂载 + owner 闸门 | ✓ 定义与执行 |
 
 硬规则：**内核不 import 任何传输库**；**适配器只能用内核公开 API**（见 `ADAPTER-CONTRACT.md`）。
@@ -44,16 +44,16 @@ Delta Chat ──► │ adapter.receiveMessage() → 人(身份/指纹) → 会
     lib/memory.js  可选的历史压缩（memoryAuto；默认关）
     lib/memory-ops.js 结构化记忆条目、预算、原子 add/replace/remove、威胁扫描、每轮注入摘要
     lib/self-evolve.js 回合后微反思、nudge、每日整理与技能草稿（utility 模型，默认轻量开）
-    lib/pairing.js /pair 按需生成 60 秒配对码、错误次数锁定
-    lib/merge.js   /merge 跨适配器用户合并：60 秒匹配码、单用户单码
-    lib/commands.js `/name arg` 解析、owner 闸门、/help
+    lib/pairing.js pair 按需生成 60 秒配对码、错误次数锁定
+    lib/merge.js   merge 跨适配器用户合并：60 秒匹配码、单用户单码
+    lib/commands.js 按适配器前缀解析命令、owner 闸门、help
     lib/tools.js   ouk_* 工具；adapter-tools.js 挂载适配器工具
     lib/api.js     设置页后端 /dsh-ouk/api
     lib/client.js  设置页（Tab 外壳 + 适配器子槽）
   packages/delta/  dsh-ouk-delta-chat    随包自带的 Delta Chat 适配器
     lib/adapter.js 账号、RPC 进程、轮询、附件、relay、联系人、群成员、reaction
     lib/tools.js   传输专有工具（relay/contacts/send_file/delete/chatlist/members/react）
-    lib/commands.js 传输专有命令（/relay /delete /move）
+    lib/commands.js 传输专有命令（//relay //status //delete，前缀由适配器声明）
     lib/client.js  设置页；自带的 Delta Chat 卡片也在这里注册（地址、邀请、中转、启停、设置字段）
 ```
 
@@ -67,7 +67,7 @@ adapter #loop（get_next_msgs）
       · ensureConversation(adapterId, chatId) → conversation
       · 记 seen，save()
   → Engine 队列（同一会话串行，不同会话并行）
-      · runCommand：/pair、/help、适配器命令；命中则本回合结束
+      · runCommand：按适配器声明的前缀解析内核命令与适配器命令；命中则本回合结束
       · appendIncoming → markRead
       · mood 随时间褪色
       · brain：系统提示词 + 最近原文 + 记忆 + 此刻 → AgentBridge
@@ -83,8 +83,8 @@ adapter #loop（get_next_msgs）
 
 - **人**：`state.people[id] = {identities:[{adapterId,address}], fingerprints:[], memories{}, longMemory, isOwner}`；
   同指纹跨地址合并，同地址跨适配器合并。
-- **主人**：启动不自动生成配对码；任何人发 `/pair` 才生成 60 秒有效的 `pairCode`（设置页显示，未过期前重复执行保持同一码），在聊天里发 `/pair 六位码` 绑定，错 5 次锁 10 分钟。
-- **跨适配器合并用户**：`/merge` 为当前用户生成 60 秒匹配码（每个用户同时只有一个未过期码）；另一个适配器上的用户发 `/merge 六位码` 后两个 person 记录合并（生成者保留 id，身份/会话/记忆/工作区文件并入）。
+- **主人**：启动不自动生成配对码；任何人用当前适配器前缀执行 pair 命令才生成 60 秒有效的 `pairCode`（设置页显示，未过期前重复执行保持同一码），在聊天里带六位码绑定，错 5 次锁 10 分钟。
+- **跨适配器合并用户**：merge 命令为当前用户生成 60 秒匹配码（每个用户同时只有一个未过期码）；另一个适配器上的用户带六位码执行 merge 后两个 person 记录合并（生成者保留 id，身份/会话/记忆/工作区文件并入）。
 - **会话权限**：主人 `danger-full-access`；好友默认 `read-only`，可用设置 `friendPermissions`
   改成 `workspace-write` / `danger-full-access`（Android 没有沙箱，`workspace-write` 实际不可用）。
 - **工具闸门**：内核工具默认 owner-only；适配器工具默认 owner-only，定义里 `access:'friend'|'both'` 才放开。

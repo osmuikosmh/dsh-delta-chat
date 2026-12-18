@@ -39,3 +39,11 @@ test('delta commands are owner-gated and delta-specific wording lives here', asy
   const [relay] = adapter.commands()
   assert.match(await relay.run({ arg: '' }), /还没有地址/)
 })
+
+test('delta adapter declares its own command prefixes', () => {
+  const adapter = makeAdapter({ async call() { return [] } })
+  assert.deepEqual(adapter.commandPrefixes(), {
+    kernel: ['/', '／'],
+    adapter: ['//', '／／'],
+  })
+})

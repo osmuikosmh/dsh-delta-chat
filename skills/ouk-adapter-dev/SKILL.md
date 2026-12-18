@@ -83,10 +83,12 @@ data directory).
   construction, so the settings page takes effect without a restart.
 - Tools: `lib/tools.js` (`ouk_*`, owner gate), adapter-owned tools
   via `adapter.tools()` mounted by `lib/adapter-tools.js`.
-- Commands: `/foo` = kernel (`lib/commands.js`), `//foo` =
-  adapter (`packages/delta/lib/commands.js`). Unknown commands answer help and
-  never reach the model. Command output uses `remember: false` so it stays out of
-  history.
+- Commands: prefixes belong to the adapter via `commandPrefixes()` returning
+  `{ kernel, adapter }` (strings or arrays); the kernel assumes no slash.
+  Delta declares `/`+`／` for kernel and `//`+`／／` for its own commands
+  (`lib/commands.js`, `packages/delta/lib/commands.js`). Unknown commands
+  answer help and never reach the model. Command output uses `remember: false`
+  so it stays out of history.
 - Persona/prompt: `lib/persona.js` (`SYSTEM_RULES`,
   `OWNER_RULES`), never mention file paths, sandbox/permission jargon or tool
   names to friends.
