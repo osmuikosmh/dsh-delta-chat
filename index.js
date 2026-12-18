@@ -12,6 +12,7 @@ import { MEMORY_RULES } from './lib/persona.js'
 import { registerCoreTools } from './lib/tools.js'
 import { registerTool as registerAliased } from './lib/aliases.js'
 import { ScheduleBook } from './lib/schedule.js'
+import { createSelfEvolver } from './lib/self-evolve.js'
 
 export const name = 'dsh-ouk-core'
 export const inject = ['tools', 'agents']
@@ -47,9 +48,12 @@ export function apply(ctx, rawConfig = {}) {
     keep: core.setting('transcriptLimit'),
     logger: ctx.logger,
   })
+  const evolver = createSelfEvolver({ ctx, core, logger: ctx.logger })
+  core.selfEvolver = evolver
   const engine = new Engine(core, {
     brain: createBrain(core, { ctx: agents ? ctx : null, config: rawConfig, logger: ctx.logger }),
     memory,
+    evolver,
     mood: { fade: (mood, moodAt) => fadeMood(mood, moodAt).mood },
     logger: ctx.logger,
     gapMs: core.setting('replyDebounceMs'),
@@ -96,10 +100,20 @@ export function apply(ctx, rawConfig = {}) {
     core.translator?.kick?.()
   }, 1500)
   tidyWhenLoaded.unref?.()
+  const evolveTimer = setInterval(() => {
+    if (!core.loaded || !core.enabled) return
+    if (core.setting('selfEvolve') !== true || core.setting('evolveNudge') !== true) return
+    evolver.consolidate({}).catch((error) => {
+      ctx.logger?.warn?.(`[ouk] evolve idle: ${error?.message || error}`)
+    })
+  }, 15 * 60_000)
+  evolveTimer.unref?.()
   ctx.effect(() => {
     core.start()
       .catch((error) => ctx.logger?.warn?.(`[ouk] start: ${error?.message || error}`))
     return () => {
+      clearInterval(evolveTimer)
+      evolver.close?.()
       stopLoops()
       tidy({ stopActivity: true })
       return core.stop().catch(() => {})

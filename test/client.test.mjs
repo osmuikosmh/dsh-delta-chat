@@ -107,3 +107,14 @@ test('the plugin page scrollbar is reserved as well', () => {
   assert.match(source, /closest\?\.\('\[data-plugin-body\], \[class\*="pageBody"\]'\)/, 'finds the plugin manager page body')
   assert.match(source, /host\.style\.overflowY = "scroll"/, 'reserves its scrollbar')
 })
+
+test('the self-evolution card exposes usage, manual runs and skill drafts', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /TEXTS\.evolveTitle/)
+  assert.match(source, /TEXTS\.evolveCalls/)
+  assert.match(source, /runEvolve/)
+  assert.match(source, /promoteSkill/)
+  assert.match(source, /evolveDrafts/)
+  assert.match(source, /TEXTS\.evolveReflect/)
+  assert.match(source, /TEXTS\.evolveConsolidate/)
+})

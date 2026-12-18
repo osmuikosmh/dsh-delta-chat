@@ -48,7 +48,8 @@ pnpm dsh plugin add /path/to/dsh_ext
 ## 能做什么
 
 - **一个主人**：先发 `/pair` 生成 60 秒配对码（只在设置页「核心」卡片显示），再发 `/pair 六位码` 绑定；主人拥有全部工具；好友的写入和命令要过判断模型，路径越界一律拒绝。
-- **记忆**：长期记忆 + 记忆条目（等级/权重/触发词）+ 原文记录；设置页里可以逐条编辑、删除、翻页加载。
+- **记忆**：长期记忆 + 记忆条目（等级/权重/触发词/可选画像与来源）+ 原文记录；设置页里可以逐条编辑、删除、翻页加载。
+- **自我进化**：回合结束后由 utility 小模型异步提炼记忆和教训（默认开，不阻塞回复）；USER 画像、记忆条目和教训有字符预算与威胁扫描；每轮按当前消息只注入画像、相关记忆 top 3 和教训，system prompt 保持稳定。设置页「核心」可看用量、立即反思/整理、草稿提升。
 - **会话**：每人一个固定工作区 `~/.dsh/ouk/people/<personId>/workspace`，同一会话跨重启复用；启动/停止/手动按钮都会整理多余会话。
 - **日程**：定时或周期消息，到点由内核唤醒模型，按当时情况决定说什么（也可以选择不说）。
 - **命令**：单斜杠是内核命令，双斜杠是适配器命令；命令和命令回复都不进原文记录。
@@ -72,7 +73,7 @@ pnpm dsh plugin add /path/to/dsh_ext
 
 ## 工具
 
-内核工具（`lib/tools.js`，主人可用）：`ouk_status`、`ouk_note`、`ouk_recall`、`ouk_say`、`ouk_end_turn`、`ouk_wakeup`、`ouk_schedule`、`ouk_schedules`、`ouk_schedule_cancel`、`ouk_prompt`、`ouk_session_search`、`ouk_evolve`、`ouk_self`、`ouk_move`、`ouk_delete`、`ouk_start`、`ouk_stop`、`ouk_archive_sessions`、`ouk_workspaces`、`ouk_send_file`、`ouk_migrate`、`ouk_rpc`。
+内核工具（`lib/tools.js`，主人可用）：`ouk_status`、`ouk_note`（记忆支持 add/replace/remove）、`ouk_recall`、`ouk_say`、`ouk_end_turn`、`ouk_wakeup`、`ouk_schedule`、`ouk_schedules`、`ouk_schedule_cancel`、`ouk_prompt`、`ouk_session_search`、`ouk_evolve`（show/note/forget/reflect）、`ouk_self`、`ouk_move`、`ouk_delete`、`ouk_start`、`ouk_stop`、`ouk_archive_sessions`、`ouk_workspaces`、`ouk_send_file`、`ouk_migrate`、`ouk_rpc`。
 
 Delta 适配器自己的工具：`ouk_contacts`、`ouk_relay`、`ouk_owner`、`ouk_delta_status`。适配器工具由内核挂载并套主人闸门，适配器不自己判断权限。
 
@@ -84,6 +85,8 @@ Delta 适配器自己的工具：`ouk_contacts`、`ouk_relay`、`ouk_owner`、`o
 | `~/.dsh/ouk/settings.json` | 设置页写下的值 |
 | `~/.dsh/ouk/audit.jsonl` | 审计日志（排查问题先看这里） |
 | `~/.dsh/ouk/people/<personId>/` | 该人的工作区、记忆、头像 |
+| `~/.dsh/ouk/evolve.md` | 主人的全局行为教训（≤1200 字，只由主人会话或主人手动整理写入） |
+| `~/.dsh/ouk/skills/drafts/` | 技能草稿（`evolveSkills` 默认关；主人确认后才会提升） |
 | `~/.dsh/ouk/adapters/delta-chat/` | Delta Chat 账号数据库与 RPC 目录 |
 
 ## 开发与测试

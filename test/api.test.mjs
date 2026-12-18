@@ -219,6 +219,7 @@ test('memory sections are paged and editable', async () => {
   assert.equal(saved.code, 200)
   assert.equal(saved.body.item.weight, 300)
   assert.deepEqual(saved.body.item.triggers, ['猫'])
+  assert.ok(core.person(person.personId).memoryVersion >= 1, 'manual memory edits bump the version used by reflection')
 
   const history = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'readMemory', personId: person.personId, section: 'history', offset: 0, limit: 10 } })
   assert.equal(history.body.total, 2)
@@ -233,6 +234,7 @@ test('memory sections are paged and editable', async () => {
 
   const removed = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'deleteMemoryItem', personId: person.personId, id: saved.body.item.id } })
   assert.equal(removed.code, 200)
+  assert.ok(core.person(person.personId).memoryVersion >= 2)
   await core.stop()
 })
 
@@ -505,5 +507,65 @@ test('the API installs the bundled skill, saves limits and exposes translation s
   assert.equal(tr.code, 200)
   assert.equal(tr.body.ok, true)
   assert.equal(typeof tr.body.started, 'boolean')
+  await core.stop()
+})
+
+test('self-evolution state, manual reflection and promotion are exposed over the API', async () => {
+  const home = tempDir('ouk-api-evolve-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'evolve@x', name: '阿岚' })
+  const called = []
+  core.selfEvolver = {
+    status: () => ({
+      enabled: true, skills: false, nudge: true, dailyCalls: 100, callsToday: 2,
+      rules: ['对方忙时只回一句'], drafts: [{ id: 'd1', name: '周报', status: 'draft', owner: true }],
+      people: [{ id: person.personId, name: '阿岚', lastAt: 123, lessons: 1, memoryChars: 10 }],
+    }),
+    reflectNow: async (args) => { called.push(['reflect', args]); return { ok: true, applied: 1 } },
+    consolidate: async (args) => { called.push(['consolidate', args]); return { ok: true, results: [] } },
+    promoteSkill: async (args) => {
+      called.push(['promote', args])
+      return args.id === 'd1' ? { ok: true, target: '/tmp/SKILL.md' } : { ok: false, error: 'bad draft' }
+    },
+  }
+  const state = await request(web.handler('/dsh-ouk/api'))
+  assert.equal(state.code, 200)
+  assert.equal(state.body.evolve.callsToday, 2)
+  assert.equal(state.body.evolve.people[0].name, '阿岚')
+
+  const read = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'readEvolve' } })
+  assert.equal(read.code, 200)
+  assert.equal(read.body.evolve.rules[0], '对方忙时只回一句')
+
+  const missing = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'runEvolve', kind: 'reflect' } })
+  assert.equal(missing.code, 400)
+
+  const reflected = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'runEvolve', kind: 'reflect', personId: person.personId },
+  })
+  assert.equal(reflected.code, 200)
+  assert.equal(reflected.body.ok, true)
+  assert.deepEqual(called[0][0], 'reflect')
+  assert.equal(called[0][1].personId, person.personId)
+
+  const consolidated = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'runEvolve', kind: 'consolidate' },
+  })
+  assert.equal(consolidated.code, 200)
+  assert.equal(called[1][0], 'consolidate')
+
+  const promoted = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'promoteSkill', id: 'd1' },
+  })
+  assert.equal(promoted.code, 200)
+  assert.equal(promoted.body.ok, true)
+  const badDraft = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'promoteSkill', id: 'nope' },
+  })
+  assert.equal(badDraft.code, 400)
   await core.stop()
 })

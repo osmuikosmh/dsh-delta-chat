@@ -42,6 +42,8 @@ Delta Chat ──► │ adapter.receiveMessage() → 人(身份/指纹) → 会
     lib/outbound.js 统一出站：typing、已读、逐条发送、重试
     lib/persona.js 系统提示词、朋友提示词、记忆提示词（含 {{transport}}）
     lib/memory.js  可选的历史压缩（memoryAuto；默认关）
+    lib/memory-ops.js 结构化记忆条目、预算、原子 add/replace/remove、威胁扫描、每轮注入摘要
+    lib/self-evolve.js 回合后微反思、nudge、每日整理与技能草稿（utility 模型，默认轻量开）
     lib/pairing.js /pair 按需生成 60 秒配对码、错误次数锁定
     lib/merge.js   /merge 跨适配器用户合并：60 秒匹配码、单用户单码
     lib/commands.js `/name arg` 解析、owner 闸门、/help
@@ -89,8 +91,13 @@ adapter #loop（get_next_msgs）
 
 ## 6. 记忆
 
-- 记忆属于**人**，不属于会话：`ouk_note` 写 `person.memories[关键词]` 与心情；
+- 记忆属于**人**，不属于会话：`ouk_note` 写结构化条目（`person.memories` 兼容旧触发词 map），并保留 `person.memory` 旧字段兼容；memory 支持 add/replace/remove（唯一子串匹配），`person.memoryVersion` 用于并发守卫；
+- 条目逻辑分轨：USER 画像（`kind:'profile'`，预算 1375 字）与 MEMORY 事实/偏好/教训（预算 2200 字）；写入与注入前都做不可见字符/覆盖指令扫描，命中以 `[BLOCKED]` 占位；
+- 每轮 user prompt 动态注入：画像（≤600 字）+ 按当前消息/触发词选出的 top3 记忆（≤400 字）+ lessons（≤600 字）；不写进稳定 system prompt，也不在回合中改变快照；
 - 长期记忆 `person.longMemory` 可在设置页手改；
+- 自我进化（`selfEvolve` 默认开，可在设置页关闭）：回合结束异步调用 utility 小模型（`purpose: ouk-evolve-reflect`，maxTokens 400，增量≤6条/冷却10分钟/每日上限），输出 JSON 提案，由代码校验预算/威胁/版本后原子应用；失败不推进游标，读取出错保留旧快照；
+- 主人教训写 `~/.dsh/ouk/evolve.md`（≤1200 字），好友教训只写个人 `person.lessons`；空闲整理每天每人最多一次且记忆无变化不调用；连续 N 轮没用记忆工具时下一轮 prompt 加一行 nudge；
+- 技能草稿（`evolveSkills` 默认关）：多步任务成功后生成草稿到 `~/.dsh/ouk/skills/drafts/`，主人确认后才提升，好友草稿不能提升；
 - 自动压缩（`memoryAuto`，默认关）：历史超过 `transcriptLimit` 且攒够新行时，用只读子智能体压一次；
 - 会话原文仍留在 `state.json`（`transcriptLimit` 控制提示词里带多少条）。
 
