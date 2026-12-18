@@ -10,7 +10,8 @@ const { Engine } = await import('../lib/engine.js')
 const { createSelfEvolver } = await import('../lib/self-evolve.js')
 const { applyMemoryOps, memoryItems } = await import('../lib/memory-ops.js')
 const { registerCoreTools } = await import('../lib/tools.js')
-const { buildGroupJudgePrompt, judgeGroupWake } = await import('../lib/group-judge.js')
+const { buildGroupCommandPrompt, judgeGroupCommand, buildGroupJudgePrompt, judgeGroupWake } = await import('../lib/group-judge.js')
+const { commandCatalog } = await import('../lib/commands.js')
 const { loopbackAdapter, drain } = await import('./adapters/loopback.mjs')
 
 const quiet = { logger: { warn() {} } }
@@ -533,6 +534,177 @@ test('group judge approval wakes the main brain once with the whole batch', asyn
   assert.equal(group.groupPolicy.stats.judgeCalls, 1)
   assert.equal(group.groupPolicy.stats.judgeWakes, 1)
   assert.equal(group.groupPolicy.stats.judgeSkips, 0)
+  await engine.stop()
+  await core.stop()
+})
+
+
+test('group command judge prompt carries the command catalog and parses command decisions', async () => {
+  const { core, group, sender } = await groupSetup('group-command-prompt-')
+  const catalog = commandCatalog(core, 'loopback')
+  const pending = [{ role: 'friend', name: '小明', personId: sender.id, text: '深酱，/help', addressed: true }]
+  const prompt = buildGroupCommandPrompt({ core, group, pending, catalog })
+  assert.match(prompt, /\[可用命令\]/)
+  assert.match(prompt, /kernel help/)
+  assert.match(prompt, /仅主人/)
+  assert.match(prompt, /深酱，\/help/)
+
+  let seenOptions = null
+  const ask = async (text, options) => {
+    seenOptions = options
+    return '{"command":{"scope":"kernel","name":"help","arg":""},"reason":"请求帮助"}'
+  }
+  const recognized = await judgeGroupCommand({ core, group, pending, catalog, ask })
+  assert.deepEqual(recognized.command, { scope: 'kernel', name: 'help', arg: '' })
+  assert.equal(recognized.fallback, false)
+  assert.equal(seenOptions.purpose, 'ouk-group-command')
+  assert.equal(seenOptions.maxTokens, 180)
+  assert.equal(seenOptions.temperature, 0)
+
+  const none = await judgeGroupCommand({ core, group, pending, catalog, ask: async () => '{"command":null,"reason":"普通聊天"}' })
+  assert.equal(none.command, null)
+  assert.equal(none.fallback, false)
+
+  const malformed = await judgeGroupCommand({ core, group, pending, catalog, ask: async () => 'not json' })
+  assert.equal(malformed.command, null)
+  assert.equal(malformed.fallback, true)
+  assert.equal(malformed.reason, 'unreadable')
+
+  const failed = await judgeGroupCommand({ core, group, pending, catalog, ask: async () => { throw new Error('没有判断模型') } })
+  assert.equal(failed.command, null)
+  assert.equal(failed.fallback, true)
+  assert.equal(failed.reason, 'unavailable')
+  await core.stop()
+})
+
+test('group commands require addressing, go through the command judge, and never reach the brain when handled', async () => {
+  const { core, conversation, group } = await groupSetup('group-command-engine-')
+  group.groupPolicy = { thinkEvery: 10, keywords: [] }
+  conversation.groupThoughtSeq = 0
+  conversation.groupJudgeSeq = 0
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  const brainSeen = []
+  const judged = []
+  let mode = 'help'
+  const engine = new Engine(core, {
+    brain: async (message) => {
+      brainSeen.push(message.message.text)
+      return null
+    },
+    judgeCommand: async ({ pending, catalog }) => {
+      judged.push({ texts: pending.map((item) => item.text), catalog: catalog.length })
+      if (mode === 'null') return { command: null, reason: '只是聊天', fallback: false }
+      return { command: { scope: 'kernel', name: 'help', arg: '' }, reason: '请求帮助' }
+    },
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  let counter = 0
+  const send = async (text, { addressed = true } = {}) => {
+    const event = core.receiveMessage({
+      adapterId: 'loopback',
+      chat: { id: 'g1', name: '周末群', isGroup: true, members },
+      sender: { id: 'u-b', address: 'b@x', name: '小红' },
+      message: { id: `cmd${++counter}`, text, at: Date.now(), addressed },
+    })
+    await drain(engine, event.conversationKey)
+  }
+
+  await send('深酱，/help')
+  assert.equal(judged.length, 1)
+  assert.deepEqual(judged[0].texts, ['深酱，/help'])
+  assert.ok(judged[0].catalog > 0)
+  assert.equal(brainSeen.length, 0)
+  assert.equal(adapter.sent.length, 1)
+  assert.match(adapter.sent[0].text, /内核命令/)
+  assert.equal(conversation.history.length, 0, 'command messages stay out of history')
+
+  await send('深酱，在吗')
+  assert.equal(judged.length, 1, 'ordinary addressed chat does not call the command judge')
+  assert.equal(brainSeen.length, 1)
+
+  adapter.sent.length = 0
+  await send('/help', { addressed: false })
+  assert.equal(judged.length, 1, 'unaddressed commands are never judged')
+  assert.equal(adapter.sent.length, 0)
+  assert.equal(brainSeen.length, 1)
+  assert.equal(conversation.history.length, 2)
+
+  mode = 'null'
+  await send('深酱，帮我看帮助')
+  assert.equal(judged.length, 2)
+  assert.equal(adapter.sent.length, 0)
+  assert.equal(brainSeen.length, 2, 'judge rejection falls through to normal addressed chat')
+
+  await engine.stop()
+  await core.stop()
+})
+
+test('group command judge only proposes; kernel still enforces owner permissions', async () => {
+  const { core, conversation, group } = await groupSetup('group-command-perm-')
+  group.groupPolicy = { thinkEvery: 10, keywords: [] }
+  conversation.groupThoughtSeq = 0
+  conversation.groupJudgeSeq = 0
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  let brainCalls = 0
+  const engine = new Engine(core, {
+    brain: async () => {
+      brainCalls += 1
+      return null
+    },
+    judgeCommand: async () => ({
+      command: { scope: 'kernel', name: 'status', arg: '' },
+      reason: '想查看状态',
+    }),
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  const event = core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id: 'perm1', text: '深酱，查一下状态', at: Date.now(), addressed: true },
+  })
+  await drain(engine, event.conversationKey)
+  assert.equal(brainCalls, 0)
+  assert.equal(adapter.sent.length, 1)
+  assert.match(adapter.sent[0].text, /只有主人/)
+  await engine.stop()
+  await core.stop()
+})
+
+test('group command parsing falls back to explicit prefixes when no command judge is available', async () => {
+  const { core, conversation, group } = await groupSetup('group-command-fallback-')
+  group.groupPolicy = { thinkEvery: 10, keywords: [] }
+  conversation.groupThoughtSeq = 0
+  conversation.groupJudgeSeq = 0
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  let brainCalls = 0
+  const engine = new Engine(core, {
+    brain: async () => {
+      brainCalls += 1
+      return null
+    },
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  const event = core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id: 'fallback1', text: '@深酱 /help', at: Date.now(), addressed: true },
+  })
+  await drain(engine, event.conversationKey)
+  assert.equal(brainCalls, 0)
+  assert.equal(adapter.sent.length, 1)
+  assert.match(adapter.sent[0].text, /内核命令/)
+  assert.equal(conversation.history.length, 0)
   await engine.stop()
   await core.stop()
 })

@@ -13,7 +13,7 @@ import { registerCoreTools } from './lib/tools.js'
 import { registerTool as registerAliased } from './lib/aliases.js'
 import { ScheduleBook } from './lib/schedule.js'
 import { createSelfEvolver } from './lib/self-evolve.js'
-import { judgeGroupWake } from './lib/group-judge.js'
+import { judgeGroupCommand, judgeGroupWake } from './lib/group-judge.js'
 
 export const name = 'dsh-ouk-core'
 export const inject = ['tools', 'agents']
@@ -56,6 +56,7 @@ export function apply(ctx, rawConfig = {}) {
     memory,
     evolver,
     judge: (options) => judgeGroupWake({ ctx, core, ...options }),
+    judgeCommand: (options) => judgeGroupCommand({ ctx, core, ...options }),
     mood: { fade: (mood, moodAt) => fadeMood(mood, moodAt).mood },
     logger: ctx.logger,
     gapMs: core.setting('replyDebounceMs'),
