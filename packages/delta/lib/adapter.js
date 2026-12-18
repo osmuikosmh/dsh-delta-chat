@@ -566,8 +566,22 @@ export class DeltaChatAdapter {
       // mentioned, and dropping a real summons is worse than one extra reply
       return true
     }
-    const name = String(this.core.displayName?.() || 'ouk').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    return new RegExp(`@\\s*${name}`, 'i').test(text) || /@(?:大肥鱼|ouk|深酱)/i.test(text)
+    // Delta Chat has no reliable native @-mention markup in practice, so a
+    // message addresses the bot whenever the bot's display name appears in the
+    // text (Chinese names have no word boundary; ASCII names need one).
+    const names = new Set()
+    for (const value of [this.core.displayName?.(), this.config.displayName]) {
+      const name = String(value || '').trim()
+      if (name) names.add(name)
+    }
+    for (const name of names) {
+      const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const pattern = /^[A-Za-z0-9_]+$/.test(name)
+        ? `(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`
+        : escaped
+      if (new RegExp(pattern, 'i').test(text)) return true
+    }
+    return false
   }
 
   async #selfId() {

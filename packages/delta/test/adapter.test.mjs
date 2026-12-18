@@ -78,11 +78,12 @@ class FakeRpc extends EventEmitter {
   }
 }
 
-async function setup({ messages, selfAddr = 'bot@x', group = false, brain = async () => 'pong' } = {}) {
+async function setup({ messages, selfAddr = 'bot@x', group = false, brain = async () => 'pong', displayName = '' } = {}) {
   const home = tempDir('ouk-delta-')
   process.env.DSH_HOME = home
   const core = new OukCore(quiet)
   await core.start()
+  if (displayName) await core.saveSettings({ displayName })
   const engine = new Engine(core, { brain, gapMs: 0, logger: quiet.logger })
   engine.start()
   const rpc = new FakeRpc({ messages, selfAddr, group })
@@ -164,6 +165,21 @@ test('group chatter reaches the core with its sender and group identity', async 
   assert.ok(group.members.some((member) => member.name === 'other'))
   assert.equal(core.status().people, 2)
   assert.equal(core.status().groups, 1)
+  await adapter.stop()
+  await core.stop()
+})
+
+test('a group message addresses the bot by mentioning its name without @', async () => {
+  const { core, adapter, rpc } = await setup({
+    messages: [incoming(601, '随便聊聊'), incoming(602, '深酱在吗')],
+    group: true,
+    displayName: '深酱',
+  })
+  await waitFor(() => core.conversation('delta-chat', '42')?.history?.filter((item) => item.role === 'friend').length >= 2)
+  const history = core.conversation('delta-chat', '42').history
+  assert.equal(history.find((item) => item.text.includes('随便聊聊')).addressed, false)
+  assert.equal(history.find((item) => item.text.includes('深酱在吗')).addressed, true)
+  await waitFor(() => rpc.sent.length > 0)
   await adapter.stop()
   await core.stop()
 })
