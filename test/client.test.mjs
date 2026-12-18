@@ -166,3 +166,17 @@ test('unsaved settings drafts survive background refreshes until save', () => {
   assert.match(source, /dirtyRef\.current\.add\(field\.key\)/, 'Delta setting edits are marked dirty')
   assert.match(source, /dirtyRef\.current\.clear\(\)/, 'saving Delta settings clears its dirty set')
 })
+
+test('the people tab requires a second click and offers adapter-only or full deletion', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /const \[deleteConfirm, setDeleteConfirm\] = useState\(null\)/)
+  assert.match(source, /const removePerson = async \(person, scope\) =>/)
+  assert.match(source, /call\("deletePerson", \{ personId: person\.id, scope, confirm: true \}\)/)
+  assert.match(source, /deleteAdapterOnly: "仅删适配器联系人"/)
+  assert.match(source, /deleteBoth: "适配器 \+ 内核都删"/)
+  assert.match(source, /armed \? null : h\(Button/)
+  assert.match(source, /setDeleteNotice\(""\); setDeleteConfirm\(person\.id\)/)
+  assert.match(source, /TEXTS\.deleteAdapterOnly/)
+  assert.match(source, /TEXTS\.deleteBoth/)
+  assert.match(source, /role: "status"/)
+})

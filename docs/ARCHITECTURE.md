@@ -92,6 +92,7 @@ adapter #loop（get_next_msgs）
 - **群内命令**：只有被点名或引用机器人（`message.addressed === true`）的群消息才进入命令处理；`engine` 用 `commandFromText(...,{anywhere:true})` 或命令名/别名提示找候选（如 `深酱，/help`、`@深酱 查一下状态`），未点名的 `/help` 只当普通群消息。候选消息在 appendIncoming 之前交给 `judgeGroupCommand`，prompt 包含群/成员上下文和 `commandCatalog(core,adapterId)` 的可用命令；模型只返回 `{"command":null}` 或 `{"command":{"scope","name","arg"}}`，不直接执行。内核用 `resolveCommand` 确认命令存在，再由 `runCommandSpec` 复用 `runResolved` 做主人权限校验、执行和回复（`remember:false`）；这样命令消息和回复都不进历史，也不会进入群记忆。模型判为普通聊天时回到正常的点名/关键词/缓冲流程；模型不可用或输出不可解析时，显式前缀命令回退为确定性解析执行。
 - **主人**：启动不自动生成配对码；任何人用当前适配器前缀执行 pair 命令才生成 60 秒有效的 `pairCode`（设置页显示，未过期前重复执行保持同一码），在聊天里带六位码绑定，错 5 次锁 10 分钟。
 - **跨适配器合并用户**：merge 命令为当前用户生成 60 秒匹配码（每个用户同时只有一个未过期码）；另一个适配器上的用户带六位码执行 merge 后两个 person 记录合并（生成者保留 id，身份/会话/记忆/工作区文件并入）。
+- **删除用户**：`core.deletePerson({personId, scope:'adapter'|'all', confirm:true})` 先汇总该用户各适配器身份的 `deleteUser` 回调；`adapter` 范围只通知适配器并保留内核用户，`all` 范围再删除直接会话、对应 schedules、群 `members` 引用、`evolve` 状态、合并匹配码和人员目录，若删除主人则解除主人绑定。设置页用户卡片的删除按钮和 `/delete` 命令都要求二次确认；适配器失败或不支持只进入汇总，不阻断内核清理。
 - **会话权限**：主人 `danger-full-access`；好友默认 `read-only`，可用设置 `friendPermissions`
   改成 `workspace-write` / `danger-full-access`（Android 没有沙箱，`workspace-write` 实际不可用）。
 - **工具闸门**：内核工具默认 owner-only；适配器工具默认 owner-only，定义里 `access:'friend'|'both'` 才放开。
@@ -154,3 +155,4 @@ adapter #loop（get_next_msgs）
 3. 数据迁移只搬「人和记忆」，不搬账号（换号是有意的，避免两套数据库同时写一个账号）；
 4. 记忆默认不自动压缩，由模型自己用 `ouk_note` 决定记什么；
 5. 群聊已是独立实体并保留每个真实发言者；为了省 token，未点名消息先缓存批量思考，点名和关键词由第一层提前送入第二层，关键词由群反思自行迭代；所有候选消息（包括点名和关键词）都还要由判断模型结合成员画像、相关记忆和群关系做第二层唤醒判断，避免名字误匹配或机械逐条回复；群内命令必须点名，命令识别也交给第二层判断模型，但执行和权限始终由内核校验；
+6. 用户删除必须二次确认，把“只删适配器联系人”和“适配器与内核都删”做成两个明确范围；内核删除时通知适配器回调，但单个适配器失败不阻断其它适配器和内核清理。

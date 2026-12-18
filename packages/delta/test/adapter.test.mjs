@@ -22,6 +22,11 @@ class FakeRpc extends EventEmitter {
     this.sent = []
     this.polled = false
     this.running = false
+    this.contacts = [
+      { id: 2, address: 'friend@y', name: 'friend' },
+      { id: 3, address: 'other@y', name: 'other', displayName: 'Other' },
+    ]
+    this.deletedContacts = []
   }
 
   async start() { this.running = true; return this }
@@ -57,6 +62,11 @@ class FakeRpc extends EventEmitter {
       case 'markseen_msgs': return null
       case 'send_chat_typing': return null
       case 'get_message_files': return []
+      case 'get_contacts': return this.contacts
+      case 'delete_contact': {
+        this.deletedContacts.push(Number(params[1]))
+        return null
+      }
       case 'get_contact': {
         const id = Number(params[1])
         if (id === 2) return { name: 'friend', address: 'friend@y' }
@@ -193,6 +203,21 @@ test('adapter reports capabilities and account address after start', async () =>
   assert.equal(state.adapters.find((item) => item.id === 'delta-chat').state, 'up')
   await adapter.stop()
   await core.stop()
+})
+
+test('deleteUser removes the matching Delta contact and reports addresses that were not found', async () => {
+  const { adapter, rpc } = await setup()
+  await adapter.start()
+  const result = await adapter.deleteUser({
+    identities: [
+      { adapterId: 'delta-chat', address: 'FRIEND@y' },
+      { adapterId: 'delta-chat', address: 'nobody@y' },
+    ],
+  })
+  assert.deepEqual(result, { deleted: 1, missing: 1 })
+  assert.deepEqual(rpc.deletedContacts, [2])
+  assert.ok(rpc.calls.some(([method, params]) => method === 'delete_contact' && params[0] === 1 && params[1] === 2))
+  await adapter.stop()
 })
 
 test('a quote of the bot counts as addressing it, a quote of others is still kept as context', async () => {

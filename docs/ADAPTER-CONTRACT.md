@@ -36,6 +36,7 @@
   commandPrefixes() -> { kernel, adapter }, // 可选；不声明则本适配器的消息不识别任何命令
   async start({core}), async stop(),
   async syncDisplayName(name), // 可选；内核 settings.displayName 改变时调用
+  async deleteUser({personId, name, identities, fingerprints}), // 可选；删除本适配器里该用户的联系人
   async send({chatId}, {text, replyTo}),
   async sendFile({chatId}, {path, caption}),
   async typing({chatId}, on) / markRead({chatId}, ids) / deleteMessages({chatId}, ids),
@@ -58,7 +59,7 @@
 
 ## 4. 当前实现状态
 
-见 `TASKS-ouk.md`：内核侧（人/会话/历史/记忆/调度/工具挂载/主人闸门/传输中立提示词）已具备；Delta 适配器已实现 `send/sendFile/typing/markRead/deleteMessages/rpcCall`；**缺**的是把 1.x 的适配器工具（relay、welcome、pair、delete、move、send_file 指令）搬进 `packages/delta`，以及 QQ/微信骨架。
+见 `TASKS-ouk.md`：内核侧（人/会话/历史/记忆/调度/工具挂载/主人闸门/传输中立提示词）已具备；Delta 适配器已实现 `send/sendFile/typing/markRead/deleteMessages/deleteUser/rpcCall`；**缺**的是把 1.x 的适配器工具（relay、welcome、pair、delete、move、send_file 指令）搬进 `packages/delta`，以及 QQ/微信骨架。
 
 ## 工具、命令与配对
 
@@ -73,3 +74,5 @@
 **身份**：`person.identities[]` 记录 `{adapterId, address}`，`person.fingerprints[]` 记指纹；适配器只负责把 transport 的地址/指纹交给 `core.receiveMessage`，谁是主人由内核判定。已知人物再次上报时，内核会用适配器最新的非空 `name` 刷新 `person.name`。
 
 **显示名**：内核 `settings.displayName` 是机器人名字的权威来源；适配器启动时用 `core.displayName()` 同步自己的账号显示名。若适配器实现可选的 `syncDisplayName(name)`，内核在设置保存时会调用它（失败只记审计，不影响设置保存），Delta Chat 用该方法更新当前账号的 `displayname`。
+
+**删除用户**：内核的设置页和 `/delete` 命令都要求二次确认，范围可选择只删适配器联系人（保留内核用户、记忆和会话）或适配器与内核两边都删。适配器实现可选的 `deleteUser({personId, name, identities, fingerprints})`，只处理传入的、属于本适配器的身份，返回 `{deleted, missing, error?}`；内核汇总各适配器的结果，某个适配器不支持、未运行或失败不会阻止其它适配器和内核清理。删除内核用户时内核会清理直接会话、对应日程、群成员引用、进化状态和人员目录。Delta Chat 用 `get_contacts` 按地址找到联系人，再调用 `delete_contact`。

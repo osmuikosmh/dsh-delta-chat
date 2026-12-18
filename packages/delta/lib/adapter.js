@@ -61,7 +61,7 @@ export class DeltaChatAdapter {
       '  misc_send_text_message(accountId, chatId, text)',
       '  misc_send_msg(accountId, chatId, { file, text })',
       '  get_message_files(accountId, messageId), download_full(accountId, messageId)',
-      '  markseen_msgs(accountId, [messageId]), delete_messages(accountId, [messageId])',
+      '  markseen_msgs(accountId, [messageId]), delete_messages(accountId, [messageId]), delete_contact(accountId, contactId)',
       '  get_chatlist(accountId) - recent chats; message ids are local to this account',
     ].join('\n')
     this.rpcCall = (method, params) => this.rpc.call(method, params)
@@ -312,10 +312,13 @@ export class DeltaChatAdapter {
     return session ? this.core?.conversationForSession?.(session) || null : null
   }
 
-  async contacts() {
+  async contacts({ strict = false } = {}) {
     if (!this.accountId) return []
     let list = []
-    try { list = await this.rpc.call('get_contacts', [this.accountId, 0, ''], { timeoutMs: 20_000 }) } catch { return [] }
+    try { list = await this.rpc.call('get_contacts', [this.accountId, 0, ''], { timeoutMs: 20_000 }) } catch (error) {
+      if (strict) throw error
+      return []
+    }
     const items = Array.isArray(list) ? list : Array.isArray(list?.contacts) ? list.contacts : []
     return items.map((item) => ({
       id: item?.id ?? null,
@@ -324,6 +327,32 @@ export class DeltaChatAdapter {
       displayName: String(item?.displayName || item?.name || ''),
       fingerprint: item?.fingerprint ? String(item.fingerprint) : null,
     })).filter((item) => item.address)
+  }
+
+  async deleteUser({ identities = [] } = {}) {
+    const addresses = new Set((Array.isArray(identities) ? identities : [])
+      .filter((identity) => !identity?.adapterId || identity.adapterId === this.id)
+      .map((identity) => String(identity?.address || '').trim().toLowerCase())
+      .filter(Boolean))
+    if (!this.accountId) return { deleted: 0, missing: addresses.size, error: 'Delta Chat 账号还没有就绪' }
+    if (!addresses.size) return { deleted: 0, missing: 0 }
+    let contacts = []
+    try {
+      contacts = await this.contacts({ strict: true })
+    } catch (error) {
+      return { deleted: 0, missing: addresses.size, error: String(error?.message || error) }
+    }
+    const targets = contacts.filter((contact) => addresses.has(String(contact.address || '').trim().toLowerCase()))
+    const matched = new Set(targets.map((contact) => String(contact.address || '').trim().toLowerCase()))
+    let deleted = 0
+    for (const contact of targets) {
+      if (contact.id === null || contact.id === undefined) continue
+      await this.rpc.call('delete_contact', [this.accountId, Number(contact.id)], { timeoutMs: 20_000 })
+      deleted += 1
+    }
+    const missing = [...addresses].filter((address) => !matched.has(address)).length
+    this.core.audit('adapter.delta.delete_user', { deleted, missing })
+    return { deleted, missing }
   }
 
   async deleteMessages(_ref, messageIds = []) {

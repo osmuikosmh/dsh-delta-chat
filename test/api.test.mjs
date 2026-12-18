@@ -591,3 +591,47 @@ test('self-evolution state, manual reflection and promotion are exposed over the
   assert.equal(badDraft.code, 400)
   await core.stop()
 })
+
+test('deleting a person through the API requires confirm and reports adapter results', async () => {
+  const home = tempDir('ouk-api-delete-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  const calls = []
+  const adapter = loopbackAdapter()
+  adapter.deleteUser = async (payload) => {
+    calls.push(payload)
+    return { deleted: 1, missing: 0 }
+  }
+  await core.attachAdapter(adapter)
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'friend@x', name: '小明' })
+
+  const refused = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'deletePerson', personId: person.personId, scope: 'all' },
+  })
+  assert.equal(refused.code, 400)
+  assert.match(refused.body.error, /二次确认/)
+  assert.equal(calls.length, 0)
+  assert.ok(core.person(person.personId))
+
+  const adapterOnly = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'deletePerson', personId: person.personId, scope: 'adapter', confirm: true },
+  })
+  assert.equal(adapterOnly.code, 200, JSON.stringify(adapterOnly.body))
+  assert.equal(calls.length, 1)
+  assert.ok(core.person(person.personId))
+  assert.match(adapterOnly.body.result.summary, /内核用户「小明」保留/)
+  assert.ok(adapterOnly.body.state.people.some((item) => item.id === person.personId))
+
+  const all = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'deletePerson', personId: person.personId, scope: 'all', confirm: true },
+  })
+  assert.equal(all.code, 200, JSON.stringify(all.body))
+  assert.equal(calls.length, 2)
+  assert.equal(core.person(person.personId), null)
+  assert.equal(all.body.state.people.some((item) => item.id === person.personId), false)
+  assert.match(all.body.result.summary, /内核用户「小明」已删除/)
+  await core.stop()
+})
