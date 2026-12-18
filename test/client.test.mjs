@@ -118,3 +118,15 @@ test('the self-evolution card exposes usage, manual runs and skill drafts', () =
   assert.match(source, /TEXTS\.evolveReflect/)
   assert.match(source, /TEXTS\.evolveConsolidate/)
 })
+
+test('the Delta card explains start failures and never tells users to restart to register', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.doesNotMatch(source, /点“重启”会申请一个/, 'the old misleading fallback is gone')
+  assert.match(source, /state\?\.error/, 'the card reads the real adapter error')
+  assert.match(source, /DELTA_T\.errorTitle/, 'the error card has a title')
+  assert.match(source, /deltaProblemHint\(problem\)/, 'the card shows a remediation hint')
+  assert.match(source, /DELTA_T\.rpcHint/, 'missing RPC engines get install/config guidance')
+  assert.match(source, /DELTA_T\.apiHint/, 'a dead settings endpoint gets plugin/restart guidance')
+  assert.match(source, /DELTA_T\.retry/, 'users can retry starting the adapter themselves')
+  assert.match(source, /JSON\.stringify\(\{ action, \.\.\.payload \}\)/, 'saveSettings payload reaches the API')
+})

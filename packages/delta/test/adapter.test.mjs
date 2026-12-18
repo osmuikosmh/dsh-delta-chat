@@ -189,3 +189,35 @@ test('a sticker arrives as text instead of vanishing', async () => {
   await adapter.stop()
   await core.stop()
 })
+
+test('a failed start clears running and reports the real reason so retry can work', async () => {
+  const home = tempDir('ouk-delta-fail-')
+  process.env.DSH_HOME = home
+  const core = new OukCore(quiet)
+  await core.start()
+  const rpc = new FakeRpc({ messages: [], selfAddr: 'retry@x' })
+  let missing = true
+  const adapter = new DeltaChatAdapter({
+    core,
+    dataDir: path.join(home, 'adapters', 'delta-chat'),
+    config: { pollIntervalMs: 20 },
+    logger: quiet.logger,
+    createRpc: () => {
+      if (missing) throw new Error('找不到可在 android-arm64 上运行的 deltachat-rpc-server。请安装可选依赖 @deltachat/stdio-rpc-server-android-arm64')
+      return rpc
+    },
+  })
+  const failed = await core.attachAdapter(adapter)
+  assert.equal(failed.state, 'down')
+  assert.equal(adapter.running, false, 'a failed start must not stay marked running')
+  assert.match(adapter.lastError, /deltachat-rpc-server/)
+  assert.match(failed.error, /deltachat-rpc-server/)
+
+  missing = false
+  await core.retryAdapter('delta-chat')
+  assert.equal(core.status().adapters.find((item) => item.id === 'delta-chat').state, 'up')
+  assert.equal(adapter.running, true)
+  assert.equal(adapter.lastError, '')
+  await adapter.stop()
+  await core.stop()
+})

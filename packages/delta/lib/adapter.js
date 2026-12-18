@@ -93,6 +93,7 @@ export class DeltaChatAdapter {
     this.invite = null
     this.transportAddrs = new Set()
     this.running = false
+    this.lastError = ''
     this.abort = null
     this.pollTimer = null
     this.seen = new Set()
@@ -105,45 +106,57 @@ export class DeltaChatAdapter {
   async start() {
     if (this.running) return this
     this.running = true
-    await fsp.mkdir(path.join(this.dataDir, 'rpc'), { recursive: true })
-    // Same inheritance as the core: the mailbox's knobs come from 1.x config.json.
-    const home = path.dirname(this.core.root)
-    // Optional: only present when the core package sits next to this one.
-    const legacy = await import('../../../lib/legacy-settings.js').catch(() => null)
-    const seeded = legacy
-      ? await legacy.seedSettingsFromLegacy({ home, deltaSettings: this.settings })
-        .catch((error) => ({ seeded: false, reason: String(error?.message || error) }))
-      : { seeded: false, reason: 'core-package-missing' }
-    if (seeded.seeded) {
-      this.core.audit('adapter.delta.legacy-settings', seeded)
-      this.settings = new AdapterSettings(this.settings.file)
-    }
-    const avatar = this.settings.get('avatarFile')
-    if (avatar) {
-      const legacyAvatar = path.join(home, 'delta-chat', avatar)
-      const target = path.join(this.dataDir, avatar)
-      if (!fs.existsSync(target) && fs.existsSync(legacyAvatar)) {
-        await fsp.copyFile(legacyAvatar, target).catch(() => {})
+    this.lastError = ''
+    try {
+      await fsp.mkdir(path.join(this.dataDir, 'rpc'), { recursive: true })
+      // Same inheritance as the core: the mailbox's knobs come from 1.x config.json.
+      const home = path.dirname(this.core.root)
+      // Optional: only present when the core package sits next to this one.
+      const legacy = await import('../../../lib/legacy-settings.js').catch(() => null)
+      const seeded = legacy
+        ? await legacy.seedSettingsFromLegacy({ home, deltaSettings: this.settings })
+          .catch((error) => ({ seeded: false, reason: String(error?.message || error) }))
+        : { seeded: false, reason: 'core-package-missing' }
+      if (seeded.seeded) {
+        this.core.audit('adapter.delta.legacy-settings', seeded)
+        this.settings = new AdapterSettings(this.settings.file)
       }
+      const avatar = this.settings.get('avatarFile')
+      if (avatar) {
+        const legacyAvatar = path.join(home, 'delta-chat', avatar)
+        const target = path.join(this.dataDir, avatar)
+        if (!fs.existsSync(target) && fs.existsSync(legacyAvatar)) {
+          await fsp.copyFile(legacyAvatar, target).catch(() => {})
+        }
+      }
+      this.abort = new AbortController()
+      if (!this.rpc) {
+        this.rpc = this.createRpc
+          ? this.createRpc(this)
+          : new DeltaRpc(resolveBinary(this.config).path, path.join(this.dataDir, 'rpc'))
+        this.rpc.on?.('exit', ({ code, signal } = {}) => this.#onRpcExit(code, signal))
+      }
+      await this.rpc.start()
+      const account = await this.#ensureAccount()
+      await this.rpc.call('start_io', [this.accountId], { timeoutMs: 60_000 })
+      this.core.audit('adapter.delta.ready', { accountId: this.accountId, addr: this.addr })
+      this.#loop()
+      return this
+    } catch (error) {
+      this.lastError = cleanError(error) || '启动失败'
+      this.running = false
+      this.abort?.abort()
+      this.abort = null
+      try { await this.rpc?.stop?.() } catch {}
+      this.rpc = null
+      throw error
     }
-    this.abort = new AbortController()
-    if (!this.rpc) {
-      this.rpc = this.createRpc
-        ? this.createRpc(this)
-        : new DeltaRpc(resolveBinary(this.config).path, path.join(this.dataDir, 'rpc'))
-      this.rpc.on?.('exit', ({ code, signal } = {}) => this.#onRpcExit(code, signal))
-    }
-    await this.rpc.start()
-    const account = await this.#ensureAccount()
-    await this.rpc.call('start_io', [this.accountId], { timeoutMs: 60_000 })
-    this.core.audit('adapter.delta.ready', { accountId: this.accountId, addr: this.addr })
-    this.#loop()
-    return this
   }
 
   async stop() {
     if (!this.running) return
     this.running = false
+    this.lastError = ''
     this.abort?.abort()
     this.abort = null
     try { await this.rpc?.stop?.() } catch {}
@@ -318,11 +331,14 @@ export class DeltaChatAdapter {
 
   #onRpcExit(code, signal) {
     if (!this.running) return
+    const reason = `rpc exited (${code ?? signal})`
+    this.lastError = reason
+    this.running = false
     this.core.audit('adapter.delta.rpc_exit', { code, signal })
     // The core must not go down with the transport: mark it down and retry.
-    this.core.markAdapterDown?.(this.id, `rpc exited (${code ?? signal})`)
+    this.core.markAdapterDown?.(this.id, reason)
     setTimeout(() => {
-      if (!this.running) return
+      if (this.abort?.signal?.aborted) return
       this.rpc = null
       this.start().catch((error) => this.logger?.warn?.(`[ouk] delta restart: ${cleanError(error)}`))
     }, 5000).unref?.()
