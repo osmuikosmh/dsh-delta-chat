@@ -23,6 +23,32 @@ test('settings fall back to defaults, clamp numbers, and persist', async () => {
   assert.deepEqual(Object.keys(again.all()).sort(), CORE_SETTINGS.map((item) => item.key).sort())
 })
 
+test('changing displayName notifies adapters that can sync their own name', async () => {
+  const home = tempDir('oukset-name-')
+  const old = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  const seen = []
+  try {
+    const core = new OukCore({ logger: { warn() {} } })
+    await core.start()
+    await core.attachAdapter({
+      id: 'namer',
+      displayName: 'Namer',
+      capabilities: {},
+      async start() {},
+      async stop() {},
+      async syncDisplayName(name) { seen.push(name) },
+    })
+    await core.saveSettings({ displayName: '深酱' })
+    assert.deepEqual(seen, ['深酱'])
+    assert.equal(core.displayName(), '深酱')
+    await core.stop()
+  } finally {
+    if (old === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = old
+  }
+})
+
 test('core displayName follows the settings file', async () => {
   const home = tempDir('oukset2-')
   const old = process.env.DSH_HOME

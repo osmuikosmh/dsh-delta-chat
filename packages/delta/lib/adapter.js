@@ -378,7 +378,7 @@ export class DeltaChatAdapter {
     this.transportAddrs = new Set(transports.map((item) => String(item?.addr || '').trim().toLowerCase()).filter(Boolean))
 
     await this.rpc.call('batch_set_config', [id, {
-      displayname: this.config.displayName || '大肥鱼',
+      displayname: this.core.displayName?.() || this.config.displayName || '大肥鱼',
       selfstatus: this.setting('selfStatus') || '',
     }], { timeoutMs: 20_000 })
 
@@ -409,6 +409,15 @@ export class DeltaChatAdapter {
     if (!text) return null
     const match = /(?:^|[?&])a=([^&\s]+)/.exec(text)
     return match ? decodeURIComponent(match[1]) : null
+  }
+
+  /** Keep the Delta account's visible name aligned with the kernel setting. */
+  async syncDisplayName(name) {
+    const displayName = String(name || '').trim()
+    if (!displayName || !this.running || !this.accountId) return false
+    await this.rpc.call('set_config', [this.accountId, 'displayname', displayName], { timeoutMs: 15_000 })
+    this.core.audit?.('adapter.delta.display_name', { displayName })
+    return true
   }
 
   // ── inbound ─────────────────────────────────────────────────────────────

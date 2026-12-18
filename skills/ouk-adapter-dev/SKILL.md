@@ -30,6 +30,9 @@ Chat adapter. The 1.x monolith only exists in git history — do not reintroduce
   memory/lessons/workspace, while every message still carries its real human
   sender. The adapter reports group membership/mentions/`addressed`; it never
   drops unaddressed group chatter.
+- The bot display name is owned by kernel settings (`core.displayName()`), not
+  adapter config; adapters should sync their account name and may implement
+  `syncDisplayName(name)` for live updates.
 
 ## Adapter contract (hard rules)
 
@@ -61,6 +64,7 @@ export class MyAdapter {
   capabilities = { files: true, typing: false, readReceipts: true, groups: false, contacts: true, rpc: false, reactions: false }
   async start({ core }) {}            // login, then poll; call core.receiveMessage
   async stop() {}                     // must kill child processes
+  async syncDisplayName(name) {}      // optional; keep the account name in step with core.displayName()
   async send(ref, { text, replyTo }) { return { messageId } }
   async sendFile(ref, { path, caption }) { return { messageId } }
   async typing(ref, on) {}            // optional

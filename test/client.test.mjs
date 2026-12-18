@@ -156,3 +156,13 @@ test('adapter cards show the command prefixes declared by each adapter', () => {
   assert.match(source, /kernel\.join\("、"\)/, 'kernel prefixes are listed readably')
   assert.match(source, /own\.join\("、"\)/, 'adapter prefixes are listed readably')
 })
+
+test('unsaved settings drafts survive background refreshes until save', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /dirtyConfigRef\.current\.add\(key\)/, 'setting edits are marked dirty')
+  assert.match(source, /if \(!dirtyConfigRef\.current\.size\) return incoming/, 'a refresh replaces only a clean config draft')
+  assert.match(source, /dirtyConfigRef\.current\.clear\(\)/, 'saving clears the config dirty set')
+  assert.match(source, /dirtyPromptsRef\.current\[key\] = true/, 'prompt edits are guarded too')
+  assert.match(source, /dirtyRef\.current\.add\(field\.key\)/, 'Delta setting edits are marked dirty')
+  assert.match(source, /dirtyRef\.current\.clear\(\)/, 'saving Delta settings clears its dirty set')
+})

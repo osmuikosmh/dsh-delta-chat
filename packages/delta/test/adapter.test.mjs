@@ -240,3 +240,29 @@ test('a failed start clears running and reports the real reason so retry can wor
   await adapter.stop()
   await core.stop()
 })
+
+test('the Delta account name follows the kernel display name', async () => {
+  const home = tempDir('ouk-delta-name-')
+  process.env.DSH_HOME = home
+  const core = new OukCore(quiet)
+  await core.start()
+  await core.saveSettings({ displayName: '深酱' })
+  const rpc = new FakeRpc({ messages: [], selfAddr: 'name@x' })
+  const adapter = new DeltaChatAdapter({
+    core,
+    dataDir: path.join(home, 'adapters', 'delta-chat'),
+    config: { pollIntervalMs: 20 },
+    logger: quiet.logger,
+    createRpc: () => rpc,
+  })
+  await core.attachAdapter(adapter)
+  const startConfig = rpc.calls.find(([method]) => method === 'batch_set_config')
+  assert.equal(startConfig[1][1].displayname, '深酱')
+  rpc.calls.length = 0
+  await core.saveSettings({ displayName: '后来改的' })
+  const synced = rpc.calls.find(([method, params]) => method === 'set_config' && params[1] === 'displayname')
+  assert.ok(synced, 'a live adapter gets the new display name')
+  assert.equal(synced[1][2], '后来改的')
+  await adapter.stop()
+  await core.stop()
+})

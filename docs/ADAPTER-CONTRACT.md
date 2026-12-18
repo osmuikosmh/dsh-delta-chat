@@ -34,6 +34,7 @@
   commands() -> CommandDef[], // 本传输专属命令
   commandPrefixes() -> { kernel, adapter }, // 可选；不声明则本适配器的消息不识别任何命令
   async start({core}), async stop(),
+  async syncDisplayName(name), // 可选；内核 settings.displayName 改变时调用
   async send({chatId}, {text, replyTo}),
   async sendFile({chatId}, {path, caption}),
   async typing({chatId}, on) / markRead({chatId}, ids) / deleteMessages({chatId}, ids),
@@ -68,4 +69,6 @@
 
 **配对**：内核提供 pair / pair 六位码 命令（`lib/pairing.js`；在 Delta Chat 下写作 `/pair`）。执行 pair 才生成 60 秒有效的 `state.pairCode`（设置页显示，不在聊天里泄露），错误 5 次锁 10 分钟；启动不会自动生成。跨适配器合并用户由内核 merge 命令提供（`lib/merge.js`；Delta Chat 下写作 `/merge`），同样是 60 秒匹配码。这些命令都是内核的，不是适配器的——任何适配器都不需要自己实现“谁是主人”或用户合并；聊天文案使用当前适配器声明的前缀。
 
-**身份**：`person.identities[]` 记录 `{adapterId, address}`，`person.fingerprints[]` 记指纹；适配器只负责把 transport 的地址/指纹交给 `core.receiveMessage`，谁是主人由内核判定。
+**身份**：`person.identities[]` 记录 `{adapterId, address}`，`person.fingerprints[]` 记指纹；适配器只负责把 transport 的地址/指纹交给 `core.receiveMessage`，谁是主人由内核判定。已知人物再次上报时，内核会用适配器最新的非空 `name` 刷新 `person.name`。
+
+**显示名**：内核 `settings.displayName` 是机器人名字的权威来源；适配器启动时用 `core.displayName()` 同步自己的账号显示名。若适配器实现可选的 `syncDisplayName(name)`，内核在设置保存时会调用它（失败只记审计，不影响设置保存），Delta Chat 用该方法更新当前账号的 `displayname`。
