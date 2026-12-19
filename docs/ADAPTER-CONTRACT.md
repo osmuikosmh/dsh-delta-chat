@@ -29,8 +29,10 @@
 - `packages/dsh-im` 是第二个内置适配器（`dsh-im`，插件条目 `dsh-ouk-dsh-im`）。它不直接连接 QQ，而是监听 DSH IM 的 `im/message` waterfall，用 `core.receiveMessage` 交给 Ouk，再用 `ctx.im.send` 回复；QQ/飞书等平台由 DSH IM 的 connector 提供。
 - 只接管 `event.source.dispatch` 不存在的来源：机器人在 DSH IM 里没配置分派 agent 时由 Ouk 回答；配置了 `dispatch` 的机器人继续由 DSH 处理，桥接调用 `next()` 让出消息。监听用 `prepend:true` 注册，尽量先于 DSH 的 session-commands 处理接管聊天；同一消息重派时由 Ouk 的 `adapterId+chatId+messageId` 去重。
 - `chat.id` 用 `message.chat.key`（含 bot id，避免不同机器人串会话），`sender.address` 用 `message.sender.id`；`chat.isGroup` 对 `group`/`topic` 为真。群成员优先用 `ctx.im.members` 读取并排除机器人自身，失败时回退到消息里被提及的用户；`addressed` 直接取 DSH IM 的 `message.addressed`。
-- DSH IM 会把 `@bot /command` 解析到 `message.command`（`message.text` 仍含提及）；桥接在 `command` 存在时重建 `/${name}${rawInput}` 作为 Ouk 文本，否则用 `message.text`。桥接声明内核前缀 `/`、`／`、`!`、`！`，没有适配器命令（DSH IM 的 session-commands 若先接住 `/help`、`/status`，可用 `!help`、`!status` 绕过冲突）。`send` 调用 `ctx.im.send(chatId, text, quote ? { quote: replyTo } : {})`，只支持文本，`capabilities.files/typing/readReceipts/contacts/rpc/reactions` 均为 false。
+- DSH IM 会把 `@bot /command` 解析到 `message.command`（`message.text` 仍含提及）；桥接在 `command` 存在时重建 `/${name}${rawInput}` 作为 Ouk 文本，否则用 `message.text`。桥接声明内核前缀 `/`、`／`、`!`、`！`，没有适配器命令（DSH IM 的 session-commands 若先接住 `/help`、`/status`，可用 `!help`、`!status` 绕过冲突）。`send` 调用 `ctx.im.send(chatId, content, quote ? { quote: replyTo } : {})`；QQ 机器人启用 markdown 时，正文里的 `@全体成员`/`@所有人` 会转成 DSH IM 的 at-all 元素（QQ markdown 的 `<qqbot-at-everyone />`），未启用时保留普通文本。`capabilities.files/typing/readReceipts/contacts/rpc/reactions` 均为 false。
 - 当前 DSH IM 服务未安装或未启用时，内置适配器仍能启动并显示“等待 DSH IM 服务”，不拖累 Ouk/Delta Chat；`send` 会明确报服务不可用。
+- DSH IM 桥接注册两个仅主人可用的 QQ 工具：`ouk_message_recall`（撤回当前会话最近自己发出的消息或指定 messageId）和 `ouk_group_admin`（入群申请列表/审批、禁言查询/设置/解除、批量移除群成员）。工具直接调用 QQ API（`ctx.im.bot(chatId).api`），要求机器人为 QQ 群管理员并取得平台授权；禁言最长 30 天，成员批量操作按 20 人分批，平台错误原样返回。非 QQ 平台会对群管理动作报错；工具由插件直接 `ctx.tools.register` 注册，并在 execute 内用 `core.isOwnerExecution(exec)` 做主人闸门。
+- 主动回复：Ouk 发送不携带 referrer/quote，按 QQ 规则属于主动消息；QQ adapter 本身支持这种发送，但受平台主动消息权限与配额限制（被动窗口：群 5 分钟/5 条，单聊 60 分钟/4 条）。平台拒绝时错误会抛出/记录，不做静默降级。
 
 ## 2. 适配器接口
 
@@ -68,7 +70,7 @@
 
 ## 4. 当前实现状态
 
-见 `TASKS-ouk.md`：内核侧（人/会话/历史/记忆/调度/工具挂载/主人闸门/传输中立提示词）已具备；Delta 适配器已实现 `send/sendFile/typing/markRead/deleteMessages/deleteUser/rpcCall`；DSH IM 适配器（`packages/dsh-im`）已实现文本收发、群聊 `members`/`addressed` 映射和 DSH IM 命令重建；**缺**的是把 1.x 的适配器工具（relay、welcome、pair、delete、move、send_file 指令）搬进 `packages/delta`，以及直接 QQ/微信传输骨架。DSH IM 适配器当前不支持文件、输入中、已读、联系人和 RPC。
+见 `TASKS-ouk.md`：内核侧（人/会话/历史/记忆/调度/工具挂载/主人闸门/传输中立提示词）已具备；Delta 适配器已实现 `send/sendFile/typing/markRead/deleteMessages/deleteUser/rpcCall`；DSH IM 适配器（`packages/dsh-im`）已实现文本收发、群聊 `members`/`addressed` 映射、DSH IM 命令重建、QQ 消息撤回、QQ 群管理和 @全体成员转换；**缺**的是把 1.x 的适配器工具（relay、welcome、pair、delete、move、send_file 指令）搬进 `packages/delta`，以及直接 QQ/微信传输骨架。DSH IM 适配器当前不支持文件、输入中、已读、联系人和 RPC（QQ 群管理还需平台权限）。
 
 ## 工具、命令与配对
 

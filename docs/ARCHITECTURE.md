@@ -59,8 +59,9 @@ Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹
     lib/commands.js 传输专有命令（//relay //status //delete，前缀由适配器声明）
     lib/client.js  设置页；自带的 Delta Chat 卡片也在这里注册（地址、邀请、中转、启停、设置字段）
   packages/dsh-im/ dsh-ouk-dsh-im        随包自带的 DSH IM 桥接适配器
-    index.js       注册内核适配器 dsh-im
-    lib/adapter.js im/message 进水、消息/群成员映射、ctx.im.send 出水
+    index.js       注册内核适配器 dsh-im 与 QQ 工具
+    lib/adapter.js im/message 进水、消息/群成员映射、ctx.im.send 出水、QQ 撤回/群管理/@全体成员
+    lib/tools.js   主人专用的 ouk_message_recall、ouk_group_admin
 ```
 
 ## 4. 消息流水线

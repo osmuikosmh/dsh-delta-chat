@@ -30,6 +30,45 @@ function commandText(command) {
   return `/${command.name}${String(command.rawInput ?? '')}`
 }
 
+function platformMessageId(messageId) {
+  const value = String(messageId ?? '').trim()
+  const separator = value.indexOf('|')
+  return separator >= 0 ? value.slice(separator + 1) : value
+}
+
+function qqAddress(chat) {
+  const value = String(chat?.ref?.id ?? '')
+  const separator = value.indexOf(':')
+  const kind = value.slice(0, separator)
+  const id = value.slice(separator + 1)
+  if ((kind !== 'group' && kind !== 'user') || !id) throw new Error('不是 QQ 群聊或单聊会话')
+  return { kind, id }
+}
+
+function mentionAllFragment(text) {
+  const parts = String(text).split(/(@全体成员|@所有人)/g)
+  if (parts.length === 1) return text
+  return parts.filter(Boolean).map((part) => (
+    part === '@全体成员' || part === '@所有人'
+      ? { type: 'at', attrs: { type: 'all' }, children: [] }
+      : { type: 'text', attrs: { content: part }, children: [] }
+  ))
+}
+
+function memberList(args = {}) {
+  const values = []
+  if (Array.isArray(args.memberOpenIds)) values.push(...args.memberOpenIds)
+  if (Array.isArray(args.members)) values.push(...args.members)
+  if (args.memberOpenId) values.push(args.memberOpenId)
+  return [...new Set(values.map((value) => String(value || '').trim()).filter(Boolean))]
+}
+
+function chunks(values, size) {
+  const result = []
+  for (let index = 0; index < values.length; index += size) result.push(values.slice(index, index + size))
+  return result
+}
+
 /** Translate one DSH IM message event into the shape `core.receiveMessage` accepts. */
 export function toOukEvent(event, members = []) {
   const message = event?.message || {}
@@ -97,6 +136,7 @@ export class DshImAdapter {
       '- Messages arrive through DSH IM bots and channels (for example QQ or Lark). Each chat has a stable chat key.',
       '- Group chats carry whether you were addressed directly; unaddressed messages are still delivered as context.',
       '- Only text messages are carried by this bridge. File attachments, typing indicators, read receipts and RPC are unavailable.',
+      '- In QQ groups you can use ouk_message_recall to recall messages and ouk_group_admin for join requests, member mutes and removing members; the QQ bot must be a group admin and the platform must grant those capabilities. Use text "@全体成员" in a reply to mention everyone when the QQ bot has markdown enabled.',
       '- Your replies are sent back through the same DSH IM chat.',
     ].join('\n')
     this.commandPrefixes = () => ({ kernel: ['/', '／', '!', '！'], adapter: [] })
@@ -222,10 +262,121 @@ export class DshImAdapter {
     return { kind: 'handled', by: 'dsh-im' }
   }
 
+  async #qqGroupContext(chatId) {
+    const im = this.#im()
+    if (!im || typeof im.chat !== 'function' || typeof im.bot !== 'function') throw new Error('DSH IM 服务不可用')
+    const chat = im.chat(chatId)
+    if (!chat) throw new Error('找不到 DSH IM 会话')
+    const bot = im.bot(chatId)
+    if (!bot) throw new Error('找不到 DSH IM 机器人')
+    if (bot.platform !== 'qq') throw new Error('这个群管理动作目前只支持 QQ 官方机器人')
+    const address = qqAddress(chat)
+    if (address.kind !== 'group') throw new Error('只能在 QQ 群聊里使用')
+    if (!bot.api || typeof bot.api.request !== 'function') throw new Error('QQ adapter 不提供 API 客户端')
+    return { bot, address }
+  }
+
+  async deleteMessages({ chatId } = {}, messageIds = []) {
+    const im = this.#im()
+    if (!im || typeof im.bot !== 'function') throw new Error('DSH IM 服务不可用')
+    const bot = im.bot(chatId)
+    if (!bot) throw new Error('找不到 DSH IM 机器人')
+    const chat = typeof im.chat === 'function' ? im.chat(chatId) : null
+    const deleted = []
+    const errors = []
+    for (const raw of messageIds) {
+      const full = String(raw ?? '').trim()
+      if (!full) continue
+      const id = platformMessageId(full)
+      try {
+        if (bot.platform === 'qq' && typeof bot.api?.deleteMessage === 'function') {
+          if (!chat) throw new Error('找不到 DSH IM 会话')
+          await bot.api.deleteMessage(qqAddress(chat), id)
+        } else if (typeof bot.handleOf === 'function' && typeof bot.delete === 'function') {
+          if (!chat) throw new Error('找不到 DSH IM 会话')
+          await bot.delete(bot.handleOf({ id, chat: chat.ref }))
+        } else {
+          throw new Error('当前 DSH IM 平台不支持撤回消息')
+        }
+        deleted.push(id)
+      } catch (error) {
+        errors.push({ messageId: full, error: cleanError(error) })
+      }
+    }
+    this.core.audit?.('adapter.dsh_im.recall', { chatId, deleted: deleted.length, failed: errors.length })
+    return { deleted: deleted.length, errors }
+  }
+
+  async groupAction(chatId, action, args = {}) {
+    const { bot, address } = await this.#qqGroupContext(chatId)
+    const base = `/v2/groups/${encodeURIComponent(address.id)}`
+    const request = (method, suffix, data) => bot.api.request(method, `${base}${suffix}`, data === undefined ? {} : { data })
+    if (action === 'join_requests') {
+      const query = new URLSearchParams()
+      if (args.cursor) query.set('cursor', String(args.cursor))
+      if (args.limit) query.set('limit', String(args.limit))
+      const suffix = `/join_request_list${query.toString() ? `?${query}` : ''}`
+      return request('GET', suffix)
+    }
+    if (action === 'approve_join' || action === 'decline_join') {
+      const memberOpenId = memberList(args)[0]
+      if (!memberOpenId) throw new Error('要给 memberOpenId')
+      const body = { op: action === 'approve_join' ? 'approve' : 'decline' }
+      if (args.joinRequestId) body.join_request_id = String(args.joinRequestId)
+      if (body.op === 'decline') {
+        if (args.reason) body.reject_reason = String(args.reason)
+        if (args.blacklist) body.add_to_member_blacklist = true
+      }
+      return request('POST', `/approval_join_request/${encodeURIComponent(memberOpenId)}`, body)
+    }
+    if (action === 'mute_state') return request('GET', '/restrict_chat_setting')
+    if (action === 'mute' || action === 'unmute') {
+      const memberOpenIds = memberList(args)
+      if (!memberOpenIds.length) throw new Error('要给群成员 openid')
+      let expireAt = ''
+      let op = 'del'
+      if (action === 'mute') {
+        op = args.op === 'update' ? 'update' : 'add'
+        expireAt = args.expireAt ? String(args.expireAt) : ''
+        if (!expireAt) {
+          const minutes = Number(args.minutes)
+          if (!Number.isFinite(minutes) || minutes < 1 || minutes > 43200) throw new Error('禁言需要 minutes（1-43200）或 expireAt')
+          expireAt = new Date(Date.now() + Math.round(minutes) * 60_000).toISOString()
+        }
+      }
+      const responses = []
+      for (const part of chunks(memberOpenIds, 20)) {
+        responses.push(await request('POST', '/restrict_chat_setting', {
+          members: part.map((memberOpenId) => ({
+            op,
+            member_openid: memberOpenId,
+            mute_expire_at: expireAt,
+          })),
+        }))
+      }
+      return { ok: true, memberOpenIds, responses }
+    }
+    if (action === 'kick') {
+      const memberOpenIds = memberList(args)
+      if (!memberOpenIds.length) throw new Error('要给群成员 openid')
+      const responses = []
+      for (const part of chunks(memberOpenIds, 20)) {
+        responses.push(await request('POST', '/batch_remove_members', { member_openids: part }))
+      }
+      return { ok: true, memberOpenIds, responses }
+    }
+    throw new Error(`不认识的群管理动作：${action}`)
+  }
+
   async send({ chatId } = {}, { text = '', replyTo = null } = {}) {
     const im = this.#im()
     if (!im || typeof im.send !== 'function') throw new Error('DSH IM 服务不可用')
-    const content = String(text ?? '')
+    let bot = null
+    try { bot = typeof im.bot === 'function' ? im.bot(chatId) : null } catch {}
+    const raw = String(text ?? '')
+    const content = bot?.platform === 'qq' && bot?.config?.markdown === true
+      ? mentionAllFragment(raw)
+      : raw
     const result = replyTo
       ? await im.send(chatId, content, { quote: replyTo })
       : await im.send(chatId, content)

@@ -325,3 +325,178 @@ test('the bundle and package manifest include the DSH IM adapter', () => {
   assert.match(patch, /id: dsh-ouk-dsh-im/)
   assert.match(patch, /name: dsh-ouk-core\/packages\/dsh-im/)
 })
+
+test('QQ markdown replies turn @全体成员 into an at-all element', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-atall-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const sent = []
+  const bot = { platform: 'qq', config: { markdown: true }, api: {} }
+  const im = {
+    async send(chat, content, options) {
+      sent.push({ chat, content, options })
+      return { status: 'confirmed', message: { key: `sent:${sent.length}` } }
+    },
+    bot() { return bot },
+    chat() { return { ref: { id: 'group:g1', type: 'group' } } },
+    async members() { return { data: [] } },
+  }
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  await adapter.send({ chatId: 'qq:100|g1' }, { text: '提醒 @全体成员 开会' })
+  assert.deepEqual(sent[0].content, [
+    { type: 'text', attrs: { content: '提醒 ' }, children: [] },
+    { type: 'at', attrs: { type: 'all' }, children: [] },
+    { type: 'text', attrs: { content: ' 开会' }, children: [] },
+  ])
+  bot.config.markdown = false
+  await adapter.send({ chatId: 'qq:100|g1' }, { text: '提醒 @全体成员 开会' })
+  assert.equal(sent[1].content, '提醒 @全体成员 开会')
+  await core.stop()
+})
+
+test('QQ recall uses deleteMessage with the group openid and reports platform failures', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-recall-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const calls = []
+  const bot = {
+    platform: 'qq',
+    config: { markdown: false },
+    api: {
+      async deleteMessage(address, id) {
+        calls.push({ address, id })
+        if (id === 'bad') throw new Error('超过两分钟，不能撤回')
+      },
+    },
+  }
+  const im = {
+    async send() { return { status: 'confirmed' } },
+    bot() { return bot },
+    chat() { return { ref: { id: 'group:g1', type: 'group' } } },
+    async members() { return { data: [] } },
+  }
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  const result = await adapter.deleteMessages({ chatId: 'qq:100|g1' }, ['qq:100|m1', 'qq:100|bad'])
+  assert.deepEqual(calls, [
+    { address: { kind: 'group', id: 'g1' }, id: 'm1' },
+    { address: { kind: 'group', id: 'g1' }, id: 'bad' },
+  ])
+  assert.equal(result.deleted, 1)
+  assert.equal(result.errors.length, 1)
+  assert.match(result.errors[0].error, /不能撤回/)
+  await core.stop()
+})
+
+test('QQ group admin calls the official v2 join, mute and remove endpoints', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-admin-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const calls = []
+  const bot = {
+    platform: 'qq',
+    config: { markdown: false },
+    api: {
+      async request(method, path, options = {}) {
+        calls.push({ method, path, data: options.data })
+        return { ok: true }
+      },
+    },
+  }
+  const im = {
+    async send() { return { status: 'confirmed' } },
+    bot() { return bot },
+    chat() { return { ref: { id: 'group:g1', type: 'group' } } },
+    async members() { return { data: [] } },
+  }
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  await adapter.groupAction('qq:100|g1', 'join_requests', { cursor: 'next', limit: 10 })
+  await adapter.groupAction('qq:100|g1', 'approve_join', { memberOpenId: 'u2', joinRequestId: 'req1' })
+  await adapter.groupAction('qq:100|g1', 'decline_join', { memberOpenId: 'u3', reason: '满员', blacklist: true })
+  await adapter.groupAction('qq:100|g1', 'mute_state')
+  await adapter.groupAction('qq:100|g1', 'mute', { memberOpenId: 'u2', minutes: 30 })
+  await adapter.groupAction('qq:100|g1', 'unmute', { memberOpenId: 'u2' })
+  await adapter.groupAction('qq:100|g1', 'kick', { memberOpenIds: Array.from({ length: 21 }, (_, index) => `u${index}`) })
+
+  assert.deepEqual(calls[0], { method: 'GET', path: '/v2/groups/g1/join_request_list?cursor=next&limit=10', data: undefined })
+  assert.deepEqual(calls[1], { method: 'POST', path: '/v2/groups/g1/approval_join_request/u2', data: { op: 'approve', join_request_id: 'req1' } })
+  assert.deepEqual(calls[2], { method: 'POST', path: '/v2/groups/g1/approval_join_request/u3', data: { op: 'decline', reject_reason: '满员', add_to_member_blacklist: true } })
+  assert.deepEqual(calls[3], { method: 'GET', path: '/v2/groups/g1/restrict_chat_setting', data: undefined })
+  assert.equal(calls[4].path, '/v2/groups/g1/restrict_chat_setting')
+  assert.equal(calls[4].data.members[0].op, 'add')
+  assert.equal(calls[4].data.members[0].member_openid, 'u2')
+  assert.match(calls[4].data.members[0].mute_expire_at, /^\d{4}-\d\d-\d\dT/)
+  assert.deepEqual(calls[5].data.members[0], { op: 'del', member_openid: 'u2', mute_expire_at: '' })
+  assert.equal(calls[6].path, '/v2/groups/g1/batch_remove_members')
+  assert.equal(calls[6].data.member_openids.length, 20)
+  assert.equal(calls[7].data.member_openids.length, 1)
+  bot.platform = 'lark'
+  await assert.rejects(() => adapter.groupAction('qq:100|g1', 'mute_state'), /只支持 QQ/)
+  await core.stop()
+})
+
+test('DSH IM tools resolve the current chat and reject non-owner calls', async () => {
+  const deleted = []
+  const actions = []
+  const conversation = {
+    adapterId: 'dsh-im',
+    chatId: 'qq:100|g1',
+    history: [
+      { role: 'friend', messageId: 'qq:100|u1', text: 'hi' },
+      { role: 'me', messageId: 'qq:100|m1', text: 'one' },
+      { role: 'me', messageId: 'qq:100|m2', text: 'two' },
+    ],
+  }
+  const core = {
+    isOwnerExecution: () => true,
+    conversationForSession: () => conversation,
+    conversation: () => conversation,
+    state: { conversations: {} },
+  }
+  const adapter = {
+    async deleteMessages(ref, ids) { deleted.push({ ref, ids }); return { deleted: ids.length, errors: [] } },
+    async groupAction(chatId, action, args) { actions.push({ chatId, action, args }); return { ok: true } },
+  }
+  const { createDshImTools } = await import('../lib/tools.js')
+  const [recall, admin] = createDshImTools({ adapter: () => adapter, core })
+  const exec = { agent: { session: { id: 's1' } } }
+
+  const recalled = await recall.execute({ count: 1 }, exec)
+  assert.equal(recalled.ok, true)
+  assert.deepEqual(deleted[0], { ref: { chatId: 'qq:100|g1' }, ids: ['qq:100|m2'] })
+
+  const kicked = await admin.execute({ action: 'kick', memberOpenId: 'u2' }, exec)
+  assert.equal(kicked.ok, true)
+  assert.equal(actions[0].chatId, 'qq:100|g1')
+
+  core.isOwnerExecution = () => false
+  assert.equal((await recall.execute({ count: 1 }, exec)).ok, false)
+  assert.equal((await admin.execute({ action: 'join_requests' }, exec)).ok, false)
+})
+
+test('the DSH IM plugin registers its owner-only QQ tools', () => {
+  const registered = []
+  const core = {
+    audit() {},
+    registerAdapter() { return () => {} },
+  }
+  const tools = {
+    register(def) {
+      registered.push(def.name)
+      return () => {}
+    },
+  }
+  const ctx = {
+    oukCore: core,
+    logger: quiet.logger,
+    tools,
+    effect(fn) { fn() },
+  }
+  apply(ctx, {})
+  assert.deepEqual(registered, ['ouk_message_recall', 'ouk_group_admin'])
+})

@@ -103,7 +103,7 @@ data directory).
   anything else). Read with `core.setting('key')`; read at call time, not at
   construction, so the settings page takes effect without a restart.
 - Tools: `lib/tools.js` (`ouk_*`, owner gate), adapter-owned tools
-  via `adapter.tools()` mounted by `lib/adapter-tools.js`.
+  via `adapter.tools()` mounted by `lib/adapter-tools.js` or, as `packages/dsh-im/index.js` does for QQ recall/group tools, directly with `ctx.tools.register` plus `core.isOwnerExecution(exec)` inside `execute`.
 - Commands: prefixes belong to the adapter via `commandPrefixes()` returning
   `{ kernel, adapter }` (strings or arrays); the kernel assumes no slash.
   Delta declares `/`+`／` for kernel and `//`+`／／` for its own commands
