@@ -288,6 +288,79 @@ test('direct DSH IM message reaches Ouk core and the model reply is sent through
   await core.stop()
 })
 
+test('media-only DSH IM messages download attachments into the Ouk workspace', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-media-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const sent = []
+  const im = fakeIm({ sent })
+  const calls = []
+  im.media = {
+    async readFile(chat, id) {
+      calls.push({ chat, id })
+      return { data: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]), mime: 'image/png' }
+    },
+  }
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  const engine = new Engine(core, { brain: async () => null, gapMs: 0, logger: quiet.logger })
+  engine.start()
+  const event = eventOf({
+    message: {
+      key: 'qq:100|m-media',
+      seq: 12,
+      text: '',
+      content: {
+        type: 'message',
+        attrs: {},
+        children: [{ type: 'img', attrs: { src: 'https://example.com/photo.png', alt: 'photo' }, children: [] }],
+      },
+      mentions: { self: false, all: false, users: [] },
+    },
+  })
+  const result = await ctx.emit(event)
+  assert.deepEqual(result.outcome, { kind: 'handled', by: 'dsh-im' })
+  const conversation = core.conversation('dsh-im', 'qq:100|c1')
+  await drain(engine, conversation.key)
+  assert.deepEqual(calls, [{ chat: 'qq:100|c1', id: '#12.1' }])
+  assert.equal(conversation.history[0].text, '[图片]')
+  assert.equal(conversation.history[0].attachments[0].name, 'photo.png')
+  assert.equal(fs.readFileSync(conversation.history[0].attachments[0].path).length, 8)
+  await engine.stop()
+  await core.stop()
+})
+
+test('sendFile publishes media fragments with captions and data URLs', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-file-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const sent = []
+  const im = fakeIm({ sent })
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  const file = path.join(tempDir('ouk-dsh-im-out-'), 'note.txt')
+  fs.writeFileSync(file, 'hello')
+  const result = await adapter.sendFile({ chatId: 'qq:100|c1' }, { path: file, caption: '请查收' })
+  assert.equal(core.adapters.get('dsh-im').capabilities.files, true)
+  assert.equal(result.messageId, 'sent:1')
+  assert.equal(sent[0].chat, 'qq:100|c1')
+  assert.equal(sent[0].content.type, 'message')
+  assert.equal(sent[0].content.children[0].type, 'text')
+  assert.equal(sent[0].content.children[0].attrs.content, '请查收')
+  const media = sent[0].content.children[1]
+  assert.equal(media.type, 'file')
+  assert.equal(media.attrs.name, 'note.txt')
+  assert.match(media.attrs.src, /^data:text\/plain;base64,/)
+  const image = path.join(path.dirname(file), 'photo.png')
+  fs.writeFileSync(image, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+  await adapter.sendFile({ chatId: 'qq:100|c1' }, { path: image })
+  assert.equal(sent[1].content.children[0].type, 'img')
+  assert.equal(sent[1].content.children[0].attrs.alt, 'photo.png')
+  await core.stop()
+})
+
 test('group messages deliver members, mention linkage and unaddressed context', async () => {
   process.env.DSH_HOME = tempDir('ouk-dsh-im-group-')
   const core = new OukCore(quiet)

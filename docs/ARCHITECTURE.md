@@ -80,7 +80,7 @@ adapter #loop（get_next_msgs）
       · mood 随时间褪色
       · brain：系统提示词 + 最近原文 + 记忆 + 此刻 → AgentBridge
       · 解析：剥 [心情]/[记忆]/[附件]/[不回]，空行拆成最多 4 条（第 5 条并入）
-      · outbound.say：先 typing，再逐条发，每条登记 sentIds 防回声
+      · outbound.say：先 typing，再逐条发，每条登记 sentIds 防回声；解析出的 [附件] 经 workspace 校验后由 outbound.file 发送
       · 可选：memoryAuto 时把旧原文压进 longMemory
 ```
 

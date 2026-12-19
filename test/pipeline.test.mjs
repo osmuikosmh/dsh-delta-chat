@@ -73,6 +73,26 @@ test('the adapter echoing our own message back is ignored', async () => {
   await core.stop()
 })
 
+test('reply files are sent through the adapter', async () => {
+  const { core, adapter, engine } = await setup()
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'a@b', name: 'A' })
+  const inbox = path.join(core.personDir(person.personId), 'workspace', 'inbox')
+  fs.mkdirSync(inbox, { recursive: true })
+  fs.writeFileSync(path.join(inbox, 'report.pdf'), 'pdf')
+  engine.setBrain(async () => {
+    const messages = ['报告发你了']
+    Object.defineProperty(messages, 'files', { value: [{ path: 'inbox/report.pdf', caption: '报告' }], enumerable: false })
+    return messages
+  })
+  const msg = inbound(core)
+  await drain(engine, msg.conversationKey)
+  assert.equal(adapter.sent[0].text, '报告发你了')
+  assert.equal(adapter.files.length, 1)
+  assert.equal(adapter.files[0].path, path.join(inbox, 'report.pdf'))
+  assert.equal(adapter.files[0].caption, '报告')
+  await core.stop()
+})
+
 test('a quiet brain sends nothing and is not an error', async () => {
   const { core, adapter, engine } = await setup({ brain: async () => null })
   const msg = inbound(core)

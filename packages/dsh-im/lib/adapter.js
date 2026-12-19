@@ -1,3 +1,8 @@
+import { randomUUID } from 'node:crypto'
+import fsp from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
 const MEMBER_TTL = 5 * 60_000
 const MISSING_MEMBER_TTL = 60_000
 
@@ -24,6 +29,133 @@ function isSelfUser(user, event) {
   if (user?.isBot !== true) return false
   const botName = String(event?.bot?.user?.name || '').trim()
   return Boolean(botName) && String(user?.name || '').trim() === botName
+}
+
+const MEDIA_KINDS = { img: 'image', file: 'file', audio: 'audio', video: 'video' }
+const MEDIA_LABELS = { image: '图片', file: '文件', audio: '语音', video: '视频' }
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'])
+const AUDIO_EXTENSIONS = new Set(['ogg', 'mp3', 'wav', 'silk', 'amr', 'm4a', 'opus', 'aac', 'flac'])
+const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv'])
+const MIME_BY_EXTENSION = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  ogg: 'audio/ogg',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  silk: 'audio/silk',
+  amr: 'audio/amr',
+  m4a: 'audio/mp4',
+  opus: 'audio/opus',
+  aac: 'audio/aac',
+  flac: 'audio/flac',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+  mkv: 'video/x-matroska',
+  pdf: 'application/pdf',
+  txt: 'text/plain',
+  json: 'application/json',
+  zip: 'application/zip',
+}
+const EXTENSION_BY_MIME = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/gif': '.gif',
+  'image/webp': '.webp',
+  'image/bmp': '.bmp',
+  'audio/ogg': '.ogg',
+  'audio/mpeg': '.mp3',
+  'audio/wav': '.wav',
+  'audio/x-wav': '.wav',
+  'audio/silk': '.silk',
+  'audio/amr': '.amr',
+  'audio/mp4': '.m4a',
+  'audio/opus': '.opus',
+  'audio/aac': '.aac',
+  'audio/flac': '.flac',
+  'video/mp4': '.mp4',
+  'video/quicktime': '.mov',
+  'video/webm': '.webm',
+  'video/x-matroska': '.mkv',
+  'application/pdf': '.pdf',
+  'text/plain': '.txt',
+  'application/json': '.json',
+  'application/zip': '.zip',
+}
+
+/** Media elements of one stored IM message, numbered like DSH IM's labels. */
+function mediaNodesOf(message) {
+  const nodes = []
+  const content = message?.content
+  const roots = Array.isArray(content?.children) ? content.children : Array.isArray(content) ? content : []
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return
+    const kind = MEDIA_KINDS[node.type]
+    if (kind) {
+      const raw = kind === 'image' ? node.attrs?.alt : node.attrs?.name
+      nodes.push({
+        kind,
+        name: typeof raw === 'string' && raw.trim() ? raw.trim() : '',
+        index: nodes.length + 1,
+      })
+    }
+    if (Array.isArray(node.children)) for (const child of node.children) visit(child)
+  }
+  for (const node of roots) visit(node)
+  return nodes
+}
+
+function mediaSummary(nodes) {
+  return nodes.map((node) => (
+    node.kind === 'file' && node.name
+      ? `[${MEDIA_LABELS.file} ${node.name}]`
+      : `[${MEDIA_LABELS[node.kind]}]`
+  )).join(' ')
+}
+
+function sniffImageExtension(data) {
+  if (data.length >= 8 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) return '.png'
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return '.jpg'
+  if (data.length >= 6 && String.fromCharCode(...data.subarray(0, 6)).startsWith('GIF8')) return '.gif'
+  if (data.length >= 12 && String.fromCharCode(...data.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...data.subarray(8, 12)) === 'WEBP') return '.webp'
+  return ''
+}
+
+function extensionForMime(mime) {
+  const normalized = String(mime || '').toLowerCase().split(';')[0].trim()
+  if (EXTENSION_BY_MIME[normalized]) return EXTENSION_BY_MIME[normalized]
+  const subtype = normalized.split('/')[1] || ''
+  return /^[a-z0-9]{2,5}$/.test(subtype) ? `.${subtype}` : ''
+}
+
+function mediaFileName(node, item, data) {
+  const fallback = `${node.kind}-${node.index}`
+  let name = path.basename(String(node.name || '').replace(/\\/g, '/'))
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[<>:"|?*]/g, '_')
+    .trim()
+  if (!name || name === '.' || name === '..') name = fallback
+  if (!path.extname(name)) {
+    const extension = extensionForMime(item?.mime) || (node.kind === 'image' ? sniffImageExtension(data) : '')
+    if (extension) name += extension
+  }
+  return name.slice(0, 180)
+}
+
+function mediaElementFor(name, src, size) {
+  const extension = path.extname(String(name || '')).slice(1).toLowerCase()
+  if (IMAGE_EXTENSIONS.has(extension)) return { type: 'img', attrs: { src, alt: name }, children: [] }
+  if (AUDIO_EXTENSIONS.has(extension)) return { type: 'audio', attrs: { src, name }, children: [] }
+  if (VIDEO_EXTENSIONS.has(extension)) return { type: 'video', attrs: { src, name }, children: [] }
+  return {
+    type: 'file',
+    attrs: { src, name, ...(Number.isFinite(size) ? { size } : {}) },
+    children: [],
+  }
 }
 
 function mentionUsers(event) {
@@ -100,8 +232,9 @@ function chunks(values, size) {
 }
 
 /** Translate one DSH IM message event into the shape `core.receiveMessage` accepts. */
-export function toOukEvent(event, members = []) {
+export function toOukEvent(event, members = [], options = {}) {
   const message = event?.message || {}
+  const media = mediaNodesOf(message)
   const chat = message.chat || {}
   const ref = chat.ref || {}
   const sender = message.sender || {}
@@ -111,6 +244,7 @@ export function toOukEvent(event, members = []) {
   const users = mentionUsers(event)
   let text = commandText(message.command) ?? String(message.text ?? '')
   if (selfMention) text = replaceMention(text, selfMention, event)
+  if (!text.trim() && media.length) text = mediaSummary(media)
   const rawQuote = message.quote && typeof message.quote === 'object' ? message.quote : null
   const quoteSender = rawQuote?.sender && typeof rawQuote.sender === 'object' ? rawQuote.sender : null
   const quotedSelf = Boolean(quoteSender && isSelfUser(quoteSender, event))
@@ -153,7 +287,7 @@ export function toOukEvent(event, members = []) {
       id: message.key ?? null,
       text,
       at: Number(message.time) || Date.now(),
-      attachments: [],
+      attachments: Array.isArray(options.attachments) ? options.attachments : [],
       quote,
       quotedId: message.quote?.key ?? null,
       mentions: users.map((user) => ({
@@ -179,11 +313,11 @@ export class DshImAdapter {
     this.logger = logger
     this.id = 'dsh-im'
     this.displayName = 'DSH IM'
-    this.capabilities = { files: false, typing: false, readReceipts: false, groups: true, contacts: false, rpc: false, reactions: false }
+    this.capabilities = { files: true, typing: false, readReceipts: false, groups: true, contacts: false, rpc: false, reactions: false }
     this.brief = () => [
       '- Messages arrive through DSH IM bots and channels (for example QQ or Lark). The platform of the current chat is named in the conversation header; each chat has a stable chat key.',
       '- Group chats carry whether you were addressed directly (including an @ or a reply quoting your own message); unaddressed messages are still delivered as context.',
-      '- Only text messages are carried by this bridge. File attachments, typing indicators, read receipts and RPC are unavailable.',
+      '- Text and media attachments (pictures, files, voice and video when the platform supports sending them) are carried by this bridge; typing indicators, read receipts, contacts and RPC are unavailable.',
       '- In QQ groups you can use ouk_message_recall to recall messages and ouk_group_admin for join requests, member mutes and removing members; the QQ bot must be a group admin and the platform must grant those capabilities. Use text "@全体成员" in a reply to mention everyone when the QQ bot has markdown enabled.',
       '- Your replies are sent back through the same DSH IM chat.',
     ].join('\n')
@@ -264,7 +398,7 @@ export class DshImAdapter {
     if (message.via === 'self' || message.sender?.self) return false
     if (isSelfUser(message.sender, event)) return false
     if (event.source?.dispatch) return false
-    return Boolean(commandText(message.command) ?? String(message.text ?? '').trim())
+    return Boolean(commandText(message.command) ?? String(message.text ?? '').trim()) || mediaNodesOf(message).length > 0
   }
 
   async #members(event) {
@@ -316,13 +450,85 @@ export class DshImAdapter {
     return { referrer: context.referrer }
   }
 
+  async #downloadAttachments(event) {
+    const message = event?.message || {}
+    const nodes = mediaNodesOf(message)
+    if (!nodes.length) return []
+    const chatKey = String(message.chat?.key ?? '')
+    const seq = Number(message.seq)
+    const media = this.#im()?.media
+    if (!chatKey || !Number.isFinite(seq) || !media || typeof media.readFile !== 'function') {
+      this.core.audit?.('adapter.dsh_im.attachment_skipped', {
+        chatId: chatKey || null,
+        messageId: message.key || null,
+        count: nodes.length,
+        reason: !Number.isFinite(seq) ? 'missing-seq' : 'media-unavailable',
+      })
+      return []
+    }
+    const dir = path.join(this.core.root || path.join(os.tmpdir(), 'ouk'), 'tmp', 'dsh-im-inbox')
+    await fsp.mkdir(dir, { recursive: true })
+    const attachments = []
+    for (const node of nodes) {
+      try {
+        const item = await media.readFile(chatKey, `#${seq}.${node.index}`)
+        if (!item || item.skipped || !item.data || !item.data.byteLength) {
+          this.core.audit?.('adapter.dsh_im.attachment_skipped', {
+            chatId: chatKey,
+            messageId: message.key || null,
+            index: node.index,
+            reason: item?.skipped || 'empty',
+          })
+          continue
+        }
+        const bytes = Buffer.from(item.data)
+        const name = mediaFileName(node, item, bytes)
+        const target = path.join(dir, `${Date.now()}-${seq}-${node.index}-${randomUUID().slice(0, 8)}-${name}`)
+        await fsp.writeFile(target, bytes)
+        attachments.push({
+          path: target,
+          name,
+          size: bytes.length,
+          ...(item.mime ? { mime: String(item.mime) } : {}),
+        })
+        const cleanup = setTimeout(() => { fsp.rm(target, { force: true }).catch(() => {}) }, 30 * 60_000)
+        cleanup.unref?.()
+      } catch (error) {
+        this.core.audit?.('adapter.dsh_im.attachment_failed', {
+          chatId: chatKey,
+          messageId: message.key || null,
+          index: node.index,
+          error: cleanError(error),
+        })
+      }
+    }
+    if (attachments.length) {
+      this.core.audit?.('adapter.dsh_im.attachments', {
+        chatId: chatKey,
+        messageId: message.key || null,
+        count: attachments.length,
+      })
+    }
+    return attachments
+  }
+
   async #onMessage(event, next) {
     if (!this.running || !this.#accepts(event)) return this.#next(next)
     this.noteService()
     this.#rememberReplyContext(event)
     try {
       const members = await this.#members(event)
-      this.core.receiveMessage(toOukEvent(event, members))
+      let attachments = []
+      try {
+        attachments = await this.#downloadAttachments(event)
+      } catch (error) {
+        this.core.audit?.('adapter.dsh_im.attachment_failed', {
+          chatId: event.message?.chat?.key || null,
+          messageId: event.message?.key || null,
+          error: cleanError(error),
+        })
+      }
+      this.core.receiveMessage(toOukEvent(event, members, { attachments }))
     } catch (error) {
       this.core.audit('adapter.dsh_im.in_failed', {
         chatId: event.message?.chat?.key || null,
@@ -440,6 +646,18 @@ export class DshImAdapter {
     throw new Error(`不认识的群管理动作：${action}`)
   }
 
+  #sendResult(chatId, result) {
+    if (!result) throw new Error('DSH IM 没有返回发送结果')
+    if (result.dropped || result.status === 'failed') {
+      throw new Error(cleanError(result.error) || 'DSH IM 发送失败')
+    }
+    if (result.status === 'uncertain' || result.status === 'partial') {
+      this.core.audit('adapter.dsh_im.send_unsettled', { chatId, status: result.status })
+    }
+    const messageId = result.message?.key ?? result.handle?.parts?.[0]?.id ?? null
+    return { messageId }
+  }
+
   async send({ chatId } = {}, { text = '', replyTo = null } = {}) {
     const im = this.#im()
     if (!im || typeof im.send !== 'function') throw new Error('DSH IM 服务不可用')
@@ -453,14 +671,31 @@ export class DshImAdapter {
     const result = options
       ? await im.send(chatId, content, options)
       : await im.send(chatId, content)
-    if (!result) throw new Error('DSH IM 没有返回发送结果')
-    if (result.dropped || result.status === 'failed') {
-      throw new Error(cleanError(result.error) || 'DSH IM 发送失败')
-    }
-    if (result.status === 'uncertain' || result.status === 'partial') {
-      this.core.audit('adapter.dsh_im.send_unsettled', { chatId, status: result.status })
-    }
-    const messageId = result.message?.key ?? result.handle?.parts?.[0]?.id ?? null
-    return { messageId }
+    return this.#sendResult(chatId, result)
+  }
+
+  async sendFile({ chatId } = {}, { path: file, caption = '', replyTo = null } = {}) {
+    const im = this.#im()
+    if (!im || typeof im.send !== 'function') throw new Error('DSH IM 服务不可用')
+    const target = String(file || '')
+    if (!target) throw new Error('没有要发送的文件路径')
+    const bytes = await fsp.readFile(target)
+    const name = path.basename(target)
+    const extension = path.extname(name).slice(1).toLowerCase()
+    const mime = MIME_BY_EXTENSION[extension] || 'application/octet-stream'
+    const src = `data:${mime};base64,${bytes.toString('base64')}`
+    let bot = null
+    try { bot = typeof im.bot === 'function' ? im.bot(chatId) : null } catch {}
+    const children = []
+    const note = String(caption ?? '').trim()
+    if (note) children.push({ type: 'text', attrs: { content: note }, children: [] })
+    children.push(mediaElementFor(name, src, bytes.length))
+    const content = { type: 'message', attrs: {}, children }
+    const options = replyTo ? { quote: replyTo } : this.#passiveReply(chatId, bot)
+    const result = options
+      ? await im.send(chatId, content, options)
+      : await im.send(chatId, content)
+    this.core.audit?.('adapter.dsh_im.file', { chatId, name, size: bytes.length, mime })
+    return this.#sendResult(chatId, result)
   }
 }
