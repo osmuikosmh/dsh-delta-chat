@@ -235,20 +235,9 @@ function plainMentionText(text, directory) {
   })
 }
 
-function mentionFragment(text, members = [], directory = new Map(), { plainNames = true } = {}) {
+function mentionFragment(text, directory = new Map()) {
   const raw = String(text)
   const targets = directory instanceof Map ? directory : new Map(Object.entries(directory || {}))
-  const byName = new Map()
-  if (plainNames) {
-    for (const member of members) {
-      const name = String(member?.name || '').trim()
-      const id = String(member?.id ?? '').trim()
-      if (name && id && !byName.has(name)) byName.set(name, id)
-    }
-  }
-  const names = [...byName.keys()].sort((left, right) => right.length - left.length)
-  const namePattern = names.length ? new RegExp(`@(${names.map(escapeRegExp).join('|')})`, 'g') : null
-  const tokenPattern = plainNames ? /\[@([^\]\s]+)\]|@全体成员|@所有人/g : /\[@([^\]\s]+)\]/g
   const nodes = []
   let converted = false
   const textNode = (content) => {
@@ -257,43 +246,20 @@ function mentionFragment(text, members = [], directory = new Map(), { plainNames
     if (last?.type === 'text') last.attrs.content += content
     else nodes.push({ type: 'text', attrs: { content }, children: [] })
   }
-  const pushPlain = (value) => {
-    if (!value) return
-    if (!namePattern) {
-      textNode(value)
-      return
-    }
-    let last = 0
-    for (const match of value.matchAll(namePattern)) {
-      const index = match.index ?? 0
-      const id = byName.get(match[1])
-      if (!id) continue
-      textNode(value.slice(last, index))
-      nodes.push({ type: 'at', attrs: { type: 'user', id }, children: [] })
-      converted = true
-      last = index + match[0].length
-    }
-    textNode(value.slice(last))
-  }
   let last = 0
-  for (const match of raw.matchAll(tokenPattern)) {
+  for (const match of raw.matchAll(/\[@([^\]\s]+)\]/g)) {
     const index = match.index ?? 0
-    pushPlain(raw.slice(last, index))
-    if (match[1]) {
-      const target = targets.get(match[1])
-      if (target?.id) {
-        nodes.push({ type: 'at', attrs: { type: 'user', id: target.id }, children: [] })
-        converted = true
-      } else {
-        textNode(match[0])
-      }
-    } else {
-      nodes.push({ type: 'at', attrs: { type: 'all' }, children: [] })
+    textNode(raw.slice(last, index))
+    const target = targets.get(match[1])
+    if (target?.id) {
+      nodes.push({ type: 'at', attrs: { type: 'user', id: target.id }, children: [] })
       converted = true
+    } else {
+      textNode(match[0])
     }
     last = index + match[0].length
   }
-  pushPlain(raw.slice(last))
+  textNode(raw.slice(last))
   return converted ? nodes : raw
 }
 
@@ -405,7 +371,7 @@ export class DshImAdapter {
       '- Messages arrive through DSH IM bots and channels (for example QQ or Lark). The platform of the current chat is named in the conversation header; each chat has a stable chat key.',
       '- Group chats carry whether you were addressed directly (including an @ or a reply quoting your own message); unaddressed messages are still delivered as context.',
       '- Text and media attachments (pictures, files, voice and video when the platform supports sending them) are carried by this bridge; typing indicators, read receipts, contacts and RPC are unavailable.',
-      '- In group chats, write a real mention as [@<personId>] using the id shown in [Members]; the bridge resolves it to a platform mention. Do not write raw @names or invent ids. Use @全体成员 in a reply to mention everyone when the platform supports it.',
+      '- In group chats, write a real mention as [@<personId>] using the id shown in [Members]; the bridge resolves it to a platform mention. Do not write raw @names or invent ids.',
       '- In QQ groups you can use ouk_message_recall to recall messages and ouk_group_admin for join requests, member mutes and removing members; the QQ bot must be a group admin and the platform must grant those capabilities.',
       '- Your replies are sent back through the same DSH IM chat.',
     ].join('\n')
@@ -544,17 +510,6 @@ export class DshImAdapter {
       this.memberCache.set(chatId, { members: result, until: now + MISSING_MEMBER_TTL })
       return result
     }
-  }
-
-  async #sendMembers(chatId, bot = null) {
-    const im = this.#im()
-    let chat = null
-    try { chat = typeof im?.chat === 'function' ? im.chat(chatId) : null } catch {}
-    if (chat?.ref?.type === 'direct') return []
-    if (!chat && !/(?:^|\|)group:/.test(String(chatId || ''))) return []
-    const cached = this.memberCache.get(String(chatId))
-    if (cached && cached.until > Date.now()) return cached.members
-    return await this.#loadMembers(String(chatId), [], { event: bot ? { bot } : null })
   }
 
   #rememberReplyContext(event) {
@@ -839,8 +794,7 @@ export class DshImAdapter {
     try { bot = typeof im.bot === 'function' ? im.bot(chatId) : null } catch {}
     const raw = String(text ?? '')
     const directory = this.#mentionDirectory(chatId)
-    const members = bot?.platform === 'qq' ? await this.#sendMembers(chatId, bot) : []
-    const content = mentionFragment(raw, members, directory, { plainNames: bot?.platform === 'qq' })
+    const content = mentionFragment(raw, directory)
     const fallback = plainMentionText(raw, directory)
     const options = replyTo ? { quote: replyTo } : this.#passiveReply(chatId, bot)
     const result = await this.#sendWithMention(im, chatId, bot, content, fallback, options, containsMention(content))
@@ -862,10 +816,9 @@ export class DshImAdapter {
     const media = mediaElementFor(name, src, bytes.length)
     const note = String(caption ?? '').trim()
     const directory = this.#mentionDirectory(chatId)
-    const members = bot?.platform === 'qq' ? await this.#sendMembers(chatId, bot) : []
     let children = []
     if (note) {
-      const content = mentionFragment(note, members, directory, { plainNames: bot?.platform === 'qq' })
+      const content = mentionFragment(note, directory)
       if (typeof content === 'string') {
         children.push({ type: 'text', attrs: { content }, children: [] })
       } else {

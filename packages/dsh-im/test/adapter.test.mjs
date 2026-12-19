@@ -508,38 +508,6 @@ test('the bundle and package manifest include the DSH IM adapter', () => {
   assert.match(patch, /name: dsh-ouk-core\/packages\/dsh-im/)
 })
 
-test('QQ markdown replies turn @全体成员 into an at-all element', async () => {
-  process.env.DSH_HOME = tempDir('ouk-dsh-im-atall-')
-  const core = new OukCore(quiet)
-  await core.start()
-  const sent = []
-  const bot = { platform: 'qq', config: { markdown: true }, api: {} }
-  const im = {
-    async send(chat, content, options) {
-      sent.push({ chat, content, options, mentions: Boolean(bot.mentionMarkdown) })
-      return { status: 'confirmed', message: { key: `sent:${sent.length}` } }
-    },
-    bot() { return bot },
-    chat() { return { ref: { id: 'group:g1', type: 'group' } } },
-    async members() { return { data: [] } },
-  }
-  const ctx = fakeCtx(im)
-  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
-  await core.attachAdapter(adapter)
-  await adapter.send({ chatId: 'qq:100|g1' }, { text: '提醒 @全体成员 开会' })
-  assert.deepEqual(sent[0].content, [
-    { type: 'text', attrs: { content: '提醒 ' }, children: [] },
-    { type: 'at', attrs: { type: 'all' }, children: [] },
-    { type: 'text', attrs: { content: ' 开会' }, children: [] },
-  ])
-  bot.config.markdown = false
-  await adapter.send({ chatId: 'qq:100|g1' }, { text: '提醒 @全体成员 开会' })
-  assert.deepEqual(sent[1].content, sent[0].content)
-  assert.equal(sent[1].mentions, true)
-  assert.equal(bot.mentionMarkdown, undefined)
-  await core.stop()
-})
-
 test('QQ recall uses deleteMessage with the group openid and reports platform failures', async () => {
   process.env.DSH_HOME = tempDir('ouk-dsh-im-recall-')
   const core = new OukCore(quiet)
@@ -798,45 +766,6 @@ test('group member pages are followed and fresh group nicknames win', async () =
   await core.stop()
 })
 
-test('QQ markdown replies turn known @names into at-user elements', async () => {
-  process.env.DSH_HOME = tempDir('ouk-dsh-im-at-user-')
-  const core = new OukCore(quiet)
-  await core.start()
-  const sent = []
-  const bot = { platform: 'qq', config: { markdown: true }, api: {} }
-  const im = {
-    async send(chat, content, options) {
-      sent.push({ chat, content, options, mentions: Boolean(bot.mentionMarkdown) })
-      return { status: 'confirmed', message: { key: `sent:${sent.length}` } }
-    },
-    bot() { return bot },
-    chat() { return { ref: { id: 'group:g1', type: 'group' } } },
-    async members() {
-      return { data: [{ id: 'u2', name: '小红' }, { id: 'u3', name: '判玉良' }] }
-    },
-  }
-  const ctx = fakeCtx(im)
-  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
-  await core.attachAdapter(adapter)
-  await adapter.send({ chatId: 'qq:100|g1' }, { text: '@小红 你好 @判玉良 来看 @全体成员' })
-  assert.deepEqual(sent[0].content, [
-    { type: 'at', attrs: { type: 'user', id: 'u2' }, children: [] },
-    { type: 'text', attrs: { content: ' 你好 ' }, children: [] },
-    { type: 'at', attrs: { type: 'user', id: 'u3' }, children: [] },
-    { type: 'text', attrs: { content: ' 来看 ' }, children: [] },
-    { type: 'at', attrs: { type: 'all' }, children: [] },
-  ])
-  bot.config.markdown = false
-  await adapter.send({ chatId: 'qq:100|g1' }, { text: '@小红 你好' })
-  assert.deepEqual(sent[1].content, [
-    { type: 'at', attrs: { type: 'user', id: 'u2' }, children: [] },
-    { type: 'text', attrs: { content: ' 你好' }, children: [] },
-  ])
-  assert.equal(sent[1].mentions, true)
-  assert.equal(bot.mentionMarkdown, undefined)
-  await core.stop()
-})
-
 test('QQ mention placeholders with kernel person ids resolve to platform users', async () => {
   process.env.DSH_HOME = tempDir('ouk-dsh-im-person-mention-')
   const core = new OukCore(quiet)
@@ -870,7 +799,7 @@ test('QQ mention placeholders with kernel person ids resolve to platform users',
   const im = {
     async send(chat, content, options) {
       if (fail && Array.isArray(content)) throw new Error('markdown unavailable')
-      sent.push({ chat, content, options })
+      sent.push({ chat, content, options, mentions: Boolean(bot.mentionMarkdown) })
       return { status: 'confirmed', message: { key: `sent:${sent.length}` } }
     },
     bot() { return bot },
@@ -884,42 +813,17 @@ test('QQ mention placeholders with kernel person ids resolve to platform users',
     { type: 'at', attrs: { type: 'user', id: 'u2' }, children: [] },
     { type: 'text', attrs: { content: ' 你好 [@p-unknown]' }, children: [] },
   ])
+  bot.config.markdown = false
+  await adapter.send({ chatId: 'qq:100|g-map' }, { text: `[@${personId}] 再来` })
+  assert.deepEqual(sent[1].content, [
+    { type: 'at', attrs: { type: 'user', id: 'u2' }, children: [] },
+    { type: 'text', attrs: { content: ' 再来' }, children: [] },
+  ])
+  assert.equal(sent[1].mentions, true)
+  assert.equal(bot.mentionMarkdown, undefined)
   fail = true
   await adapter.send({ chatId: 'qq:100|g-map' }, { text: `[@${personId}] 你好` })
-  assert.equal(sent[1].content, '@赖 你好')
-  assert.equal(bot.mentionMarkdown, undefined)
-  await core.stop()
-})
-
-test('QQ mentions fall back to plain text when markdown sending fails', async () => {
-  process.env.DSH_HOME = tempDir('ouk-dsh-im-at-fallback-')
-  const core = new OukCore(quiet)
-  await core.start()
-  const sent = []
-  const bot = { platform: 'qq', config: { markdown: false }, api: {} }
-  let failAs = 'throw'
-  const im = {
-    async send(chat, content, options) {
-      if (Array.isArray(content)) {
-        if (failAs === 'throw') throw new Error('markdown permission denied')
-        return { status: 'failed', error: 'markdown permission denied' }
-      }
-      sent.push({ chat, content, options })
-      return { status: 'confirmed', message: { key: `sent:${sent.length}` } }
-    },
-    bot() { return bot },
-    chat() { return { ref: { id: 'group:g1', type: 'group' } } },
-    async members() { return { data: [{ id: 'u2', name: '小红' }] } },
-  }
-  const ctx = fakeCtx(im)
-  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
-  await core.attachAdapter(adapter)
-  await adapter.send({ chatId: 'qq:100|g1' }, { text: '@小红 你好' })
-  assert.equal(sent[0].content, '@小红 你好')
-  assert.equal(bot.mentionMarkdown, undefined)
-  failAs = 'failed'
-  await adapter.send({ chatId: 'qq:100|g1' }, { text: '@小红 你好' })
-  assert.equal(sent[1].content, '@小红 你好')
+  assert.equal(sent[2].content, '@赖 你好')
   assert.equal(bot.mentionMarkdown, undefined)
   await core.stop()
 })
