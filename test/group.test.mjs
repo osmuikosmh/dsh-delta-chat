@@ -275,7 +275,7 @@ test('without a judge, every group window wakes the brain and labels candidates'
 })
 
 test('an unaddressed message right after the bot reply is treated as a reply without the judge', async () => {
-  const { core, conversation, group, sender } = await groupSetup('group-reply-')
+  const { core, conversation, group, sender, other } = await groupSetup('group-reply-')
   append(conversation, [{ role: 'me', text: '在呢，喊我干嘛', ts: Date.now() / 1000 }])
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
   await core.attachAdapter(adapter)
@@ -324,6 +324,18 @@ test('an unaddressed message right after the bot reply is treated as a reply wit
   await drain(engine, addressed.conversationKey)
   assert.equal(judgeCalls, 1)
   assert.equal(seen.length, 1)
+
+  append(conversation, [{ role: 'me', text: '刚说完一句', ts: Date.now() / 1000 }])
+  const otherDirected = core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-a', address: 'a@x', name: '小明' },
+    message: { id: 'reply-3', text: '@小红 你在吗', at: Date.now(), addressed: false, mentions: [{ id: 'u-b' }] },
+  })
+  await drain(engine, otherDirected.conversationKey)
+  assert.equal(judgeCalls, 2)
+  assert.equal(seen.length, 1)
+  assert.equal(core.person(other.id).name, '小红')
   await engine.stop()
   await core.stop()
 })
@@ -487,6 +499,15 @@ test('group judge prompt carries group memory, member profiles and pending messa
   })
   assert.match(replyPrompt, /紧接着机器人的上一条发言/)
   assert.match(replyPrompt, /回答或追问机器人/)
+  assert.match(GROUP_JUDGE_SYSTEM, /@ 或呼叫的是其他群成员/)
+  const mentionPrompt = buildGroupJudgePrompt({
+    core,
+    group,
+    policy: { keywords: [] },
+    pending: [{ role: 'friend', name: '小明', personId: sender.id, text: '@小红 还活着吗', addressed: false, mentions: [{ name: '小红', isSelf: false }] }],
+    trigger: 'message',
+  })
+  assert.match(mentionPrompt, /（@小红）/)
 
   let response = '{"wake":false,"reason":"只是普通闲聊"}'
   let seenPrompt = ''
