@@ -5,19 +5,41 @@ function cleanError(error) {
   return String(error?.message || error || '').replace(/\s+/g, ' ').slice(0, 300)
 }
 
-function selfIdOf(event) {
-  const id = event?.bot?.selfId
-  return id === undefined || id === null || id === '' ? null : String(id)
+function selfIdsOf(event) {
+  const bot = event?.bot || {}
+  const user = bot.user || {}
+  return new Set([
+    bot.selfId,
+    bot.unionOpenid,
+    user.id,
+    user.unionOpenid,
+    user.union_openid,
+  ].filter((value) => value !== undefined && value !== null && value !== '').map(String))
 }
 
-function isSelfUser(user, selfId) {
-  return selfId !== null && String(user?.id ?? '') === selfId
+function isSelfUser(user, event) {
+  const id = String(user?.id ?? '')
+  if (!id) return false
+  if (selfIdsOf(event).has(id)) return true
+  if (user?.isBot !== true) return false
+  const botName = String(event?.bot?.user?.name || '').trim()
+  return Boolean(botName) && String(user?.name || '').trim() === botName
 }
 
 function mentionUsers(event) {
   const users = Array.isArray(event?.message?.mentions?.users) ? event.message.mentions.users : []
-  const selfId = selfIdOf(event)
-  return users.filter((user) => user && user.id !== undefined && user.id !== null && !isSelfUser(user, selfId))
+  return users.filter((user) => user && user.id !== undefined && user.id !== null && !isSelfUser(user, event))
+}
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function replaceMention(text, user, event) {
+  const id = String(user?.id ?? '').trim()
+  if (!id) return text
+  const name = String(user?.name || event?.bot?.user?.name || '').trim()
+  return text.replace(new RegExp(`@${escapeRegExp(id)}`, 'gi'), name ? `@${name}` : '')
 }
 
 function memberOf(user) {
@@ -84,8 +106,11 @@ export function toOukEvent(event, members = []) {
   const ref = chat.ref || {}
   const sender = message.sender || {}
   const isGroup = ref.type !== 'direct'
+  const rawMentions = Array.isArray(message.mentions?.users) ? message.mentions.users : []
+  const selfMention = rawMentions.find((user) => user && isSelfUser(user, event)) || null
   const users = mentionUsers(event)
-  const text = commandText(message.command) ?? String(message.text ?? '')
+  let text = commandText(message.command) ?? String(message.text ?? '')
+  if (selfMention) text = replaceMention(text, selfMention, event)
   const quote = message.quote && typeof message.quote === 'object'
     ? {
       text: String(message.quote.text || ''),
@@ -124,7 +149,8 @@ export function toOukEvent(event, members = []) {
         address: String(user.id ?? ''),
         name: String(user.name || user.id || ''),
       })),
-      addressed: Boolean(message.addressed ?? ref.type === 'direct'),
+      addressed: Boolean(message.addressed ?? ref.type === 'direct')
+        || (isGroup && (Boolean(selfMention) || message.mentions?.self === true)),
     },
   }
 }
@@ -224,8 +250,7 @@ export class DshImAdapter {
     const message = event?.message
     if (!message) return false
     if (message.via === 'self' || message.sender?.self) return false
-    const selfId = selfIdOf(event)
-    if (selfId !== null && String(message.sender?.id ?? '') === selfId) return false
+    if (isSelfUser(message.sender, event)) return false
     if (event.source?.dispatch) return false
     return Boolean(commandText(message.command) ?? String(message.text ?? '').trim())
   }
@@ -243,9 +268,8 @@ export class DshImAdapter {
     try {
       const page = await im.members(chatId, undefined, 200)
       const raw = Array.isArray(page?.data) ? page.data : Array.isArray(page) ? page : []
-      const selfId = selfIdOf(event)
       const members = raw
-        .filter((user) => user && !isSelfUser(user, selfId))
+        .filter((user) => user && !isSelfUser(user, event))
         .map(memberOf)
       const result = members.length ? members : fallback
       this.memberCache.set(chatId, { members: result, until: now + (members.length ? MEMBER_TTL : MISSING_MEMBER_TTL) })

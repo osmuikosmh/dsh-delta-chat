@@ -137,6 +137,60 @@ test('toOukEvent keeps group metadata, sender, addressed and members', () => {
   assert.equal(mapped.sender.name, '小红')
 })
 
+test('a QQ full-mode mention of the bot is addressed and does not create a self member', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-self-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const sent = []
+  const im = fakeIm({ members: [], sent })
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  const engine = new Engine(core, {
+    brain: async () => null,
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  const selfOpenId = '2DB02CBA667C7CEBB886DC8C9E3F7493'
+  const event = eventOf({
+    bot: { selfId: '8720620788517842296', user: { id: '8720620788517842296', name: '深酱', isBot: true } },
+    message: {
+      key: 'qq:100|m-self',
+      chat: {
+        key: 'qq:100|g-self',
+        bot: 'qq:100',
+        ref: { id: 'g-self', type: 'group', name: '测试群' },
+        source: 'im-connector:bot-1',
+      },
+      sender: { id: 'u1', name: '小明', role: 'admin' },
+      text: `@${selfOpenId} /help`,
+      addressed: false,
+      mentions: {
+        self: false,
+        all: false,
+        users: [{ id: selfOpenId, name: '深酱', isBot: true, role: 'admin' }],
+      },
+    },
+  })
+  const mapped = toOukEvent(event, [])
+  assert.equal(mapped.message.addressed, true)
+  assert.equal(mapped.message.text, '@深酱 /help')
+  assert.deepEqual(mapped.message.mentions, [])
+  const result = await ctx.emit(event)
+  assert.deepEqual(result.outcome, { kind: 'handled', by: 'dsh-im' })
+  const conversation = core.conversation('dsh-im', 'qq:100|g-self')
+  const group = core.person(conversation.personId)
+  assert.equal(group.members.some((member) => member.name === '深酱'), false)
+  assert.equal(Object.values(core.state.people).some((person) => person.name === '深酱'), false)
+  assert.equal(Object.values(core.state.people).some((person) => person.name === '小明'), true)
+  await drain(engine, conversation.key)
+  assert.match(sent[0]?.content, /内核命令/)
+  assert.equal(conversation.history.length, 0)
+  await engine.stop()
+  await core.stop()
+})
+
 test('direct DSH IM message reaches Ouk core and the model reply is sent through im.send', async () => {
   process.env.DSH_HOME = tempDir('ouk-dsh-im-home-')
   const core = new OukCore(quiet)
