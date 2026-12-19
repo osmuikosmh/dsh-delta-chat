@@ -1,6 +1,6 @@
 # Ouk 架构：内核 + 聊天适配器
 
-> 适用于 2.0：仓库根目录是内核插件 `dsh-ouk-core`，`packages/delta` 是随包自带的 Delta Chat 适配器。1.x 的实现只保留在 git 历史里。
+> 适用于 2.0：仓库根目录是内核插件 `dsh-ouk-core`，`packages/delta` 和 `packages/dsh-im` 是随包自带的 Delta Chat 与 DSH IM 适配器。1.x 的实现只保留在 git 历史里。
 
 ## 1. 一句话
 
@@ -9,7 +9,7 @@
 
 ```
                ┌──────────────────────── Ouk core ─────────────────────────┐
-Delta Chat ──► │ adapter.receiveMessage() → 人(身份/指纹) → 会话 → 子智能体  │
+Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹) → 会话 → 子智能体  │
 (adapter)  ◄── │ ← outbound（回复 / 定时 / 主动 / 文件）                      │
                │ 数据：人、会话、记忆、提示词、定时、审计                      │
                └────────────────────────────────────────────────────────────┘
@@ -58,6 +58,9 @@ Delta Chat ──► │ adapter.receiveMessage() → 人(身份/指纹) → 会
     lib/tools.js   传输专有工具（relay/contacts/send_file/delete/chatlist/members/react）
     lib/commands.js 传输专有命令（//relay //status //delete，前缀由适配器声明）
     lib/client.js  设置页；自带的 Delta Chat 卡片也在这里注册（地址、邀请、中转、启停、设置字段）
+  packages/dsh-im/ dsh-ouk-dsh-im        随包自带的 DSH IM 桥接适配器
+    index.js       注册内核适配器 dsh-im
+    lib/adapter.js im/message 进水、消息/群成员映射、ctx.im.send 出水
 ```
 
 ## 4. 消息流水线

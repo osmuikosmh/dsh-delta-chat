@@ -1,7 +1,7 @@
 {
   "name": "dsh-ouk-core",
   "version": "2.0.0",
-  "description": "Ouk core: people, memory, prompts and conversations, with chat transports plugged in as adapters. Ships the Delta Chat adapter.",
+  "description": "Ouk core: people, memory, prompts and conversations, with chat transports plugged in as adapters. Ships the Delta Chat and DSH IM adapters.",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -12,7 +12,8 @@
     "./client": {
       "default": "./lib/client.js"
     },
-    "./packages/delta": "./packages/delta/index.js"
+    "./packages/delta": "./packages/delta/index.js",
+    "./packages/dsh-im": "./packages/dsh-im/index.js"
   },
   "files": [
     "index.js",
@@ -21,6 +22,7 @@
     "prompts",
     "skills",
     "packages/delta",
+    "packages/dsh-im",
     "docs",
     "README.md",
     "LICENSE"
@@ -40,7 +42,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --test test packages/delta/test"
+    "test": "node --test test packages/delta/test packages/dsh-im/test"
   },
   "license": "MIT",
   "private": false

@@ -7,7 +7,8 @@ description: 开发或调试 Ouk（dsh-ouk-core）内核与聊天适配器时用
 
 Ouk core (package `dsh-ouk-core`) is the 2.0 rewrite of the 1.x Delta Chat
 plugin: a transport-neutral **kernel** plus one **adapter** per messenger. The Delta Chat
-adapter lives in `packages/delta` (`dsh-ouk-delta-chat`). Use this skill when
+adapter lives in `packages/delta` (`dsh-ouk-delta-chat`), and the DSH IM bridge
+adapter lives in `packages/dsh-im` (`dsh-ouk-dsh-im`). Use this skill when
 building a new transport (QQ, WeChat, Telegram), adding a kernel tool or setting,
 touching the Ouk settings page, or debugging adapter lifecycle bugs.
 
@@ -145,7 +146,7 @@ recorded in history and may be summarized into group or member memory.
 - Message splitting: `parseReplyText` splits on blank lines and long lines
   (>90 chars); the agent must emit real newlines (U+2028/U+2029 break rendering).
 - Deduplicate streamed text against the final reply (`spoken.includes(line)`).
-- Tests: `node --test test packages/delta/test`; temp dirs come from `test/tmp.mjs`
+- Tests: `node --test test packages/delta/test packages/dsh-im/test`; temp dirs come from `test/tmp.mjs`
   (`~/temp`, never `/tmp` on Termux).
 
 ## Where to read more

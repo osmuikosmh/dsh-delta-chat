@@ -1,12 +1,12 @@
 # Ouk core
 
-Ouk core（`dsh-ouk-core`）是 DSH 的聊天人格内核：人、身份、会话、历史、记忆、心情、提示词、日程、命令、设置页都在这里。真正的聊天传输由**适配器**接入，仓库自带一个 Delta Chat 适配器（`packages/delta`，插件条目 id `dsh-ouk-delta-chat`）。QQ、微信、Telegram 之类的传输按同一份契约另写适配器即可。
+Ouk core（`dsh-ouk-core`）是 DSH 的聊天人格内核：人、身份、会话、历史、记忆、心情、提示词、日程、命令、设置页都在这里。真正的聊天传输由**适配器**接入，仓库自带 Delta Chat 适配器（`packages/delta`，插件条目 id `dsh-ouk-delta-chat`）和 DSH IM 桥接适配器（`packages/dsh-im`，插件条目 id `dsh-ouk-dsh-im`）。QQ、微信、Telegram 之类的传输按同一份契约另写适配器，或通过 DSH IM 接入。
 
 数据只有一份，放在 `~/.dsh/ouk/`；换 profile 不换数据。
 
 ## 安装
 
-从仓库安装（仓库根目录就是内核插件，Delta 适配器随包带上）：
+从仓库安装（仓库根目录就是内核插件，Delta Chat 与 DSH IM 适配器随包带上）：
 
 ```bash
 pnpm dsh plugin add /path/to/dsh_ext
@@ -21,9 +21,13 @@ pnpm dsh plugin add /path/to/dsh_ext
 "dsh": { "profile": { "bundles": ["dsh-ouk-core"] } }
 ```
 
-重启 DSH 后，设置页里出现 `Ouk core` 卡片（核心 / 用户 / 提示词 / 记忆 / 时间 / 适配器 六个 Tab），`适配器` Tab 里是自带的 Delta Chat。
+重启 DSH 后，设置页里出现 `Ouk core` 卡片（核心 / 用户 / 提示词 / 记忆 / 时间 / 适配器 六个 Tab），`适配器` Tab 里是自带的 Delta Chat 和 DSH IM。DSH IM 尚未安装/启用时，DSH IM 适配器显示“等待 DSH IM 服务”，不会影响 Ouk 和 Delta Chat。
 
 第一次启动时如果发现旧的 `~/.dsh/delta-chat/`（1.x 单体插件的数据），会**复制**到 `~/.dsh/ouk/`（源目录不动）。可以先看迁移计划：`ouk_migrate`（默认 dryRun）。
+
+### 通过 DSH IM 接入 QQ
+
+Ouk 不直接实现 QQ 协议；DSH IM 适配器监听 DSH IM 的 `im/message`，用 `ctx.im.send` 回复。先在 DSH 里安装并启用 DSH IM bundle，再在 IM 机器人页面创建 QQ 机器人（扫码或填写凭据）。**不要在机器人的分派设置里选择 DSH agent**：分派留空时 DSH 不自动回复，消息会交给 Ouk；如果给机器人配置了 `dispatch`，Ouk 适配器会跳过该机器人的消息，让 DSH 自己处理。当前桥接只传文本，文件、已读、输入中、联系人和 RPC 能力都未开放。DSH IM 自带的会话命令（`/stop`、`/clear`、`/new`、`/status`、`/help`）可能先于 Ouk 处理；Ouk 的其他命令如 `/pair`、`/people`、`/delete` 不受影响，遇到 `/help`、`/status` 被 DSH 接走时可用 `!help`、`!status`。
 
 ### 从 1.x 升级
 
@@ -37,13 +41,14 @@ pnpm dsh plugin add /path/to/dsh_ext
 
 | 路径 | 内容 |
 |---|---|
-| `index.js`、`cordis.patch.yml` | 内核插件入口与 bundle 补丁（同时插入内核和自带的 Delta 适配器） |
+| `index.js`、`cordis.patch.yml` | 内核插件入口与 bundle 补丁（同时插入内核、Delta Chat 和 DSH IM 适配器） |
 | `lib/` | 内核：`core.js`（状态/适配器/设置/审计）、`engine.js`（回合流水线）、`brain.js`（子智能体）、`persona.js`（提示词）、`judge.js`（好友写入审核）、`api.js`（设置页后端）、`client.js`（设置页 UI） |
 | `test/` | 内核测试（`node --test test`） |
 | `skills/ouk-adapter-dev/` | 适配器开发 skill 的源文件（设置页「核心」里点「安装 skill」会复制到 `~/.dsh/skills/`） |
 | `prompts/` | 默认的 `persona.md` 与 `limits.md`（首次启动复制到用户数据目录） |
 | `docs/` | 架构、适配器契约、开发、发布 |
 | `packages/delta/` | 自带的 Delta Chat 适配器（账号、收发、附件、中转站、RPC） |
+| `packages/dsh-im/` | 自带的 DSH IM 桥接适配器（`im/message` 进水、`ctx.im.send` 出水；QQ 等平台由 DSH IM 提供） |
 
 ## 能做什么
 
@@ -55,11 +60,11 @@ pnpm dsh plugin add /path/to/dsh_ext
 - **日程**：定时或周期消息，到点由内核唤醒模型，按当时情况决定说什么（也可以选择不说）。
 - **命令**：命令前缀由适配器自己声明（Delta Chat 当前是内核 `/`、适配器 `//`）；命令和命令回复都不进原文记录。群内命令必须点名或引用机器人，例如 `深酱，/help` 或 `@深酱 /help`；第二层命令判断模型识别具体命令后，由内核校验命令存在性和主人权限，再执行并直接回复。未点名的命令不会执行。
 - **删除用户**：设置页「用户」Tab 每张用户卡片有删除按钮，第一次点击进入确认，第二次选择“仅删适配器联系人”或“适配器 + 内核都删”才开始；聊天里的 `/delete` 同样先预览、再带 `confirm` 执行。内核删除时会通知该用户绑定的适配器删除对应联系人，并清理会话、日程、群成员引用和人员目录。
-- **适配器**：设置页里逐个开关；内核总开关关掉时所有适配器暂停，打开后按原开关恢复。
+- **适配器**：设置页里逐个开关；内核总开关关掉时所有适配器暂停，打开后按原开关恢复。DSH IM 桥接只接管没有在 DSH IM 里配置分派 agent 的机器人（没有 `dispatch` 的接纳规则）；已配置分派会话的机器人仍由 DSH 自己回答，Ouk 不抢消息。桥接目前只传文本消息。
 
 ## 命令
 
-命令前缀由适配器声明，内核不内置任何前缀。Delta Chat 适配器当前声明内核命令用 `/`（也接受全角 `／`），适配器命令用 `//`（也接受 `／／`）；下表按 Delta Chat 的前缀书写。
+命令前缀由适配器声明，内核不内置任何前缀。Delta Chat 适配器当前声明内核命令用 `/`（也接受全角 `／`），适配器命令用 `//`（也接受 `／／`）；DSH IM 适配器声明内核命令用 `/`（也接受全角 `／`，另支持 `!`/`！` 作为避开 DSH IM 自身命令的备用前缀），没有自己的适配器命令。下表按 Delta Chat 的前缀书写。
 
 | 命令 | 作用 |
 |---|---|
@@ -97,7 +102,7 @@ Delta 适配器自己的工具：`ouk_contacts`、`ouk_relay`、`ouk_owner`、`o
 ## 开发与测试
 
 ```bash
-node --test test packages/delta/test   # 单元测试
+node --test test packages/delta/test packages/dsh-im/test   # 单元测试
 node --test test/api.test.mjs          # 只跑设置页接口
 ```
 

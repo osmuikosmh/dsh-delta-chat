@@ -1,6 +1,7 @@
-# One bundle, two components: the kernel plus the Delta Chat transport it
-# ships with. The adapter is loaded straight from this package's directory, so
-# a single install works even when linked packages do not get dependencies.
+# One bundle, three components: the kernel plus the Delta Chat and DSH IM
+# transports it ships with. Adapters are loaded straight from this package's
+# directory, so a single install works even when linked packages do not get
+# dependencies.
 - insert:
     - id: dsh-ouk-core
       name: dsh-ouk-core
@@ -12,3 +13,7 @@
       inject: [oukCore]
       config:
         displayName: 大肥鱼
+
+    - id: dsh-ouk-dsh-im
+      name: dsh-ouk-core/packages/dsh-im
+      inject: [oukCore]

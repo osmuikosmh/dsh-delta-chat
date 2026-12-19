@@ -1,0 +1,292 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { tempDir } from '../../../test/tmp.mjs'
+
+const { OukCore } = await import('../../../lib/core.js')
+const { Engine } = await import('../../../lib/engine.js')
+const { DshImAdapter, toOukEvent } = await import('../lib/adapter.js')
+const { apply, name } = await import('../index.js')
+const { drain } = await import('../../../test/adapters/loopback.mjs')
+
+const quiet = { logger: { warn() {}, info() {} } }
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
+
+function fakeCtx(im, options = {}) {
+  const handlers = []
+  return {
+    get(service) { return service === 'im' ? im : undefined },
+    on(event, handler, opts) {
+      if (event !== 'im/message') return () => {}
+      handlers.push({ handler, opts })
+      return () => {
+        const index = handlers.findIndex((item) => item.handler === handler)
+        if (index >= 0) handlers.splice(index, 1)
+      }
+    },
+    handlers,
+    async emit(event) {
+      const entry = handlers[handlers.length - 1]
+      if (!entry) throw new Error('no im/message listener')
+      let nextCalls = 0
+      const next = async () => {
+        nextCalls += 1
+        return { kind: 'ignored', reason: 'next' }
+      }
+      const outcome = await entry.handler(event, next)
+      return { outcome, nextCalls }
+    },
+  }
+}
+
+function fakeIm({ members = [], sent = [] } = {}) {
+  return {
+    sent,
+    async send(chat, content, options) {
+      sent.push({ chat, content, options })
+      return { status: 'confirmed', message: { key: `sent:${sent.length}` } }
+    },
+    async members() { return { data: members } },
+  }
+}
+
+function eventOf({
+  overrides = {},
+  message: messageOverrides = {},
+  source: sourceOverrides = {},
+  bot: botOverrides = {},
+} = {}) {
+  const message = {
+    key: 'qq:100|m1',
+    chat: {
+      key: 'qq:100|c1',
+      bot: 'qq:100',
+      ref: { id: 'c1', type: 'direct', name: '老板' },
+      source: 'im-connector:bot-1',
+    },
+    sender: { id: 'u1', name: '小明' },
+    text: 'hello',
+    time: 1700000000000,
+    mentions: { self: false, all: false, users: [] },
+    addressed: true,
+    via: 'platform',
+    ...messageOverrides,
+  }
+  return {
+    message,
+    ...overrides,
+    source: { id: 'im-connector:bot-1', bot: 'qq:100', writable: true, store: 'all', ...sourceOverrides },
+    bot: { id: 'qq:100', platform: 'qq', adapterName: 'qq', selfId: 'bot-self', ...botOverrides },
+  }
+}
+
+test('toOukEvent maps direct chats, commands and mentions', () => {
+  const event = eventOf({
+    message: {
+      text: '@Bot /help me',
+      command: { name: 'help', rawInput: ' me' },
+      mentions: { self: true, all: false, users: [{ id: 'bot-self', name: 'Bot' }, { id: 'u2', name: '小红' }] },
+      quote: { key: 'qq:100|m0', sender: { id: 'u2', name: '小红' }, text: '上一句' },
+    },
+  })
+  const mapped = toOukEvent(event, [])
+  assert.equal(mapped.adapterId, 'dsh-im')
+  assert.equal(mapped.chat.id, 'qq:100|c1')
+  assert.equal(mapped.chat.isGroup, false)
+  assert.equal(mapped.sender.address, 'u1')
+  assert.equal(mapped.message.text, '/help me')
+  assert.equal(mapped.message.addressed, true)
+  assert.deepEqual(mapped.message.mentions, [{ id: 'u2', address: 'u2', name: '小红' }])
+  assert.deepEqual(mapped.message.quote, {
+    text: '上一句',
+    messageId: 'qq:100|m0',
+    authorId: 'u2',
+    author: '小红',
+  })
+})
+
+test('toOukEvent keeps group metadata, sender, addressed and members', () => {
+  const event = eventOf({
+    message: {
+      key: 'qq:100|m2',
+      chat: {
+        key: 'qq:100|g1',
+        bot: 'qq:100',
+        ref: { id: 'g1', type: 'group', name: '周末群' },
+        source: 'im-connector:bot-1',
+      },
+      sender: { id: 'u2', name: '小红' },
+      text: '我也怕冷',
+      addressed: false,
+      mentions: { self: false, all: false, users: [] },
+    },
+  })
+  const members = [
+    { id: 'u1', address: 'u1', name: '小明' },
+    { id: 'u2', address: 'u2', name: '小红' },
+  ]
+  const mapped = toOukEvent(event, members)
+  assert.equal(mapped.chat.isGroup, true)
+  assert.equal(mapped.chat.name, '周末群')
+  assert.deepEqual(mapped.chat.members, members)
+  assert.equal(mapped.message.addressed, false)
+  assert.equal(mapped.sender.name, '小红')
+})
+
+test('direct DSH IM message reaches Ouk core and the model reply is sent through im.send', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-home-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const sent = []
+  const im = fakeIm({ sent })
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  const engine = new Engine(core, {
+    brain: async (message) => `echo:${message.message.text}`,
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+
+  const event = eventOf({ message: { text: '你好' } })
+  const result = await ctx.emit(event)
+  assert.deepEqual(result.outcome, { kind: 'handled', by: 'dsh-im' })
+  assert.equal(result.nextCalls, 0)
+
+  const conversation = core.conversation('dsh-im', 'qq:100|c1')
+  assert.ok(conversation)
+  await drain(engine, conversation.key)
+  assert.equal(conversation.history[0].role, 'friend')
+  assert.equal(conversation.history[0].text, '你好')
+  assert.equal(sent[0].chat, 'qq:100|c1')
+  assert.equal(sent[0].content, 'echo:你好')
+  assert.equal(core.adapters.get('dsh-im').state, 'up')
+
+  const help = await ctx.emit(eventOf({
+    message: {
+      key: 'qq:100|m2',
+      text: '@Bot /help',
+      command: { name: 'help', rawInput: '' },
+      mentions: { self: true, all: false, users: [{ id: 'bot-self', name: 'Bot' }] },
+    },
+  }))
+  assert.deepEqual(help.outcome, { kind: 'handled', by: 'dsh-im' })
+  await drain(engine, conversation.key)
+  assert.match(sent.at(-1).content, /\/pair/)
+  assert.equal(conversation.history.length, 2)
+  await core.stop()
+})
+
+test('group messages deliver members, mention linkage and unaddressed context', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-group-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const im = fakeIm({
+    members: [
+      { id: 'bot-self', name: 'Bot' },
+      { id: 'u1', name: '小明' },
+      { id: 'u2', name: '小红' },
+    ],
+  })
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  const event = eventOf({
+    message: {
+      key: 'qq:100|m2',
+      chat: {
+        key: 'qq:100|g1',
+        bot: 'qq:100',
+        ref: { id: 'g1', type: 'group', name: '周末群' },
+        source: 'im-connector:bot-1',
+      },
+      sender: { id: 'u1', name: '小明' },
+      text: '我挺怕冷的 @小红',
+      addressed: false,
+      mentions: { self: false, all: false, users: [{ id: 'u2', name: '小红' }] },
+    },
+  })
+  const result = await ctx.emit(event)
+  assert.deepEqual(result.outcome, { kind: 'handled', by: 'dsh-im' })
+
+  const conversation = core.conversation('dsh-im', 'qq:100|g1')
+  assert.equal(conversation.isGroup, true)
+  const group = core.person(conversation.personId)
+  assert.equal(group.kind, 'group')
+  assert.deepEqual(group.members.map((member) => member.externalId).sort(), ['u1', 'u2'])
+  assert.equal(core.status().groups, 1)
+  const mention = core.person(group.members.find((member) => member.externalId === 'u2').personId)
+  assert.equal(mention.name, '小红')
+  assert.equal(conversation.lastSenderName, '小明')
+  await core.stop()
+})
+
+test('self messages, DSH-dispatched chats and empty text stay out of Ouk', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-skip-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const ctx = fakeCtx(fakeIm())
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+
+  const cases = [
+    eventOf({ message: { sender: { id: 'bot-self', name: 'Bot', self: true } } }),
+    eventOf({ message: { via: 'self' } }),
+    eventOf({ source: { dispatch: { agentPreset: 'default', provider: 'p', model: 'm', cwd: '/' } } }),
+    eventOf({ message: { text: '' } }),
+  ]
+  for (const event of cases) {
+    const result = await ctx.emit(event)
+    assert.deepEqual(result.outcome, { kind: 'ignored', reason: 'next' })
+    assert.equal(result.nextCalls, 1)
+  }
+  assert.equal(Object.keys(core.state.conversations).length, 0)
+  await core.stop()
+})
+
+test('missing DSH IM service leaves the adapter waiting and send reports it', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-waiting-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const ctx = fakeCtx(null)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  assert.equal(adapter.addr, '等待 DSH IM 服务')
+  assert.equal(core.adapters.get('dsh-im').state, 'up')
+  await assert.rejects(() => adapter.send({ chatId: 'c' }, { text: 'hi' }), /DSH IM 服务不可用/)
+  await core.stop()
+})
+
+test('the plugin announces itself as the built-in dsh-im adapter', () => {
+  let registered = null
+  const core = {
+    audit() {},
+    registerAdapter(id, factory) {
+      registered = { id, factory }
+      return () => {}
+    },
+  }
+  const ctx = {
+    oukCore: core,
+    logger: quiet.logger,
+    effect(fn) { fn() },
+  }
+  const adapter = apply(ctx, {})
+  assert.equal(name, 'dsh-ouk-dsh-im')
+  assert.equal(registered.id, 'dsh-im')
+  assert.equal(adapter.id, 'dsh-im')
+  assert.deepEqual(adapter.commandPrefixes(), { kernel: ['/', '／', '!', '！'], adapter: [] })
+})
+
+test('the bundle and package manifest include the DSH IM adapter', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+  const patch = fs.readFileSync(path.join(ROOT, 'cordis.patch.yml'), 'utf8')
+  assert.equal(manifest.exports['./packages/dsh-im'], './packages/dsh-im/index.js')
+  assert.ok(manifest.files.includes('packages/dsh-im'))
+  assert.match(manifest.scripts.test, /packages\/dsh-im\/test/)
+  assert.match(patch, /id: dsh-ouk-dsh-im/)
+  assert.match(patch, /name: dsh-ouk-core\/packages\/dsh-im/)
+})

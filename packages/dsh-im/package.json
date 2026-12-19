@@ -1,0 +1,21 @@
+{
+  "name": "dsh-ouk-dsh-im",
+  "version": "2.0.0",
+  "description": "DSH IM transport bridge for the Ouk core: receives DSH IM messages and sends replies through the IM host.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./lib/*": "./lib/*",
+    "./adapter": "./lib/adapter.js"
+  },
+  "files": [
+    "index.js",
+    "lib"
+  ],
+  "peerDependencies": {
+    "dsh-ouk-core": "^2.0.0"
+  },
+  "license": "MIT",
+  "private": false
+}

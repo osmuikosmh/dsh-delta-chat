@@ -24,6 +24,14 @@
 - Delta Chat 没有可靠的原生 @ 提及结构：Delta 适配器把正文中出现机器人当前显示名（`core.displayName()`，以及适配器配置的 `displayName`；纯英文名按词边界匹配）视为直接点名，设置 `addressed: true`，不需要输入 `@`；引用机器人消息和可用的结构化 mentions 仍照常识别。
 - 群实体不参与主人绑定、用户列表、合并，也不会出现在设置页的用户列表中；成员仍各自是独立的人。
 
+### DSH IM 桥接语义
+
+- `packages/dsh-im` 是第二个内置适配器（`dsh-im`，插件条目 `dsh-ouk-dsh-im`）。它不直接连接 QQ，而是监听 DSH IM 的 `im/message` waterfall，用 `core.receiveMessage` 交给 Ouk，再用 `ctx.im.send` 回复；QQ/飞书等平台由 DSH IM 的 connector 提供。
+- 只接管 `event.source.dispatch` 不存在的来源：机器人在 DSH IM 里没配置分派 agent 时由 Ouk 回答；配置了 `dispatch` 的机器人继续由 DSH 处理，桥接调用 `next()` 让出消息。监听用 `prepend:true` 注册，尽量先于 DSH 的 session-commands 处理接管聊天；同一消息重派时由 Ouk 的 `adapterId+chatId+messageId` 去重。
+- `chat.id` 用 `message.chat.key`（含 bot id，避免不同机器人串会话），`sender.address` 用 `message.sender.id`；`chat.isGroup` 对 `group`/`topic` 为真。群成员优先用 `ctx.im.members` 读取并排除机器人自身，失败时回退到消息里被提及的用户；`addressed` 直接取 DSH IM 的 `message.addressed`。
+- DSH IM 会把 `@bot /command` 解析到 `message.command`（`message.text` 仍含提及）；桥接在 `command` 存在时重建 `/${name}${rawInput}` 作为 Ouk 文本，否则用 `message.text`。桥接声明内核前缀 `/`、`／`、`!`、`！`，没有适配器命令（DSH IM 的 session-commands 若先接住 `/help`、`/status`，可用 `!help`、`!status` 绕过冲突）。`send` 调用 `ctx.im.send(chatId, text, quote ? { quote: replyTo } : {})`，只支持文本，`capabilities.files/typing/readReceipts/contacts/rpc/reactions` 均为 false。
+- 当前 DSH IM 服务未安装或未启用时，内置适配器仍能启动并显示“等待 DSH IM 服务”，不拖累 Ouk/Delta Chat；`send` 会明确报服务不可用。
+
 ## 2. 适配器接口
 
 ```js
@@ -59,7 +67,7 @@
 
 ## 4. 当前实现状态
 
-见 `TASKS-ouk.md`：内核侧（人/会话/历史/记忆/调度/工具挂载/主人闸门/传输中立提示词）已具备；Delta 适配器已实现 `send/sendFile/typing/markRead/deleteMessages/deleteUser/rpcCall`；**缺**的是把 1.x 的适配器工具（relay、welcome、pair、delete、move、send_file 指令）搬进 `packages/delta`，以及 QQ/微信骨架。
+见 `TASKS-ouk.md`：内核侧（人/会话/历史/记忆/调度/工具挂载/主人闸门/传输中立提示词）已具备；Delta 适配器已实现 `send/sendFile/typing/markRead/deleteMessages/deleteUser/rpcCall`；DSH IM 适配器（`packages/dsh-im`）已实现文本收发、群聊 `members`/`addressed` 映射和 DSH IM 命令重建；**缺**的是把 1.x 的适配器工具（relay、welcome、pair、delete、move、send_file 指令）搬进 `packages/delta`，以及直接 QQ/微信传输骨架。DSH IM 适配器当前不支持文件、输入中、已读、联系人和 RPC。
 
 ## 工具、命令与配对
 

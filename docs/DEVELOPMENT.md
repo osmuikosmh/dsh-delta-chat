@@ -24,6 +24,7 @@
   test/           内核测试
   skills/         随包 skill（ouk-adapter-dev）
 packages/delta/   dsh-ouk-delta-chat    Delta Chat 适配器（随内核一起分发）
+packages/dsh-im/  dsh-ouk-dsh-im        DSH IM 桥接适配器（随内核一起分发，需 DSH IM bundle）
 docs/             架构、契约、开发文档
 scripts/          真实传输冒烟：e2e-real.mjs / e2e-receive.mjs
 ```
@@ -32,24 +33,24 @@ scripts/          真实传输冒烟：e2e-real.mjs / e2e-receive.mjs
 
 ```bash
 pnpm dsh plugin add /path/to/dsh_ext
-# 或者手动 link 仓库根目录（它自带 packages/delta 适配器）
+# 或者手动 link 仓库根目录（它自带 packages/delta、packages/dsh-im 适配器）
 "dependencies": { "dsh-ouk-core": "link:/path/to/dsh_ext" }
 ```
 
 启动后：
 
-- 设置页出现「Ouk core」与「Delta Chat 适配器」卡片；
+- 设置页出现「Ouk core」以及「Delta Chat 适配器」「DSH IM 适配器」卡片；
 - 数据落在 `~/.dsh/ouk/`（`DSH_HOME` 可改根）；
 - 服务名 `oukCore`，适配器用 `ctx.get('oukCore').attachAdapter(adapter)` 注册。
 
 **改完客户端（`lib/client.js`）要重启 DSH 进程再刷新页面**，热更新不覆盖设置页。
 
-安装后的 profile 里只需要 `dsh-ouk-core` 一个包：`cordis.patch.yml` 的第二行用子路径 `dsh-ouk-core/packages/delta`（导出到 `packages/delta/index.js`）把自带适配器作为独立插件条目加载（插件页能看到它），设置页里的 Delta 卡片由内核的客户端 bundle 注册；`packages/delta` 随包分发，不作为单独的 npm 依赖。
+安装后的 profile 里只需要 `dsh-ouk-core` 一个包：`cordis.patch.yml` 用子路径 `dsh-ouk-core/packages/delta` 和 `dsh-ouk-core/packages/dsh-im` 把两个自带适配器作为独立插件条目加载（插件页能看到它们），设置页里的适配器卡片由内核的客户端 bundle 注册；这两个 packages 随包分发，不作为单独的 npm 依赖。
 
 ## 4. 测试
 
 ```bash
-npm test                                  # test + packages/delta/test
+npm test                                  # test + packages/delta/test + packages/dsh-im/test
 node --test test/api.test.mjs             # 单文件
 node scripts/e2e-real.mjs                 # 真账号启动：起适配器、读地址/邀请、停
 node scripts/e2e-receive.mjs              # 两个临时账号 secure join 后收发一轮
