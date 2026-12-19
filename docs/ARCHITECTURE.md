@@ -117,7 +117,7 @@ adapter #loop（get_next_msgs）
 
 ```
 ~/.dsh/ouk/                     内核
-  state.json                    人、会话、原文、定时、对话模型预设、seen、pairCode
+  state.json                    人、会话、原文、定时、seen、pairCode
   settings.json                 设置（类型化，见 lib/settings.js）
   prompts/persona.md, limits.md, style.md  可热改的提示词文件
   prompts/persona.en.md, limits.en.md  英文翻译缓存（源文件改动后后台重新生成）
@@ -135,7 +135,7 @@ adapter #loop（get_next_msgs）
 
 `Ouk core` 卡片 + 顶部 Tab：**核心 / 用户 / 提示词 / 记忆 / 时间 / 适配器**。
 
-- 核心：状态、数据目录、主人、人数、会话数、模型与推理档位、对话模型预设（命名组合可保存、套用和删除，存在 `state.json`）、设置字段；
+- 核心：状态、数据目录、主人、人数、会话数、模型与推理档位、设置字段；
 - 用户：每个用户一张卡（主人标记、身份地址、单独模型、合并身份）；
 - 提示词：persona/style 两个文件编辑；
 - 记忆：按人列出 `ouk_note` 写的笔记与长期记忆，可编辑；
