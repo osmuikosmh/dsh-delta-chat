@@ -34,6 +34,24 @@ test('attachAdapter starts the adapter and reports it up', async () => {
   await c.stop()
 })
 
+test('incoming messages request a workspace title refresh', async () => {
+  freshHome()
+  const c = new OukCore(quiet)
+  await c.start()
+  const seen = []
+  c.workspaceTitleHook = async (personId) => { seen.push(personId) }
+  const message = c.receiveMessage({
+    adapterId: 'echo',
+    chat: { id: 'c1', name: 'Demo' },
+    sender: { id: 'u1', address: 'a@b', name: 'A' },
+    message: { id: 'm1', text: 'hello', at: 123 },
+  })
+  await Promise.resolve()
+  assert.equal(message.personId, c.conversation('echo', 'c1').personId)
+  assert.deepEqual(seen, [message.personId])
+  await c.stop()
+})
+
 test('a failing adapter does not take the core down', async () => {
   freshHome()
   const c = new OukCore(quiet)

@@ -77,7 +77,30 @@ test('a person workspace is named OC · 名字(适配器 · 会话ID)', () => {
       'delta-chat:14': { personId: 'p1', adapterId: 'delta-chat', chatId: '14', lastIncomingAt: 9 },
     } },
   }
-  assert.equal(personWorkspaceTitle(core, { id: 'p1', name: 'osmuikosmh' }), 'OC · osmuikosmh(Delta Chat · 12)')
+  assert.equal(personWorkspaceTitle(core, { id: 'p1', name: 'osmuikosmh' }), 'OC · osmuikosmh(Delta Chat · 14)')
+})
+
+test('workspace title follows the newest adapter and can refresh live', async () => {
+  const { personWorkspaceTitle, refreshWorkspaceTitle } = sessions
+  const workspace = {
+    path: '/r/people/p1/workspace',
+    title: 'old',
+    async setTitle(title) { this.title = title },
+  }
+  const registry = { list: () => [workspace] }
+  const ctx = { get: (name) => (name === 'workspaceRegistry' ? registry : null) }
+  const core = {
+    adapterLabel: (id) => (id === 'delta-chat' ? 'Delta Chat' : id === 'dsh-im' ? 'QQ' : id),
+    person: (id) => ({ id, name: 'osmuikosmh' }),
+    state: { conversations: {
+      'delta-chat:14': { personId: 'p1', adapterId: 'delta-chat', chatId: '14', lastIncomingAt: 5 },
+      'dsh-im:qq:1|user:1': { personId: 'p1', adapterId: 'dsh-im', chatId: '14', lastIncomingAt: 9 },
+    } },
+    audit() {},
+  }
+  assert.equal(personWorkspaceTitle(core, { id: 'p1', name: 'osmuikosmh' }), 'OC · osmuikosmh(QQ · 14)')
+  assert.equal(await refreshWorkspaceTitle(ctx, core, 'p1'), true)
+  assert.equal(workspace.title, 'OC · osmuikosmh(QQ · 14)')
 })
 
 test('without a conversation the title still names the person', () => {

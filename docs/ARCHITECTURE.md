@@ -86,7 +86,7 @@ adapter #loop（get_next_msgs）
 ```
 
 子智能体（`AgentBridge`）按「人」建，`cwd = people/<personId>/workspace`，
-`sessionTurns` 轮后换新会话；记忆压缩用独立只读会话（`ouk-memory`）。
+`sessionTurns` 轮后换新会话；记忆压缩用独立只读会话（`ouk-memory`）。工作区标题取该人 `lastIncomingAt` 最新的会话，因而跟随最后使用的适配器，并在新消息到达时刷新 workspace 标题。主动唤醒（日程）在到期时按同一“最新活跃会话”解析实际目标，模型中途输出的流式文本也会发出；最终 `[不回]` 不会吞掉已经说出的文本。
 
 ## 5. 身份与权限
 

@@ -75,4 +75,4 @@ node --test test packages/delta/test
 
 - 1.x 的 `delta_chat_start/stop` 映射成内核总开关（`ouk_start` / `ouk_stop`）；适配器启停走设置页开关。
 - 好友的 shell 与文件访问被限制在自己的工作区；`/etc`、`/sdcard`、`~/.dsh` 等路径在判断模型之前就被拒绝。
-- 会话标题为 `[对话] <最新一句>`，工作区标题为 `OC · 名字(适配器 · 会话ID)`。
+- 会话标题为 `[对话] <最新一句>`，工作区标题为 `OC · 名字(适配器 · 会话ID)`（适配器以最后使用的为准）。
