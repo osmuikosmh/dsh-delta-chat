@@ -219,3 +219,17 @@ test('the core page offers DSH agent presets like the IM connector', () => {
   assert.match(source, /portal: false/)
   assert.doesNotMatch(source, /portal: true/)
 })
+
+test('memory tab shows merged source users and labels each source transcript', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /const mergedUserLabel = \(person\) =>/)
+  assert.match(source, /names\.join\(" · "\)/)
+  assert.match(source, /title: mergedUserLabel\(person\)/)
+  assert.match(source, /function HistorySourceList\(/)
+  assert.match(source, /source\.name\} · \$\{TEXTS\.history\}/)
+  assert.match(source, /mergedUsers: person\.mergedUsers \|\| \[\]/)
+  assert.match(source, /conversationKey: entry\.conversationKey/)
+  assert.match(source, /conversationKey: editing\.conversationKey/)
+  assert.match(source, /const historyEntryKey = \(entry\) =>/)
+  assert.match(source, /items\.find\(\(item\) => historyEntryKey\(item\) === key\)/)
+})

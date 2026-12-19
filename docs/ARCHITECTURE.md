@@ -95,7 +95,7 @@ adapter #loop（get_next_msgs）
 - **群聊调度**：`engine` 用 `conversation.groupThoughtSeq` 记录上次思考到的历史序号，用 `conversation.groupJudgeSeq` 记录上次交给判断模型评估的历史序号；未被点名且未命中关键词的消息只入历史、不调用大脑。群实体上的 `groupPolicy = {thinkEvery, keywords, reason, version, updatedAt, stats}` 决定批大小和一级关键词。第一层只决定何时把候选消息送入第二层：被 @/点名或引用、命中关键词时跳过等待立即送入，其他消息累计到 `thinkEvery` 条后再送入；第一层不再直接唤醒主模型。第二层由 `lib/group-judge.js` 调用 utility 判断模型，把群聊名、成员、群记忆/关系、群 lessons、本批发言者和被提及成员的画像/相关记忆以及待处理消息交给它，只返回 `{"wake":false,"reason":"..."}` 这样的 JSON，不直接回复群成员。判断模型会收到触发来源（点名、关键词或批量）；点名可能是名字误匹配、关键词也只是候选信号，是否唤醒仍由判断模型决定。判断模型否决时推进 `groupJudgeSeq` 并继续缓冲（点名/关键词也一样），放行才把整批交给 `brain`。判断模型配置缺失、调用失败或输出不可解析时默认放行，保证不丢消息。群反思会把当前策略和统计（含判断模型调用/放行/否决次数）交给 utility 模型，允许它返回 `policy` 自行调整 `thinkEvery`（1–30）和关键词（0–12 个），应用时做范围、去重和威胁词校验。
 - **群内命令**：只有被点名或引用机器人（`message.addressed === true`）的群消息才进入命令处理；`engine` 用 `commandFromText(...,{anywhere:true})` 或命令名/别名提示找候选（如 `深酱，/help`、`@深酱 查一下状态`），未点名的 `/help` 只当普通群消息。候选消息在 appendIncoming 之前交给 `judgeGroupCommand`，prompt 包含群/成员上下文和 `commandCatalog(core,adapterId)` 的可用命令；模型只返回 `{"command":null}` 或 `{"command":{"scope","name","arg"}}`，不直接执行。内核用 `resolveCommand` 确认命令存在，再由 `runCommandSpec` 复用 `runResolved` 做主人权限校验、执行和回复（`remember:false`）；这样命令消息和回复都不进历史，也不会进入群记忆。模型判为普通聊天时回到正常的点名/关键词/缓冲流程；模型不可用或输出不可解析时，显式前缀命令回退为确定性解析执行。
 - **主人**：启动不自动生成配对码；任何人用当前适配器前缀执行 pair 命令才生成 60 秒有效的 `pairCode`（设置页显示，未过期前重复执行保持同一码），在聊天里带六位码绑定，错 5 次锁 10 分钟。
-- **跨适配器合并用户**：merge 命令为当前用户生成 60 秒匹配码（每个用户同时只有一个未过期码）；另一个适配器上的用户带六位码执行 merge 后两个 person 记录合并（生成者保留 id，身份/会话/记忆/工作区文件并入）。
+- **跨适配器合并用户**：merge 命令为当前用户生成 60 秒匹配码（每个用户同时只有一个未过期码）；另一个适配器上的用户带六位码执行 merge 后两个 person 记录合并（生成者保留 id，身份/会话/记忆/工作区文件并入）；合并来源保存在 `person.mergedUsers`，各会话原本所属的用户保存在 `conversation.sourceUser`。
 - **删除用户**：`core.deletePerson({personId, scope:'adapter'|'all', confirm:true})` 先汇总该用户各适配器身份的 `deleteUser` 回调；`adapter` 范围只通知适配器并保留内核用户，`all` 范围再删除直接会话、对应 schedules、群 `members` 引用、`evolve` 状态、合并匹配码和人员目录，若删除主人则解除主人绑定。设置页用户卡片的删除按钮和 `/delete` 命令都要求二次确认；适配器失败或不支持只进入汇总，不阻断内核清理。
 - **会话权限**：主人 `danger-full-access`；好友默认 `read-only`，可用设置 `friendPermissions`
   改成 `workspace-write` / `danger-full-access`（Android 没有沙箱，`workspace-write` 实际不可用）。
@@ -112,7 +112,7 @@ adapter #loop（get_next_msgs）
 - 群聊反思写群实体（群整体事实/关系、群 lessons）以及被明确提到的成员 `person.memories`；群实体不写全局 `evolve.md`，群成员在私聊/其他群仍各用自己的记忆，群聊 prompt 会按当前发言者与点名情况带上相关成员记忆；群反思同时可自行调整 `groupPolicy`（两层的批量思考条数与立即触发关键词），并结合判断模型的放行/否决统计调整节奏；
 - 技能草稿（`evolveSkills` 默认关）：多步任务成功后生成草稿到 `~/.dsh/ouk/skills/drafts/`，主人确认后才提升，好友草稿不能提升；
 - 自动压缩（`memoryAuto`，默认关）：历史超过 `transcriptLimit` 且攒够新行时，用只读子智能体压一次；
-- 会话原文仍留在 `state.json`（`transcriptLimit` 控制提示词里带多少条）。
+- 会话原文仍留在 `state.json`（`transcriptLimit` 控制提示词里带多少条）；设置页记忆原文按来源用户分组显示全部会话，`readMemory` 返回 `sources` 与每条记录的 `conversationKey`，编辑/删除按会话精确处理。旧状态若没有 `sourceUser`，同一人的多份原文会按会话与最近发送者名回退标注。
 
 ## 7. 数据布局
 

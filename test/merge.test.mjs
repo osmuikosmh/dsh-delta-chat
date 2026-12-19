@@ -79,6 +79,9 @@ test('/merge <code> from another adapter folds both users into one', async () =>
   assert.ok(merged)
   const identities = merged.identities.map((item) => `${item.adapterId}:${item.address}`).sort()
   assert.deepEqual(identities, ['loopback:a@x', 'other:b@y'])
+  assert.deepEqual(merged.mergedUsers, [{ id: personB.personId, name: '小B' }])
+  assert.deepEqual(convA.sourceUser, { id: personA.personId, name: '小A' })
+  assert.deepEqual(convB.sourceUser, { id: personB.personId, name: '小B' })
   assert.equal(convA.personId, personA.personId)
   assert.equal(convB.personId, personA.personId, 'the redeemer conversation follows the merged person')
   assert.equal(convB.agentSessionId, null)
@@ -94,6 +97,22 @@ test('/merge <code> from another adapter folds both users into one', async () =>
   assert.equal(fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8'), 'A', 'existing files are not overwritten')
   assert.ok(fs.readdirSync(workspace).some((name) => name.startsWith('a-merged-') && name.endsWith('.txt')))
   assert.deepEqual(Object.keys(core.state.mergeCodes), [])
+})
+
+test('merging several people keeps each original source and conversation owner', async () => {
+  const { core, convA, convB, convC, personA, personB, personC } = await setup()
+  await core.mergePeople({ fromId: personB.personId, toId: personA.personId })
+  await core.mergePeople({ fromId: personC.personId, toId: personA.personId })
+  const merged = core.person(personA.personId)
+  assert.deepEqual(merged.mergedUsers, [
+    { id: personB.personId, name: '小B' },
+    { id: personC.personId, name: '小C' },
+  ])
+  assert.deepEqual(convA.sourceUser, { id: personA.personId, name: '小A' })
+  assert.deepEqual(convB.sourceUser, { id: personB.personId, name: '小B' })
+  assert.deepEqual(convC.sourceUser, { id: personC.personId, name: '小C' })
+  assert.equal(convB.personId, personA.personId)
+  assert.equal(convC.personId, personA.personId)
 })
 
 test('merge codes must come from another adapter, be unexpired and not be your own', async () => {

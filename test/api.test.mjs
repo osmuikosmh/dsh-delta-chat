@@ -290,6 +290,124 @@ test('memory counts are available before a section is expanded', async () => {
   await core.stop()
 })
 
+test('merged people keep every source transcript and edit by conversation key', async () => {
+  const home = tempDir('ouk-api-merged-memory-')
+  process.env.DSH_HOME = home
+  const { appendHistory } = await import('../lib/history.js')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  await core.attachAdapter(loopbackAdapter())
+  await core.attachAdapter(loopbackAdapter({ id: 'other', displayName: 'Other' }))
+  const to = core.resolvePerson({ adapterId: 'loopback', address: 'to@x', name: '原用户' })
+  const from = core.resolvePerson({ adapterId: 'other', address: 'from@y', name: '用户a' })
+  const convTo = core.ensureConversation({ adapterId: 'loopback', chatId: 'c1', name: '原用户' })
+  const convFrom = core.ensureConversation({ adapterId: 'other', chatId: 'c2', name: '用户a' })
+  convTo.personId = to.personId
+  convFrom.personId = from.personId
+  appendHistory(convTo, { role: 'friend', text: '原来的一句', ts: 1 })
+  appendHistory(convFrom, { role: 'friend', text: '合并来的一句', ts: 2 })
+
+  const merged = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'mergePeople', fromId: from.personId, toId: to.personId },
+  })
+  assert.equal(merged.code, 200, JSON.stringify(merged.body))
+  const card = merged.body.state.people.find((item) => item.id === to.personId)
+  assert.deepEqual(card.mergedUsers, [{ id: from.personId, name: '用户a' }])
+  assert.equal(card.historyCount, 2)
+
+  const stats = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'readMemory', personId: to.personId, section: 'stats' },
+  })
+  assert.equal(stats.body.history, 2)
+
+  const history = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'readMemory', personId: to.personId, section: 'history', offset: 0, limit: 10 },
+  })
+  assert.equal(history.body.total, 2)
+  assert.deepEqual(history.body.sources, [
+    { id: to.personId, name: '原用户', count: 1 },
+    { id: from.personId, name: '用户a', count: 1 },
+  ])
+  const fromEntry = history.body.items.find((item) => item.text === '合并来的一句')
+  const toEntry = history.body.items.find((item) => item.text === '原来的一句')
+  assert.equal(fromEntry.conversationKey, convFrom.key)
+  assert.equal(fromEntry.sourceId, from.personId)
+  assert.equal(fromEntry.sourceName, '用户a')
+  assert.equal(toEntry.conversationKey, convTo.key)
+  assert.equal(toEntry.sourceId, to.personId)
+
+  const filtered = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'readMemory', personId: to.personId, section: 'history', sourceId: from.personId, offset: 0, limit: 10 },
+  })
+  assert.equal(filtered.body.total, 1)
+  assert.equal(filtered.body.items[0].text, '合并来的一句')
+
+  const edited = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'editHistoryEntry', personId: to.personId, conversationKey: convTo.key, seq: toEntry.seq, text: '改过原用户那句' },
+  })
+  assert.equal(edited.code, 200, JSON.stringify(edited.body))
+  assert.equal(convTo.history[0].text, '改过原用户那句')
+  assert.equal(convFrom.history[0].text, '合并来的一句')
+
+  const wrongKey = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'editHistoryEntry', personId: to.personId, conversationKey: 'other:c9', seq: fromEntry.seq, text: '不该改' },
+  })
+  assert.equal(wrongKey.code, 404)
+  assert.match(wrongKey.body.error, /没有这个原文会话/)
+
+  const removed = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'deleteHistoryEntry', personId: to.personId, conversationKey: convFrom.key, seq: fromEntry.seq },
+  })
+  assert.equal(removed.code, 200)
+  assert.equal(convFrom.history.length, 0)
+  assert.equal(convTo.history.length, 1)
+  await core.stop()
+})
+
+test('older merged transcripts fall back to per-conversation source labels', async () => {
+  const home = tempDir('ouk-api-legacy-merged-')
+  process.env.DSH_HOME = home
+  const { appendHistory } = await import('../lib/history.js')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  await core.attachAdapter(loopbackAdapter())
+  await core.attachAdapter(loopbackAdapter({ id: 'other', displayName: 'Other' }))
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'old@x', name: '当前名' })
+  const first = core.ensureConversation({ adapterId: 'loopback', chatId: 'old' })
+  const second = core.ensureConversation({ adapterId: 'other', chatId: 'qq' })
+  first.personId = person.personId
+  second.personId = person.personId
+  first.lastIncomingAt = 100
+  second.lastIncomingAt = 200
+  appendHistory(first, { role: 'friend', text: '旧来源那句', name: '旧用户', ts: 1 })
+  appendHistory(second, { role: 'friend', text: '当前来源那句', name: '当前名', ts: 2 })
+
+  const state = await request(web.handler('/dsh-ouk/api'))
+  const card = state.body.people.find((item) => item.id === person.personId)
+  assert.deepEqual(card.mergedUsers.map((item) => item.name), ['旧用户'])
+  assert.equal(card.historyCount, 2)
+
+  const history = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'readMemory', personId: person.personId, section: 'history', offset: 0, limit: 10 },
+  })
+  assert.equal(history.body.total, 2)
+  assert.deepEqual(history.body.sources.map((item) => item.name), ['当前名', '旧用户'])
+  assert.equal(history.body.items.find((item) => item.text === '旧来源那句').sourceName, '旧用户')
+  assert.equal(history.body.items.find((item) => item.text === '当前来源那句').sourceName, '当前名')
+
+  const oldSource = history.body.sources.find((item) => item.name === '旧用户')
+  const filtered = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'readMemory', personId: person.personId, section: 'history', sourceId: oldSource.id, offset: 0, limit: 10 },
+  })
+  assert.equal(filtered.body.total, 1)
+  assert.equal(filtered.body.items[0].text, '旧来源那句')
+  await core.stop()
+})
+
 test('attachments are listed in the transcript and served from the workspace', async () => {
   const home = tempDir('ouk-api-file-')
   process.env.DSH_HOME = home
