@@ -87,3 +87,33 @@ test('a dynamic agent preset is resolved and switching it starts a new session',
   assert.equal(created[1].meta.agentPreset, 'minimal')
   assert.equal(disposed, 1)
 })
+
+test('steer injects only while the agent is running', async () => {
+  const steered = []
+  let status = 'idle'
+  const agent = {
+    id: 'sess-steer',
+    get status() { return status },
+    followup: async () => {},
+    steer: (message) => { steered.push(message) },
+    whenIdle: async () => {},
+    cancel() {},
+    on() { return () => {} },
+    dispose: async () => {},
+  }
+  const agents = { create: async () => ({ agent, dispose: async () => {} }) }
+  const ctx = {
+    agents,
+    get: (name) => (name === 'agents' ? agents : undefined),
+    on: () => () => {},
+  }
+  const bridge = new AgentBridge(ctx, { systemPrompt: '你是谁' })
+  await bridge.ensure()
+  assert.equal(bridge.steer('提前说'), false)
+  bridge.busy = true
+  status = 'running'
+  assert.equal(bridge.steer('提前说'), true)
+  assert.equal(steered.length, 1)
+  assert.equal(steered[0].role, 'user')
+  assert.equal(steered[0].content[0].text, '提前说')
+})

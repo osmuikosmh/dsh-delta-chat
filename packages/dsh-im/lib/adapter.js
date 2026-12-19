@@ -146,6 +146,7 @@ export class DshImAdapter {
     this.serviceUnsubscribe = null
     this.serviceSeen = false
     this.memberCache = new Map()
+    this.replyContexts = new Map()
   }
 
   #im() {
@@ -201,6 +202,7 @@ export class DshImAdapter {
     try { await off?.() } catch {}
     try { await serviceOff?.() } catch {}
     this.memberCache.clear()
+    this.replyContexts.clear()
     this.core.audit('adapter.dsh_im.stopped', {})
   }
 
@@ -245,9 +247,33 @@ export class DshImAdapter {
     }
   }
 
+  #rememberReplyContext(event) {
+    const message = event?.message
+    const chat = message?.chat || {}
+    if (chat.ref?.type === 'direct' || !message?.referrer) return
+    const chatId = String(chat.key ?? '')
+    if (!chatId) return
+    this.replyContexts.set(chatId, {
+      referrer: message.referrer,
+      platform: String(event?.bot?.platform || ''),
+      at: Number(message.referrer?.receivedAt) || Date.now(),
+    })
+    if (this.replyContexts.size > 500) this.replyContexts.delete(this.replyContexts.keys().next().value)
+  }
+
+  #passiveReply(chatId, bot) {
+    const context = this.replyContexts.get(String(chatId ?? ''))
+    if (!context) return null
+    if (String(bot?.platform || context.platform || '') !== 'qq') return null
+    const receivedAt = Number(context.referrer?.receivedAt) || context.at
+    if (!receivedAt || Date.now() - receivedAt >= 5 * 60_000 - 2_000) return null
+    return { referrer: context.referrer }
+  }
+
   async #onMessage(event, next) {
     if (!this.running || !this.#accepts(event)) return this.#next(next)
     this.noteService()
+    this.#rememberReplyContext(event)
     try {
       const members = await this.#members(event)
       this.core.receiveMessage(toOukEvent(event, members))
@@ -377,8 +403,9 @@ export class DshImAdapter {
     const content = bot?.platform === 'qq' && bot?.config?.markdown === true
       ? mentionAllFragment(raw)
       : raw
-    const result = replyTo
-      ? await im.send(chatId, content, { quote: replyTo })
+    const options = replyTo ? { quote: replyTo } : this.#passiveReply(chatId, bot)
+    const result = options
+      ? await im.send(chatId, content, options)
       : await im.send(chatId, content)
     if (!result) throw new Error('DSH IM 没有返回发送结果')
     if (result.dropped || result.status === 'failed') {

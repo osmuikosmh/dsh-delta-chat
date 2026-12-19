@@ -213,3 +213,65 @@ test('slash commands leave no trace in the transcript', async () => {
   engine.stop()
   await core.stop()
 })
+
+test('a direct message arriving mid-turn is steered into the running turn', async () => {
+  let startedResolve
+  const started = new Promise((resolve) => { startedResolve = resolve })
+  let releaseTurn
+  const release = new Promise((resolve) => { releaseTurn = resolve })
+  const brainCalls = []
+  const steered = []
+  const brain = async (message) => {
+    brainCalls.push(message.message.text)
+    startedResolve()
+    await release
+    return 'combined'
+  }
+  brain.steer = (message) => {
+    steered.push(message.message.text)
+    return true
+  }
+  const { core, adapter, engine } = await setup({ brain })
+  const first = inbound(core, { id: 's1', text: '第一句' })
+  await started
+  inbound(core, { id: 's2', text: '第二句' })
+  assert.deepEqual(steered, ['第二句'])
+  const conversation = core.conversation('loopback', 'c1')
+  assert.deepEqual(conversation.history.map((item) => item.text), ['第一句', '第二句'])
+  releaseTurn()
+  await drain(engine, first.conversationKey)
+  assert.deepEqual(brainCalls, ['第一句'])
+  assert.equal(adapter.sent.length, 1)
+  assert.equal(adapter.sent[0].text, 'combined')
+  assert.equal(engine.turns, 1)
+  await core.stop()
+})
+
+test('a message stays queued when the active turn cannot take steering', async () => {
+  let startedResolve
+  const started = new Promise((resolve) => { startedResolve = resolve })
+  let releaseTurn
+  const release = new Promise((resolve) => { releaseTurn = resolve })
+  const brainCalls = []
+  const brain = async (message) => {
+    brainCalls.push(message.message.text)
+    if (brainCalls.length === 1) {
+      startedResolve()
+      await release
+      return 'first'
+    }
+    return 'second'
+  }
+  brain.steer = () => false
+  const { core, adapter, engine } = await setup({ brain })
+  const first = inbound(core, { id: 'q1', text: 'a' })
+  await started
+  inbound(core, { id: 'q2', text: 'b' })
+  assert.equal(adapter.sent.length, 0)
+  releaseTurn()
+  await drain(engine, first.conversationKey)
+  assert.deepEqual(brainCalls, ['a', 'b'])
+  assert.deepEqual(adapter.sent.map((item) => item.text), ['first', 'second'])
+  assert.equal(engine.turns, 2)
+  await core.stop()
+})

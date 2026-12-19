@@ -156,3 +156,43 @@ test('mid-turn text never leaks markers and a silent step says nothing', async (
   assert.equal(midText('[记忆] 他喜欢猫'), '')
   assert.equal(midText('说一句\n\n再说一句'), '说一句\n\n再说一句')
 })
+
+test('brain.steer forwards a mid-turn direct message to the active agent', async () => {
+  const { core } = await setup()
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'steer@x', name: '小明' })
+  const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'steer-c', personId: person.personId })
+  let status = 'idle'
+  let startedResolve
+  const started = new Promise((resolve) => { startedResolve = resolve })
+  let idleResolve
+  const idle = new Promise((resolve) => { idleResolve = resolve })
+  const steered = []
+  const agent = {
+    id: 'sess-steer',
+    get status() { return status },
+    followup() {
+      status = 'running'
+      startedResolve()
+    },
+    steer(message) { steered.push(message) },
+    whenIdle() { return idle },
+    cancel() {},
+    on() { return () => {} },
+    dispose: async () => {},
+  }
+  const agents = { create: async () => ({ agent, dispose: async () => {} }) }
+  const ctx = {
+    agents,
+    get: (name) => (name === 'agents' ? agents : undefined),
+    on: () => () => {},
+  }
+  const brain = createBrain(core, { ctx })
+  const turn = brain({ message: { text: '第一句' } }, { conversation, person: core.person(person.personId) })
+  await started
+  assert.equal(brain.steer({ message: { text: '第二句' } }, { conversation, person: core.person(person.personId) }), true)
+  assert.equal(steered.length, 1)
+  assert.equal(steered[0].content[0].text, '第二句')
+  idleResolve()
+  await turn
+  await core.stop()
+})

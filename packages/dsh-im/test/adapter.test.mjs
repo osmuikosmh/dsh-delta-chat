@@ -500,3 +500,62 @@ test('the DSH IM plugin registers its owner-only QQ tools', () => {
   apply(ctx, {})
   assert.deepEqual(registered, ['ouk_message_recall', 'ouk_group_admin'])
 })
+
+test('QQ group replies use the inbound event referrer as passive context', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-group-reply-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const sent = []
+  const im = fakeIm({ sent })
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  const engine = new Engine(core, {
+    brain: async (message) => `echo:${message.message.text}`,
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+
+  const chat = {
+    key: 'qq:100|g1',
+    bot: 'qq:100',
+    ref: { id: 'g1', type: 'group', name: '周末群' },
+    source: 'im-connector:bot-1',
+  }
+  const referrer = { msg_id: 'qq-msg-1', chatType: 'group', chatId: 'group:g1', receivedAt: Date.now() }
+  await ctx.emit(eventOf({
+    message: {
+      key: 'qq:100|m1',
+      chat,
+      sender: { id: 'u1', name: '小明' },
+      text: '@Bot 你好',
+      addressed: true,
+      mentions: { self: true, all: false, users: [{ id: 'bot-self', name: 'Bot' }] },
+      referrer,
+    },
+  }))
+  const conversation = core.conversation('dsh-im', 'qq:100|g1')
+  await drain(engine, conversation.key)
+  assert.equal(sent[0].content, 'echo:@Bot 你好')
+  assert.deepEqual(sent[0].options, { referrer })
+
+  const helpReferrer = { msg_id: 'qq-msg-2', chatType: 'group', chatId: 'group:g1', receivedAt: Date.now() }
+  const help = await ctx.emit(eventOf({
+    message: {
+      key: 'qq:100|m2',
+      chat,
+      sender: { id: 'u1', name: '小明' },
+      text: '@Bot /help',
+      command: { name: 'help', rawInput: '' },
+      addressed: true,
+      mentions: { self: true, all: false, users: [{ id: 'bot-self', name: 'Bot' }] },
+      referrer: helpReferrer,
+    },
+  }))
+  assert.deepEqual(help.outcome, { kind: 'handled', by: 'dsh-im' })
+  await drain(engine, conversation.key)
+  assert.match(sent.at(-1).content, /\/pair/)
+  assert.deepEqual(sent.at(-1).options, { referrer: helpReferrer })
+  await core.stop()
+})

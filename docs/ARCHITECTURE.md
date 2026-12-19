@@ -38,7 +38,7 @@ Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹
 /                dsh-ouk-core          内核插件（服务名 oukCore）
     index.js       装配：core + engine + brain + 工具 + 设置 API + 生命周期
     lib/core.js    状态：人、会话、适配器注册、设置、审计
-    lib/engine.js  每个会话一条队列，串行跑一回合（命令 → 记忆 → 子智能体 → 出站）
+    lib/engine.js  每个会话一条队列，串行跑一回合（命令 → 记忆 → 子智能体 → 出站）；私聊新消息可插进运行中的 DSH 回合
     lib/brain.js   拼提示词、调 AgentBridge、解析回复（拆条/标记/引用）
     lib/outbound.js 统一出站：typing、已读、逐条发送、重试
     lib/persona.js 系统提示词、朋友提示词、记忆提示词（含 {{transport}}）
@@ -74,7 +74,7 @@ adapter #loop（get_next_msgs）
       · ensureConversation(adapterId, chatId) → conversation；群聊指向独立的 kind='group' 实体
       · 群消息同步 members/mentions/addressed，未点名消息也进入历史与记忆
       · 记 seen，save()
-  → Engine 队列（同一会话串行，不同会话并行）
+  → Engine 队列（同一会话串行，不同会话并行；私聊已有回合在运行时，新消息通过 brain.steer 插入当前 DSH 回合的下一步，命令和带附件消息仍排队）
       · runCommand：按适配器声明的前缀解析内核命令与适配器命令；命中则本回合结束
       · appendIncoming → markRead
       · mood 随时间褪色
