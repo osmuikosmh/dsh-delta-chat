@@ -985,6 +985,23 @@ test('ouk_handover keeps a small markdown handover note for the group judge', as
   await core.stop()
 })
 
+test('a group can be deleted without deleting its members', async () => {
+  const { core, conversation, group, sender, other } = await groupSetup('group-delete-')
+  await assert.rejects(
+    () => core.deletePerson({ personId: group.id, scope: 'adapter', confirm: true }),
+    /群聊没有适配器联系人可删/,
+  )
+  const result = await core.deletePerson({ personId: group.id, scope: 'all', confirm: true })
+  assert.equal(result.kind, 'group')
+  assert.match(result.summary, /群聊「周末群」已删除/)
+  assert.equal(core.person(group.id), null)
+  assert.equal(core.conversation('loopback', 'g1'), null)
+  assert.ok(core.person(sender.id))
+  assert.ok(core.person(other.id))
+  assert.equal(fs.existsSync(core.personDir(group.id)), false)
+  await core.stop()
+})
+
 test('ouk_group_triggers lists and edits group trigger words', async () => {
   const { core, conversation, group } = await groupSetup('group-triggers-')
   await core.attachAdapter(loopbackAdapter({ capabilities: { groups: true } }))

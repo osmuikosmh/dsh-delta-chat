@@ -139,6 +139,29 @@ test('/delete previews first and only deletes after confirm; adapter-only keeps 
   await core.stop()
 })
 
+test('/delete can remove a group without touching adapter contacts', async () => {
+  const { core, adapter, calls, owner, conversation } = await setup()
+  const groupConversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'g1', name: '周末群', isGroup: true })
+  const group = core.person(groupConversation.personId)
+  assert.equal(group.kind, 'group')
+
+  assert.equal(await runCommand(core, { conversation, person: owner, text: '/delete 周末群' }), true)
+  assert.match(adapter.sent.at(-1).text, /将删除群聊「周末群」/)
+  assert.match(adapter.sent.at(-1).text, /群成员和平台上的群不受影响/)
+  assert.ok(core.person(group.id))
+
+  assert.equal(await runCommand(core, { conversation, person: owner, text: '/delete adapter 周末群' }), true)
+  assert.match(adapter.sent.at(-1).text, /群聊没有适配器联系人可删/)
+  assert.ok(core.person(group.id))
+
+  assert.equal(await runCommand(core, { conversation, person: owner, text: '/delete confirm 周末群' }), true)
+  assert.match(adapter.sent.at(-1).text, /群聊「周末群」已删除/)
+  assert.equal(calls.length, 0)
+  assert.equal(core.person(group.id), null)
+  assert.equal(core.conversation('loopback', 'g1'), null)
+  await core.stop()
+})
+
 test('/delete is owner-only', async () => {
   const { core, adapter, owner, conversation } = await setup()
   const friend = core.resolvePerson({ adapterId: 'loopback', address: 'friend@x', name: '小明' })

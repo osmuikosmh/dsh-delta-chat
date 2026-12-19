@@ -873,5 +873,16 @@ test('group chats are exposed on the user page with editable group memory', asyn
   assert.equal(history.body.sources[0].name, '周末群')
   const style = await post({ action: 'saveStyle', text: 'unused' })
   assert.equal(style.code, 400)
+
+  const peopleBefore = first.body.people.length
+  const adapterScope = await post({ action: 'deletePerson', personId: group.id, scope: 'adapter', confirm: true })
+  assert.equal(adapterScope.code, 400)
+  const deleted = await post({ action: 'deletePerson', personId: group.id, scope: 'all', confirm: true })
+  assert.equal(deleted.code, 200, JSON.stringify(deleted.body))
+  assert.match(deleted.body.result.summary, /群聊「周末群」已删除/)
+  assert.equal(deleted.body.state.groups.some((groupCard) => groupCard.id === group.id), false)
+  assert.equal(deleted.body.state.people.length, peopleBefore)
+  assert.equal(deleted.body.state.conversations.some((item) => item.isGroup), false)
+  assert.equal(fs.existsSync(core.personDir(group.id)), false)
   await core.stop()
 })
