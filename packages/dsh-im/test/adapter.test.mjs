@@ -260,6 +260,41 @@ test('missing DSH IM service leaves the adapter waiting and send reports it', as
   await core.stop()
 })
 
+test('a DSH IM service that loads after Ouk flips the card to ready', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-late-')
+  const core = new OukCore(quiet)
+  await core.start()
+  let im = null
+  const listeners = []
+  const ctx = {
+    get(service) { return service === 'im' ? im : undefined },
+    on(event, handler) {
+      if (event !== 'im/message' && event !== 'internal/service') return () => {}
+      const entry = { event, handler }
+      listeners.push(entry)
+      return () => {
+        const index = listeners.indexOf(entry)
+        if (index >= 0) listeners.splice(index, 1)
+      }
+    },
+  }
+  const changes = []
+  core.onChange((event) => changes.push(event))
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  assert.equal(adapter.addr, '等待 DSH IM 服务')
+
+  im = fakeIm()
+  for (const entry of listeners.filter((item) => item.event === 'internal/service')) entry.handler('im', im)
+  assert.equal(adapter.addr, 'DSH IM')
+  assert.ok(changes.some((event) => event.reason === 'adapter' && event.adapterId === 'dsh-im' && event.addr === 'DSH IM'))
+
+  im = null
+  for (const entry of listeners.filter((item) => item.event === 'internal/service')) entry.handler('im', undefined)
+  assert.equal(adapter.addr, '等待 DSH IM 服务')
+  await core.stop()
+})
+
 test('the plugin announces itself as the built-in dsh-im adapter', () => {
   let registered = null
   const core = {

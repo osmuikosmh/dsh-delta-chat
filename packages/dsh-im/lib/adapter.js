@@ -103,6 +103,7 @@ export class DshImAdapter {
     this.addr = ''
     this.running = false
     this.unsubscribe = null
+    this.serviceUnsubscribe = null
     this.serviceSeen = false
     this.memberCache = new Map()
   }
@@ -120,6 +121,11 @@ export class DshImAdapter {
     if (this.running) return this
     if (!this.ctx || typeof this.ctx.on !== 'function') throw new Error('DSH IM 适配器需要 DSH 上下文')
     this.unsubscribe = this.ctx.on('im/message', (event, next) => this.#onMessage(event, next), { prepend: true })
+    this.serviceUnsubscribe = this.ctx.on('internal/service', (service, value) => {
+      if (service !== 'im') return
+      if (value) this.noteService(value)
+      else this.noteServiceLost()
+    })
     this.running = true
     this.serviceSeen = Boolean(this.#im())
     this.addr = this.serviceSeen ? 'DSH IM' : '等待 DSH IM 服务'
@@ -127,12 +133,33 @@ export class DshImAdapter {
     return this
   }
 
+  noteService() {
+    if (!this.running || this.serviceSeen || !this.#im()) return false
+    this.serviceSeen = true
+    this.addr = 'DSH IM'
+    this.core.audit('adapter.dsh_im.ready', { service: true })
+    this.core.emitChange?.('adapter', { adapterId: this.id, state: 'up', addr: this.addr })
+    return true
+  }
+
+  noteServiceLost() {
+    if (!this.running || !this.serviceSeen) return false
+    this.serviceSeen = false
+    this.addr = '等待 DSH IM 服务'
+    this.core.audit('adapter.dsh_im.ready', { service: false, addr: this.addr })
+    this.core.emitChange?.('adapter', { adapterId: this.id, state: 'up', addr: this.addr })
+    return true
+  }
+
   async stop() {
     if (!this.running) return
     this.running = false
     const off = this.unsubscribe
+    const serviceOff = this.serviceUnsubscribe
     this.unsubscribe = null
+    this.serviceUnsubscribe = null
     try { await off?.() } catch {}
+    try { await serviceOff?.() } catch {}
     this.memberCache.clear()
     this.core.audit('adapter.dsh_im.stopped', {})
   }
@@ -180,11 +207,7 @@ export class DshImAdapter {
 
   async #onMessage(event, next) {
     if (!this.running || !this.#accepts(event)) return this.#next(next)
-    if (!this.serviceSeen && this.#im()) {
-      this.serviceSeen = true
-      this.addr = 'DSH IM'
-      this.core.audit('adapter.dsh_im.ready', { service: true, platform: event.bot?.platform || '' })
-    }
+    this.noteService()
     try {
       const members = await this.#members(event)
       this.core.receiveMessage(toOukEvent(event, members))
