@@ -84,7 +84,7 @@ Ouk 不直接实现 QQ 协议；DSH IM 适配器监听 DSH IM 的 `im/message`�
 
 ## 工具
 
-内核工具（`lib/tools.js`，主人可用）：`ouk_status`、`ouk_note`（记忆支持 add/replace/remove；群聊可用 `about` 指定成员/群）、`ouk_recall`、`ouk_say`、`ouk_end_turn`、`ouk_wakeup`、`ouk_schedule`、`ouk_schedules`、`ouk_schedule_cancel`、`ouk_prompt`、`ouk_session_search`、`ouk_evolve`（show/note/forget/reflect）、`ouk_self`、`ouk_move`、`ouk_delete`、`ouk_start`、`ouk_stop`、`ouk_archive_sessions`、`ouk_workspaces`、`ouk_send_file`、`ouk_migrate`、`ouk_rpc`。
+内核工具（`lib/tools.js`，主人可用）：`ouk_status`、`ouk_note`（记忆支持 add/replace/remove；群聊可用 `about` 指定成员/群）、`ouk_recall`、`ouk_say`、`ouk_end_turn`、`ouk_wakeup`、`ouk_schedule`、`ouk_schedules`、`ouk_schedule_cancel`、`ouk_prompt`、`ouk_session_search`、`ouk_evolve`（show/note/forget/reflect）、`ouk_self`、`ouk_move`、`ouk_delete`、`ouk_start`、`ouk_stop`、`ouk_archive_sessions`、`ouk_workspaces`、`ouk_send_file`、`ouk_migrate`、`ouk_rpc`。`ouk_self` 可修改 Ouk 的显示名、头像和人设；名字会同步到实现 `syncDisplayName` 的适配器，头像写入 `~/.dsh/ouk/avatar.png` 并通知实现 `syncAvatar` 的适配器（Delta Chat 会更新账号名称与头像）。
 
 Delta 适配器自己的工具：`ouk_contacts`、`ouk_relay`、`ouk_owner`、`ouk_delta_status`。适配器工具由内核挂载并套主人闸门，适配器不自己判断权限。
 
@@ -95,6 +95,7 @@ Delta 适配器自己的工具：`ouk_contacts`、`ouk_relay`、`ouk_owner`、`o
 | `~/.dsh/ouk/state.json` | 人、身份、会话、历史、记忆、日程、适配器开关 |
 | `~/.dsh/ouk/settings.json` | 设置页写下的值 |
 | `~/.dsh/ouk/audit.jsonl` | 审计日志（排查问题先看这里） |
+| `~/.dsh/ouk/avatar.png` | Ouk 自己的头像（`ouk_self` 修改；适配器可同步） |
 | `~/.dsh/ouk/people/<personId>/` | 该人的工作区、记忆、头像 |
 | `~/.dsh/ouk/evolve.md` | 主人的全局行为教训（≤1200 字，只由主人会话或主人手动整理写入） |
 | `~/.dsh/ouk/skills/drafts/` | 技能草稿（`evolveSkills` 默认关；主人确认后才会提升） |

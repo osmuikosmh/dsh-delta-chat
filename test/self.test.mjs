@@ -33,8 +33,11 @@ test('ouk_self changes name, avatar and persona (owner)', async () => {
   assert.equal(core.displayName(), '小海豚')
   const picture = path.join(home, 'pic.png')
   fs.writeFileSync(picture, 'png')
+  const synced = []
+  core.adapters.get('loopback').adapter.syncAvatar = async (file) => { synced.push(file); return true }
   assert.equal((await self.execute({ avatar: picture }, exec)).ok, true)
   assert.ok(fs.existsSync(path.join(core.root, 'avatar.png')))
+  assert.deepEqual(synced, [path.join(core.root, 'avatar.png')])
   const long = '你是一只鲸鱼。'.repeat(40)
   assert.equal((await self.execute({ persona: long }, exec)).ok, true)
   assert.match(await core.readPrompt('persona'), /鲸鱼/)

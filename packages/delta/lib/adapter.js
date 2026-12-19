@@ -411,9 +411,12 @@ export class DeltaChatAdapter {
       selfstatus: this.setting('selfStatus') || '',
     }], { timeoutMs: 20_000 })
 
-    const avatar = path.join(this.dataDir, this.setting('avatarFile') || 'avatar.png')
+    const centralAvatar = path.join(this.core.root, 'avatar.png')
+    const avatar = fs.existsSync(centralAvatar)
+      ? centralAvatar
+      : path.join(this.dataDir, this.setting('avatarFile') || 'avatar.png')
     if (fs.existsSync(avatar)) {
-      await this.rpc.call('set_config', [id, 'selfavatar', avatar], { timeoutMs: 60_000 }).catch((error) => {
+      await this.syncAvatar(avatar).catch((error) => {
         this.core.audit('adapter.delta.avatar_failed', { error: cleanError(error) })
       })
     }
@@ -446,6 +449,15 @@ export class DeltaChatAdapter {
     if (!displayName || !this.running || !this.accountId) return false
     await this.rpc.call('set_config', [this.accountId, 'displayname', displayName], { timeoutMs: 15_000 })
     this.core.audit?.('adapter.delta.display_name', { displayName })
+    return true
+  }
+
+  async syncAvatar(file) {
+    if (!this.running || !this.accountId) return false
+    const source = String(file || '').trim()
+    if (!source || !fs.existsSync(source)) return false
+    await this.rpc.call('set_config', [this.accountId, 'selfavatar', source], { timeoutMs: 60_000 })
+    this.core.audit?.('adapter.delta.avatar_synced', { source })
     return true
   }
 

@@ -282,12 +282,15 @@ test('a failed start clears running and reports the real reason so retry can wor
   await core.stop()
 })
 
-test('the Delta account name follows the kernel display name', async () => {
+test('the Delta account name and avatar follow the kernel', async () => {
   const home = tempDir('ouk-delta-name-')
   process.env.DSH_HOME = home
   const core = new OukCore(quiet)
   await core.start()
   await core.saveSettings({ displayName: '深酱' })
+  const picture = path.join(home, 'pic.png')
+  fs.writeFileSync(picture, 'png')
+  await core.setAvatar(picture)
   const rpc = new FakeRpc({ messages: [], selfAddr: 'name@x' })
   const adapter = new DeltaChatAdapter({
     core,
@@ -299,11 +302,20 @@ test('the Delta account name follows the kernel display name', async () => {
   await core.attachAdapter(adapter)
   const startConfig = rpc.calls.find(([method]) => method === 'batch_set_config')
   assert.equal(startConfig[1][1].displayname, '深酱')
+  const startAvatar = rpc.calls.find(([method, params]) => method === 'set_config' && params[1] === 'selfavatar')
+  assert.ok(startAvatar, 'a restarted adapter picks up the kernel avatar')
+  assert.equal(startAvatar[1][2], path.join(core.root, 'avatar.png'))
   rpc.calls.length = 0
   await core.saveSettings({ displayName: '后来改的' })
   const synced = rpc.calls.find(([method, params]) => method === 'set_config' && params[1] === 'displayname')
   assert.ok(synced, 'a live adapter gets the new display name')
   assert.equal(synced[1][2], '后来改的')
+  const nextPicture = path.join(home, 'next.png')
+  fs.writeFileSync(nextPicture, 'png2')
+  await core.setAvatar(nextPicture)
+  const avatar = rpc.calls.find(([method, params]) => method === 'set_config' && params[1] === 'selfavatar')
+  assert.ok(avatar, 'a live adapter gets the new avatar')
+  assert.equal(avatar[1][2], path.join(core.root, 'avatar.png'))
   await adapter.stop()
   await core.stop()
 })
