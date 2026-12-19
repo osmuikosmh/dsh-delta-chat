@@ -742,3 +742,90 @@ test('QQ group replies use the inbound event referrer as passive context', async
   assert.deepEqual(sent.at(-1).options, { referrer: helpReferrer })
   await core.stop()
 })
+
+test('group member pages are followed and fresh group nicknames win', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-member-pages-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const calls = []
+  const im = {
+    async send() { return { status: 'confirmed', message: { key: 'sent:1' } } },
+    async members(chatId, cursor) {
+      calls.push({ chatId, cursor })
+      if (!cursor) {
+        return {
+          data: [
+            { id: 'bot-self', name: 'Bot' },
+            { id: 'u1', name: '旧昵称' },
+            { id: 'u2', name: '旧小红' },
+          ],
+          next: 'p2',
+        }
+      }
+      return { data: [{ id: 'u3', name: '小刚' }] }
+    },
+  }
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  await ctx.emit(eventOf({
+    message: {
+      key: 'qq:100|m10',
+      chat: {
+        key: 'qq:100|g1',
+        bot: 'qq:100',
+        ref: { id: 'g1', type: 'group', name: '周末群' },
+        source: 'im-connector:bot-1',
+      },
+      sender: { id: 'u1', name: '判玉良' },
+      text: '@赖 在吗',
+      addressed: false,
+      mentions: { self: false, all: false, users: [{ id: 'u2', name: '赖' }] },
+    },
+  }))
+  assert.deepEqual(calls.map((call) => call.cursor), [undefined, 'p2'])
+  const conversation = core.conversation('dsh-im', 'qq:100|g1')
+  const group = core.person(conversation.personId)
+  const byExtra = new Map(group.members.map((member) => [member.externalId, member]))
+  assert.deepEqual([...byExtra.keys()].sort(), ['u1', 'u2', 'u3'])
+  assert.equal(byExtra.get('u1').name, '判玉良')
+  assert.equal(byExtra.get('u2').name, '赖')
+  assert.equal(byExtra.get('u3').name, '小刚')
+  assert.equal(core.person(byExtra.get('u1').personId).name, '判玉良')
+  assert.equal(core.person(byExtra.get('u2').personId).name, '赖')
+  await core.stop()
+})
+
+test('QQ markdown replies turn known @names into at-user elements', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-at-user-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const sent = []
+  const bot = { platform: 'qq', config: { markdown: true }, api: {} }
+  const im = {
+    async send(chat, content, options) {
+      sent.push({ chat, content, options })
+      return { status: 'confirmed', message: { key: `sent:${sent.length}` } }
+    },
+    bot() { return bot },
+    chat() { return { ref: { id: 'group:g1', type: 'group' } } },
+    async members() {
+      return { data: [{ id: 'u2', name: '小红' }, { id: 'u3', name: '判玉良' }] }
+    },
+  }
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  await adapter.send({ chatId: 'qq:100|g1' }, { text: '@小红 你好 @判玉良 来看 @全体成员' })
+  assert.deepEqual(sent[0].content, [
+    { type: 'at', attrs: { type: 'user', id: 'u2' }, children: [] },
+    { type: 'text', attrs: { content: ' 你好 ' }, children: [] },
+    { type: 'at', attrs: { type: 'user', id: 'u3' }, children: [] },
+    { type: 'text', attrs: { content: ' 来看 ' }, children: [] },
+    { type: 'at', attrs: { type: 'all' }, children: [] },
+  ])
+  bot.config.markdown = false
+  await adapter.send({ chatId: 'qq:100|g1' }, { text: '@小红 你好' })
+  assert.equal(sent[1].content, '@小红 你好')
+  await core.stop()
+})

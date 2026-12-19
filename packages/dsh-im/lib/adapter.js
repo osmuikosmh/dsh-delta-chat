@@ -179,6 +179,27 @@ function memberOf(user) {
   return { id, address: id, name: String(user?.name || id) }
 }
 
+function dedupeMembers(members) {
+  const byId = new Map()
+  for (const member of members) {
+    if (member?.id) byId.set(String(member.id), member)
+  }
+  return [...byId.values()]
+}
+
+function mergeFreshMemberNames(members, event) {
+  const fresh = [event?.message?.sender, ...mentionUsers(event)]
+    .filter((user) => user && user.id !== undefined && user.id !== null && !isSelfUser(user, event))
+  const names = new Map(fresh
+    .map((user) => [String(user.id), String(user.name || '').trim()])
+    .filter(([, name]) => Boolean(name)))
+  if (!names.size) return members
+  return members.map((member) => {
+    const name = names.get(String(member.id))
+    return name && name !== member.name ? { ...member, name } : member
+  })
+}
+
 function commandText(command) {
   if (!command || typeof command.name !== 'string' || !command.name) return null
   return `/${command.name}${String(command.rawInput ?? '')}`
@@ -207,14 +228,43 @@ function qqAddress(chat) {
   return { kind, id }
 }
 
-function mentionAllFragment(text) {
-  const parts = String(text).split(/(@全体成员|@所有人)/g)
-  if (parts.length === 1) return text
-  return parts.filter(Boolean).map((part) => (
-    part === '@全体成员' || part === '@所有人'
-      ? { type: 'at', attrs: { type: 'all' }, children: [] }
-      : { type: 'text', attrs: { content: part }, children: [] }
-  ))
+function mentionFragment(text, members = []) {
+  const raw = String(text)
+  const byName = new Map()
+  for (const member of members) {
+    const name = String(member?.name || '').trim()
+    const id = String(member?.id ?? '').trim()
+    if (name && id && !byName.has(name)) byName.set(name, id)
+  }
+  const names = [...byName.keys()].sort((left, right) => right.length - left.length)
+  const pattern = names.length ? new RegExp(`@(${names.map(escapeRegExp).join('|')})`, 'g') : null
+  const parts = raw.split(/(@全体成员|@所有人)/g)
+  const nodes = []
+  const textNode = (content) => {
+    if (content) nodes.push({ type: 'text', attrs: { content }, children: [] })
+  }
+  for (const part of parts) {
+    if (!part) continue
+    if (part === '@全体成员' || part === '@所有人') {
+      nodes.push({ type: 'at', attrs: { type: 'all' }, children: [] })
+      continue
+    }
+    if (!pattern) {
+      textNode(part)
+      continue
+    }
+    let last = 0
+    for (const match of part.matchAll(pattern)) {
+      const index = match.index ?? 0
+      const id = byName.get(match[1])
+      if (!id) continue
+      textNode(part.slice(last, index))
+      nodes.push({ type: 'at', attrs: { type: 'user', id }, children: [] })
+      last = index + match[0].length
+    }
+    textNode(part.slice(last))
+  }
+  return nodes.length ? nodes : raw
 }
 
 function memberList(args = {}) {
@@ -405,26 +455,68 @@ export class DshImAdapter {
     const chat = event.message?.chat || {}
     if (chat.ref?.type === 'direct') return []
     const chatId = String(chat.key ?? '')
+    const fallback = [event.message?.sender, ...mentionUsers(event)]
+      .filter((user) => user && user.id !== undefined && user.id !== null && !isSelfUser(user, event))
+      .map(memberOf)
+    return await this.#loadMembers(chatId, fallback, { event })
+  }
+
+  async #loadMembers(chatId, fallback = [], { event = null } = {}) {
     const now = Date.now()
     const cached = this.memberCache.get(chatId)
-    if (cached && cached.until > now) return cached.members
-    const fallback = mentionUsers(event).map(memberOf)
+    const previous = Array.isArray(cached?.members) ? cached.members : []
+    if (cached && cached.until > now) {
+      const fresh = event ? mergeFreshMemberNames(cached.members, event) : cached.members
+      if (fresh !== cached.members) cached.members = fresh
+      return fresh
+    }
     const im = this.#im()
-    if (!im || typeof im.members !== 'function') return fallback
-    try {
-      const page = await im.members(chatId, undefined, 200)
-      const raw = Array.isArray(page?.data) ? page.data : Array.isArray(page) ? page : []
-      const members = raw
-        .filter((user) => user && !isSelfUser(user, event))
-        .map(memberOf)
-      const result = members.length ? members : fallback
-      this.memberCache.set(chatId, { members: result, until: now + (members.length ? MEMBER_TTL : MISSING_MEMBER_TTL) })
+    if (!im || typeof im.members !== 'function') {
+      const result = dedupeMembers([...(event ? mergeFreshMemberNames(fallback, event) : fallback), ...previous])
+      if (result.length) {
+        this.memberCache.set(chatId, { members: result, until: now + MISSING_MEMBER_TTL })
+      }
       return result
+    }
+    try {
+      const members = []
+      let cursor
+      for (let pageNumber = 0; pageNumber < 10; pageNumber += 1) {
+        const page = await im.members(chatId, cursor, 200)
+        const data = Array.isArray(page?.data) ? page.data : Array.isArray(page) ? page : []
+        for (const user of data) {
+          if (!user || isSelfUser(user, event)) continue
+          members.push(memberOf(user))
+        }
+        const next = typeof page?.next === 'string' ? page.next : ''
+        if (!next || next === cursor) break
+        cursor = next
+      }
+      const fresh = event ? mergeFreshMemberNames(members, event) : members
+      for (const member of fallback) {
+        if (member?.id && !fresh.some((item) => item.id === member.id)) fresh.push(member)
+      }
+      const result = dedupeMembers(fresh)
+      const resolved = result.length ? result : fallback
+      this.memberCache.set(chatId, { members: resolved, until: now + (result.length ? MEMBER_TTL : MISSING_MEMBER_TTL) })
+      return resolved
     } catch (error) {
       this.core.audit('adapter.dsh_im.members_failed', { chatId, error: cleanError(error) })
-      this.memberCache.set(chatId, { members: fallback, until: now + MISSING_MEMBER_TTL })
-      return fallback
+      const result = dedupeMembers([...(event ? mergeFreshMemberNames(fallback, event) : fallback), ...previous])
+      this.memberCache.set(chatId, { members: result, until: now + MISSING_MEMBER_TTL })
+      return result
     }
+  }
+
+  async #sendMembers(chatId, bot = null) {
+    const im = this.#im()
+    let chat = null
+    try { chat = typeof im?.chat === 'function' ? im.chat(chatId) : null } catch {}
+    if (chat?.ref?.type === 'direct') return []
+    if (!chat && !/(?:^|\|)group:/.test(String(chatId || ''))) return []
+    const cached = this.memberCache.get(String(chatId))
+    if (cached && cached.until > Date.now()) return cached.members
+    return await this.#loadMembers(String(chatId), [], { event: bot ? { bot } : null })
   }
 
   #rememberReplyContext(event) {
@@ -664,8 +756,9 @@ export class DshImAdapter {
     let bot = null
     try { bot = typeof im.bot === 'function' ? im.bot(chatId) : null } catch {}
     const raw = String(text ?? '')
-    const content = bot?.platform === 'qq' && bot?.config?.markdown === true
-      ? mentionAllFragment(raw)
+    const canMention = bot?.platform === 'qq' && bot?.config?.markdown === true
+    const content = canMention
+      ? mentionFragment(raw, await this.#sendMembers(chatId, bot))
       : raw
     const options = replyTo ? { quote: replyTo } : this.#passiveReply(chatId, bot)
     const result = options
@@ -688,7 +781,17 @@ export class DshImAdapter {
     try { bot = typeof im.bot === 'function' ? im.bot(chatId) : null } catch {}
     const children = []
     const note = String(caption ?? '').trim()
-    if (note) children.push({ type: 'text', attrs: { content: note }, children: [] })
+    if (note) {
+      const canMention = bot?.platform === 'qq' && bot?.config?.markdown === true
+      const captionContent = canMention
+        ? mentionFragment(note, await this.#sendMembers(chatId, bot))
+        : note
+      if (typeof captionContent === 'string') {
+        children.push({ type: 'text', attrs: { content: captionContent }, children: [] })
+      } else {
+        children.push(...captionContent)
+      }
+    }
     children.push(mediaElementFor(name, src, bytes.length))
     const content = { type: 'message', attrs: {}, children }
     const options = replyTo ? { quote: replyTo } : this.#passiveReply(chatId, bot)
