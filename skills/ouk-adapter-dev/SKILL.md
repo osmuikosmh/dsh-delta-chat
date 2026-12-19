@@ -100,7 +100,9 @@ data directory).
 
 - Settings: add an entry to `lib/settings.js` (`kind` must be
   `text | number | bool`; use `hidden: true` + a custom client control for
-  anything else). Read with `core.setting('key')`; read at call time, not at
+  anything else). Visible entries are rendered in collapsible categories from
+  `CORE_SETTING_CATEGORIES` / `SETTING_KEYS_BY_CATEGORY`, all collapsed by
+  default. Read with `core.setting('key')`; read at call time, not at
   construction, so the settings page takes effect without a restart.
 - Tools: `lib/tools.js` (`ouk_*`, owner gate), adapter-owned tools
   via `adapter.tools()` mounted by `lib/adapter-tools.js` or, as `packages/dsh-im/index.js` does for QQ recall/group tools, directly with `ctx.tools.register` plus `core.isOwnerExecution(exec)` inside `execute`.

@@ -233,3 +233,13 @@ test('memory tab shows merged source users and labels each source transcript', (
   assert.match(source, /const historyEntryKey = \(entry\) =>/)
   assert.match(source, /items\.find\(\(item\) => historyEntryKey\(item\) === key\)/)
 })
+
+test('core settings are grouped into collapsible cards collapsed by default', () => {
+  const source = fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+  assert.match(source, /function FoldCard\(\{ title, hint, children, testId \}\)/)
+  assert.match(source, /function FoldCard[\s\S]*?const \[open, setOpen\] = useState\(false\)/)
+  assert.match(source, /settingCategories\.map\(\(category\) =>/)
+  assert.match(source, /testId: `settings-\$\{category\.id\}`/)
+  assert.match(source, /data-ouk-fold/)
+  assert.match(source, /TEXTS\.coreStatusTitle/)
+})

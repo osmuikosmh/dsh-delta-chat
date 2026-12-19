@@ -563,6 +563,7 @@ test('QQ group replies use the inbound event referrer as passive context', async
   process.env.DSH_HOME = tempDir('ouk-dsh-im-group-reply-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.saveSettings({ groupWaitSeconds: 0, groupNameWaitSeconds: 0, groupSteerWaitSeconds: 0 })
   const sent = []
   const im = fakeIm({ sent })
   const ctx = fakeCtx(im)

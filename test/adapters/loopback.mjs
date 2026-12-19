@@ -42,7 +42,7 @@ export function loopbackAdapter({ id = 'loopback', displayName = 'Loopback', cap
 /** Run the engine's queue for this conversation until it drains. */
 export async function drain(engine, key, { timeoutMs = 2000 } = {}) {
   const started = Date.now()
-  while (engine.queues.get(key)) {
+  while (engine.queues.get(key) || engine.groupBusy?.(key)) {
     if (Date.now() - started > timeoutMs) throw new Error('turn did not finish in time')
     await new Promise((resolve) => setTimeout(resolve, 5))
   }

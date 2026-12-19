@@ -25,7 +25,14 @@ async function groupSetup(prefix = 'ouk-group-') {
   process.env.DSH_HOME = home
   const core = new OukCore(quiet)
   await core.start()
-  await core.saveSettings({ evolveCooldownMs: 0, evolveMinEntries: 1, evolveDailyCalls: 10 })
+  await core.saveSettings({
+    evolveCooldownMs: 0,
+    evolveMinEntries: 1,
+    evolveDailyCalls: 10,
+    groupWaitSeconds: 0,
+    groupNameWaitSeconds: 0,
+    groupSteerWaitSeconds: 0,
+  })
   const event = core.receiveMessage({
     adapterId: 'loopback',
     chat: { id: 'g1', name: '周末群', isGroup: true, members },
@@ -393,7 +400,7 @@ test('group judge prompt carries group memory, member profiles and pending messa
     pending: [{ role: 'friend', name: '小红', personId: other.id, text: '深酱，在吗', addressed: true }],
     trigger: 'addressed',
   })
-  assert.match(addressedPrompt, /点名或引用，已跳过等待直接送到第二层/)
+  assert.match(addressedPrompt, /点名或引用，在固定等待窗口结束后作为优先候选送到第二层/)
   assert.match(addressedPrompt, /由你判断是否值得唤醒/)
 
   let response = '{"wake":false,"reason":"只是普通闲聊"}'
@@ -795,5 +802,168 @@ test('group command parsing falls back to explicit prefixes when no command judg
   assert.match(adapter.sent[0].text, /内核命令/)
   assert.equal(conversation.history.length, 0)
   await engine.stop()
+  await core.stop()
+})
+
+test('group arrivals share one fixed wait window without resetting the timer', async () => {
+  const { core, conversation, group } = await groupSetup('group-window-')
+  group.groupPolicy = { thinkEvery: 1, keywords: [] }
+  conversation.groupThoughtSeq = 0
+  conversation.groupJudgeSeq = 0
+  await core.saveSettings({ groupWaitSeconds: 1 })
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  const seen = []
+  const engine = new Engine(core, {
+    brain: async (_message, context) => {
+      seen.push({ trigger: context.trigger, batch: (context.batch || []).map((item) => item.text) })
+      return null
+    },
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  const started = Date.now()
+  const first = core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id: 'w1', text: '第一句', at: Date.now(), addressed: false },
+  })
+  await new Promise((resolve) => setTimeout(resolve, 700))
+  core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id: 'w2', text: '第二句', at: Date.now(), addressed: false },
+  })
+  await drain(engine, first.conversationKey, { timeoutMs: 3000 })
+  const elapsed = Date.now() - started
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].trigger, 'batch')
+  assert.deepEqual(seen[0].batch, ['第一句', '第二句'])
+  assert.ok(elapsed < 1600, `a later arrival must not reset the fixed wait (took ${elapsed}ms)`)
+  await engine.stop()
+  await core.stop()
+})
+
+test('an unaddressed name mention waits a second fixed window before the judge', async () => {
+  const { core, conversation, group } = await groupSetup('group-name-')
+  group.groupPolicy = { thinkEvery: 10, keywords: [] }
+  conversation.groupThoughtSeq = 0
+  conversation.groupJudgeSeq = 0
+  await core.saveSettings({ groupWaitSeconds: 1, groupNameWaitSeconds: 1 })
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  const judged = []
+  const seen = []
+  const engine = new Engine(core, {
+    judge: async ({ pending, trigger }) => {
+      judged.push({ trigger, texts: pending.map((item) => item.text) })
+      return { wake: true, reason: '在叫它' }
+    },
+    brain: async (_message, context) => {
+      seen.push({ trigger: context.trigger, batch: (context.batch || []).map((item) => item.text) })
+      return null
+    },
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  const event = core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id: 'n1', text: '今天大肥鱼好可爱', at: Date.now(), addressed: false },
+  })
+  await new Promise((resolve) => setTimeout(resolve, 1200))
+  assert.equal(judged.length, 0, 'a name-only mention must not reach the judge after the first wait')
+  await drain(engine, event.conversationKey, { timeoutMs: 3000 })
+  assert.equal(judged.length, 1)
+  assert.equal(judged[0].trigger, 'name')
+  assert.deepEqual(judged[0].texts, ['今天大肥鱼好可爱'])
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].trigger, 'name')
+  await engine.stop()
+  await core.stop()
+})
+
+test('messages arriving during a group turn wait briefly and are steered in one batch', async () => {
+  const { core, conversation, group } = await groupSetup('group-steer-')
+  group.groupPolicy = { thinkEvery: 10, keywords: [] }
+  conversation.groupThoughtSeq = 0
+  conversation.groupJudgeSeq = 0
+  await core.saveSettings({ groupWaitSeconds: 0, groupSteerWaitSeconds: 1 })
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  let release = null
+  const seen = []
+  const steered = []
+  const brain = async (_message, context) => {
+    seen.push({ trigger: context.trigger, batch: (context.batch || []).map((item) => item.text) })
+    await new Promise((resolve) => { release = resolve })
+    return null
+  }
+  brain.steer = (message) => {
+    if (!release) return false
+    steered.push(String(message?.message?.text || message?.text || ''))
+    return true
+  }
+  const engine = new Engine(core, { brain, gapMs: 0, logger: quiet.logger })
+  engine.start()
+  const first = core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id: 's1', text: '第一批', at: Date.now(), addressed: true },
+  })
+  for (let i = 0; i < 100 && !release; i += 1) await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.ok(release, 'brain should start')
+  core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id: 's2', text: '插话一', at: Date.now(), addressed: true },
+  })
+  core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-a', address: 'a@x', name: '小明' },
+    message: { id: 's3', text: '插话二', at: Date.now(), addressed: true },
+  })
+  await new Promise((resolve) => setTimeout(resolve, 1100))
+  assert.equal(steered.length, 1)
+  assert.match(steered[0], /插话一/)
+  assert.match(steered[0], /插话二/)
+  assert.match(steered[0], /小明/)
+  release()
+  await drain(engine, first.conversationKey, { timeoutMs: 3000 })
+  assert.deepEqual(seen.map((item) => item.batch), [['第一批']])
+  assert.equal(conversation.groupThoughtSeq, 3)
+  assert.equal(conversation.groupJudgeSeq, 3)
+  await engine.stop()
+  await core.stop()
+})
+
+test('ouk_group_triggers lists and edits group trigger words', async () => {
+  const { core, conversation, group } = await groupSetup('group-triggers-')
+  await core.attachAdapter(loopbackAdapter({ capabilities: { groups: true } }))
+  core.setConversationSession(conversation.key, 'group-session')
+  const tools = new Map()
+  const ctx = { tools: { register: (definition) => { tools.set(definition.name, definition); return () => tools.delete(definition.name) } } }
+  registerCoreTools(ctx, core)
+  const tool = tools.get('ouk_group_triggers')
+  const exec = { agent: { session: { id: 'group-session' } } }
+  const listed = await tool.execute({ action: 'list' }, exec)
+  assert.equal(listed.ok, true)
+  assert.match(listed.text, /当前群触发词/)
+  const added = await tool.execute({ action: 'add', keyword: '爬山' }, exec)
+  assert.equal(added.ok, true)
+  assert.deepEqual(group.groupPolicy.keywords, ['爬山'])
+  const duplicate = await tool.execute({ action: 'add', keyword: '爬山' }, exec)
+  assert.equal(duplicate.ok, true)
+  assert.match(duplicate.text, /已经存在/)
+  const updated = await tool.execute({ action: 'update', keyword: '爬山', newKeyword: '徒步' }, exec)
+  assert.equal(updated.ok, true)
+  assert.deepEqual(group.groupPolicy.keywords, ['徒步'])
+  const removed = await tool.execute({ action: 'remove', keyword: '徒步' }, exec)
+  assert.equal(removed.ok, true)
+  assert.deepEqual(group.groupPolicy.keywords, [])
+  const tooLong = await tool.execute({ action: 'add', keyword: 'x'.repeat(20) }, exec)
+  assert.equal(tooLong.ok, false)
   await core.stop()
 })

@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { tempDir } from './tmp.mjs'
 
-const { SettingsFile, CORE_SETTINGS } = await import('../lib/settings.js')
+const { SettingsFile, CORE_SETTINGS, CORE_SETTING_CATEGORIES } = await import('../lib/settings.js')
 const { OukCore } = await import('../lib/core.js')
 
 test('settings fall back to defaults, clamp numbers, and persist', async () => {
@@ -63,4 +63,23 @@ test('core displayName follows the settings file', async () => {
     if (old === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = old
   }
+})
+
+test('group settings have defaults, categories and clamp', async () => {
+  const home = tempDir('oukgroup-set-')
+  const settings = new SettingsFile(path.join(home, 'settings.json'))
+  assert.equal(settings.get('groupWaitSeconds'), 5)
+  assert.equal(settings.get('groupNameWaitSeconds'), 5)
+  assert.equal(settings.get('groupSteerWaitSeconds'), 5)
+  assert.equal(settings.get('groupThinkEvery'), 6)
+  await settings.save({ groupWaitSeconds: 999, groupNameWaitSeconds: -2, groupSteerWaitSeconds: 7.4, groupThinkEvery: 0 })
+  assert.equal(settings.get('groupWaitSeconds'), 120)
+  assert.equal(settings.get('groupNameWaitSeconds'), 0)
+  assert.equal(settings.get('groupSteerWaitSeconds'), 7)
+  assert.equal(settings.get('groupThinkEvery'), 1)
+  const categories = new Map(CORE_SETTING_CATEGORIES.map((item) => [item.id, item.label]))
+  const groupFields = CORE_SETTINGS.filter((item) => item.category === 'group')
+  assert.deepEqual(groupFields.map((item) => item.key), ['groupWaitSeconds', 'groupNameWaitSeconds', 'groupSteerWaitSeconds', 'groupThinkEvery'])
+  assert.equal(categories.get('group'), '群聊')
+  assert.ok(CORE_SETTINGS.filter((item) => !item.hidden).every((item) => categories.has(item.category)), 'every visible setting belongs to a category')
 })

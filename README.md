@@ -58,9 +58,9 @@ Ouk 不直接实现 QQ 协议；DSH IM 适配器监听 DSH IM 的 `im/message`�
 - **对话模型与 Agent 预设**：设置页「核心」选择默认对话模型、思考档位和 DSH Agent 预设；预设选项直接来自 DSH 的 `agentPresets`，与 DSH IM 的 Agent 预设列表一致，空值跟随 DSH 默认，切换后下一条消息会用新预设重新开会话。
 - **记忆**：长期记忆 + 记忆条目（等级/权重/触发词/可选画像与来源）+ 原文记录；设置页里可以逐条编辑、删除、翻页加载。合并用户后记忆页会标出合并来源，并按原用户分组展示全部原文，编辑和删除精确到对应会话。
 - **自我进化**：回合结束后由 utility 小模型异步提炼记忆和教训（默认开，不阻塞回复）；USER 画像、记忆条目和教训有字符预算与威胁扫描；每轮按当前消息只注入画像、相关记忆 top 3 和教训，system prompt 保持稳定。设置页「核心」可看用量、立即反思/整理、草稿提升。
-- **会话**：每人一个固定工作区 `~/.dsh/ouk/people/<personId>/workspace`，同一会话跨重启复用；启动/停止/手动按钮都会整理多余会话。私聊中模型正在思考时又收到消息，会把新消息插进当前 DSH 回合，而不是等上一条回复完再排队；群聊仍按群调度规则排队。
+- **会话**：每人一个固定工作区 `~/.dsh/ouk/people/<personId>/workspace`，同一会话跨重启复用；启动/停止/手动按钮都会整理多余会话。私聊中模型正在思考时又收到消息，会把新消息插进当前 DSH 回合，而不是等上一条回复完再排队；群聊也支持批量插话，但要先等一个固定的短窗口再合并送入当前回合。
 - **聊天环境**：提示词会写明当前平台（如 QQ、飞书或 Delta Chat）、是私聊还是群聊以及会话名称；模型被要求留在当前会话，尽可能不主动提及其他聊天软件或其他会话，不知道当前群名/成员时直说看不到，不从别处猜。
-- **群聊**：群是独立的特殊“用户”，有自己的长期记忆、教训和工作区；每位发言者仍是独立的人，提示词会带上成员、当前说话人、是否被点名、关系和相关成员记忆。群内未被点名的消息会先缓存再批量处理，不逐条消耗调用；被 @ 或点名、命中群专属关键词时只是跳过等待、立即送入第二层判断模型，普通消息累计到群自己决定的条数后也送入同一层判断模型。判断模型根据成员画像、相关记忆和群关系决定是否值得唤醒主模型，被点名也可能只是名字误匹配，否决就继续缓冲；只有判断模型放行才唤醒主模型。后台反思会根据群聊和判断模型统计自行调整这个条数和关键词。
+- **群聊**：群是独立的特殊“用户”，有自己的长期记忆、教训和工作区；每位发言者仍是独立的人，提示词会带上成员、当前说话人、是否被点名、关系和相关成员记忆。每条群消息先进入一个固定等待窗口（默认 5 秒，新消息只加入同一批，不重置计时），窗口内消息由代码先过滤：被 @/点名、命中群关键词、未 @ 但提到机器人名字，或累计到群阈值才成为候选。未 @ 的名字提及会再等一个短窗口（默认 5 秒）后送第二层判断模型；判断模型根据成员画像、相关记忆和群关系决定是否值得唤醒主模型，被点名也可能是名字误匹配，否决就继续缓冲，只有放行才唤醒主模型。处理中到达的多条新消息（例如连续 @ 或高频发言）会再等一个短窗口，统一插入当前回合；旧的累计 n 条规则仍保留。后台反思会根据群聊和判断模型统计自行调整阈值和关键词，对话模型也可以通过 `ouk_group_triggers` 增删改查当前群触发词。内核设置页「群聊」分类可调整这些等待时间和阈值，所有设置分类默认折叠。
 - **日程**：定时或周期消息，到点由内核唤醒模型，按当时情况决定说什么（也可以选择不说）。
 - **命令**：命令前缀由适配器自己声明（Delta Chat 当前是内核 `/`、适配器 `//`）；命令和命令回复都不进原文记录。群内命令必须点名或引用机器人，例如 `深酱，/help` 或 `@深酱 /help`；第二层命令判断模型识别具体命令后，由内核校验命令存在性和主人权限，再执行并直接回复。未点名的命令不会执行。
 - **删除用户**：设置页「用户」Tab 每张用户卡片有删除按钮，第一次点击进入确认，第二次选择“仅删适配器联系人”或“适配器 + 内核都删”才开始；聊天里的 `/delete` 同样先预览、再带 `confirm` 执行。内核删除时会通知该用户绑定的适配器删除对应联系人，并清理会话、日程、群成员引用和人员目录。
@@ -87,7 +87,7 @@ Ouk 不直接实现 QQ 协议；DSH IM 适配器监听 DSH IM 的 `im/message`�
 
 ## 工具
 
-内核工具（`lib/tools.js`，主人可用）：`ouk_status`、`ouk_note`（记忆支持 add/replace/remove；群聊可用 `about` 指定成员/群）、`ouk_recall`、`ouk_say`、`ouk_end_turn`、`ouk_wakeup`、`ouk_schedule`、`ouk_schedules`、`ouk_schedule_cancel`、`ouk_prompt`、`ouk_session_search`、`ouk_evolve`（show/note/forget/reflect）、`ouk_self`、`ouk_move`、`ouk_delete`、`ouk_start`、`ouk_stop`、`ouk_archive_sessions`、`ouk_workspaces`、`ouk_send_file`、`ouk_migrate`、`ouk_rpc`。`ouk_self` 可修改 Ouk 的显示名、头像和人设；名字会同步到实现 `syncDisplayName` 的适配器，头像写入 `~/.dsh/ouk/avatar.png` 并通知实现 `syncAvatar` 的适配器（Delta Chat 会更新账号名称与头像）。每次保存配置时也会检查 `avatar.png` 的 SHA256，变化就主动同步一次。
+内核工具（`lib/tools.js`，主人可用）：`ouk_status`、`ouk_note`（记忆支持 add/replace/remove；群聊可用 `about` 指定成员/群）、`ouk_group_triggers`（仅群聊：增删改查当前群触发词）、`ouk_recall`、`ouk_say`、`ouk_end_turn`、`ouk_wakeup`、`ouk_schedule`、`ouk_schedules`、`ouk_schedule_cancel`、`ouk_prompt`、`ouk_session_search`、`ouk_evolve`（show/note/forget/reflect）、`ouk_self`、`ouk_move`、`ouk_delete`、`ouk_start`、`ouk_stop`、`ouk_archive_sessions`、`ouk_workspaces`、`ouk_send_file`、`ouk_migrate`、`ouk_rpc`。`ouk_self` 可修改 Ouk 的显示名、头像和人设；名字会同步到实现 `syncDisplayName` 的适配器，头像写入 `~/.dsh/ouk/avatar.png` 并通知实现 `syncAvatar` 的适配器（Delta Chat 会更新账号名称与头像）。每次保存配置时也会检查 `avatar.png` 的 SHA256，变化就主动同步一次。
 
 Delta 适配器自己的工具：`ouk_contacts`、`ouk_relay`、`ouk_owner`、`ouk_delta_status`。适配器工具由内核挂载并套主人闸门，适配器不自己判断权限。
 
