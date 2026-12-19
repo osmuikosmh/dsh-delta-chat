@@ -41,7 +41,7 @@ Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹
     lib/engine.js  每个会话一条队列，串行跑一回合（命令 → 记忆 → 子智能体 → 出站）；私聊新消息可插进运行中的 DSH 回合
     lib/brain.js   拼提示词、调 AgentBridge、解析回复（拆条/标记/引用）
     lib/outbound.js 统一出站：typing、已读、逐条发送、重试
-    lib/persona.js 系统提示词、朋友提示词、记忆提示词（含 {{transport}}）
+    lib/persona.js 系统提示词、朋友提示词、记忆提示词（含 {{transport}} 与 [Where you are] 当前聊天环境规则）
     lib/memory.js  可选的历史压缩（memoryAuto；默认关）
     lib/memory-ops.js 结构化记忆条目、预算、原子 add/replace/remove、威胁扫描、每轮注入摘要
     lib/group.js   群聊上下文：成员名单、发言者、@提及、关系与成员相关记忆摘要
@@ -71,7 +71,7 @@ adapter #loop（get_next_msgs）
   → 去重、过滤自己/设备消息、接受陌生人的联系请求
   → core.receiveMessage({chat, sender, message})
       · 指纹/地址 → person（resolvePerson，按 fingerprint 合并）；群聊的发送者仍是这个普通 person
-      · ensureConversation(adapterId, chatId) → conversation；群聊指向独立的 kind='group' 实体
+      · ensureConversation(adapterId, chatId, platform) → conversation；群聊指向独立的 kind='group' 实体；platform 供提示词标明当前聊天平台
       · 群消息同步 members/mentions/addressed，未点名消息也进入历史与记忆
       · 记 seen，save()
   → Engine 队列（同一会话串行，不同会话并行；私聊已有回合在运行时，新消息通过 brain.steer 插入当前 DSH 回合的下一步，命令和带附件消息仍排队）
@@ -99,7 +99,7 @@ adapter #loop（get_next_msgs）
 - **删除用户**：`core.deletePerson({personId, scope:'adapter'|'all', confirm:true})` 先汇总该用户各适配器身份的 `deleteUser` 回调；`adapter` 范围只通知适配器并保留内核用户，`all` 范围再删除直接会话、对应 schedules、群 `members` 引用、`evolve` 状态、合并匹配码和人员目录，若删除主人则解除主人绑定。设置页用户卡片的删除按钮和 `/delete` 命令都要求二次确认；适配器失败或不支持只进入汇总，不阻断内核清理。
 - **会话权限**：主人 `danger-full-access`；好友默认 `read-only`，可用设置 `friendPermissions`
   改成 `workspace-write` / `danger-full-access`（Android 没有沙箱，`workspace-write` 实际不可用）。
-- **工具闸门**：内核工具默认 owner-only；适配器工具默认 owner-only，定义里 `access:'friend'|'both'` 才放开。
+- **工具闸门**：内核工具默认 owner-only；适配器工具默认 owner-only，定义里 `access:'friend'|'both'` 才放开。适配器初始化或单个工具注册失败时记录 `adapter.instantiate_failed` / `adapter.tool_failed` 审计，内核继续启动其余适配器；启动失败记录 `core.start_failed`。
 
 ## 6. 记忆
 

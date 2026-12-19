@@ -95,6 +95,7 @@ test('toOukEvent maps direct chats, commands and mentions', () => {
   assert.equal(mapped.adapterId, 'dsh-im')
   assert.equal(mapped.chat.id, 'qq:100|c1')
   assert.equal(mapped.chat.isGroup, false)
+  assert.equal(mapped.chat.platform, 'QQ')
   assert.equal(mapped.sender.address, 'u1')
   assert.equal(mapped.message.text, '/help me')
   assert.equal(mapped.message.addressed, true)
@@ -130,6 +131,7 @@ test('toOukEvent keeps group metadata, sender, addressed and members', () => {
   const mapped = toOukEvent(event, members)
   assert.equal(mapped.chat.isGroup, true)
   assert.equal(mapped.chat.name, '周末群')
+  assert.equal(mapped.chat.platform, 'QQ')
   assert.deepEqual(mapped.chat.members, members)
   assert.equal(mapped.message.addressed, false)
   assert.equal(mapped.sender.name, '小红')
@@ -158,6 +160,7 @@ test('direct DSH IM message reaches Ouk core and the model reply is sent through
 
   const conversation = core.conversation('dsh-im', 'qq:100|c1')
   assert.ok(conversation)
+  assert.equal(conversation.platform, 'QQ')
   await drain(engine, conversation.key)
   assert.equal(conversation.history[0].role, 'friend')
   assert.equal(conversation.history[0].text, '你好')
@@ -214,6 +217,7 @@ test('group messages deliver members, mention linkage and unaddressed context', 
 
   const conversation = core.conversation('dsh-im', 'qq:100|g1')
   assert.equal(conversation.isGroup, true)
+  assert.equal(conversation.platform, 'QQ')
   const group = core.person(conversation.personId)
   assert.equal(group.kind, 'group')
   assert.deepEqual(group.members.map((member) => member.externalId).sort(), ['u1', 'u2'])

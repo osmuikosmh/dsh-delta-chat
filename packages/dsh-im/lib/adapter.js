@@ -36,6 +36,14 @@ function platformMessageId(messageId) {
   return separator >= 0 ? value.slice(separator + 1) : value
 }
 
+function platformLabel(platform) {
+  const raw = String(platform || '').trim().toLowerCase()
+  if (!raw) return ''
+  if (raw === 'qq') return 'QQ'
+  if (raw === 'lark' || raw === 'feishu') return '飞书'
+  return raw.toUpperCase()
+}
+
 function qqAddress(chat) {
   const value = String(chat?.ref?.id ?? '')
   const separator = value.indexOf(':')
@@ -86,7 +94,8 @@ export function toOukEvent(event, members = []) {
       author: String(message.quote.sender?.name || ''),
     }
     : null
-  const chatName = String(ref.name || ref.id || (isGroup ? 'DSH IM group' : sender.name || sender.id || 'DSH IM'))
+  const chatName = String(ref.name || (isGroup ? (ref.id || 'DSH IM group') : (sender.name || sender.id || ref.id || 'DSH IM')))
+  const platform = platformLabel(event?.bot?.platform)
 
   return {
     adapterId: 'dsh-im',
@@ -94,6 +103,7 @@ export function toOukEvent(event, members = []) {
       id: String(chat.key ?? ''),
       name: chatName,
       isGroup,
+      platform,
       address: null,
       members: isGroup ? members : [],
     },
@@ -133,7 +143,7 @@ export class DshImAdapter {
     this.displayName = 'DSH IM'
     this.capabilities = { files: false, typing: false, readReceipts: false, groups: true, contacts: false, rpc: false, reactions: false }
     this.brief = () => [
-      '- Messages arrive through DSH IM bots and channels (for example QQ or Lark). Each chat has a stable chat key.',
+      '- Messages arrive through DSH IM bots and channels (for example QQ or Lark). The platform of the current chat is named in the conversation header; each chat has a stable chat key.',
       '- Group chats carry whether you were addressed directly; unaddressed messages are still delivered as context.',
       '- Only text messages are carried by this bridge. File attachments, typing indicators, read receipts and RPC are unavailable.',
       '- In QQ groups you can use ouk_message_recall to recall messages and ouk_group_admin for join requests, member mutes and removing members; the QQ bot must be a group admin and the platform must grant those capabilities. Use text "@全体成员" in a reply to mention everyone when the QQ bot has markdown enabled.',

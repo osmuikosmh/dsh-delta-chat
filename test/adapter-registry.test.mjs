@@ -49,3 +49,16 @@ test('registering after the core is up starts the transport immediately', async 
   await waitFor(() => !core.adapters.has('late'))
   await core.stop()
 })
+
+test('one failing adapter factory does not keep the core or later adapters down', async () => {
+  process.env.DSH_HOME = tempDir('ouk-registry-fail-')
+  const core = new OukCore({ logger: { warn() {} } })
+  core.registerAdapter('broken', async () => { throw new Error('factory failed') })
+  core.registerAdapter('loopback', async () => loopbackAdapter({ id: 'loopback' }))
+  await core.start()
+  assert.equal(core.running, true)
+  assert.equal(core.adapters.get('loopback')?.state, 'up')
+  const audit = fs.readFileSync(core.auditFile, 'utf8')
+  assert.match(audit, /"event":"adapter.instantiate_failed".*"adapterId":"broken"/)
+  await core.stop()
+})

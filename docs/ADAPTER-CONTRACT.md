@@ -8,7 +8,7 @@
 | 对象 | 内核字段 | 适配器怎么交 |
 |---|---|---|
 | **人** | `personId`、`name`、`address`、`isOwner`、`memory`/`longMemory`、`memories`、`lessons` | `resolvePerson({adapterId, address, name, fingerprint})` 或随 `receiveMessage` 一起给 |
-| **会话** | key=`adapterId:chatId`、`name`、`isGroup`、`address`、`personId`、`history[]`、`historySeq`、`memoryUpto`、`mood` | `core.ensureConversation({adapterId, chatId, name, isGroup, personId})`，或让 `receiveMessage` 自动建；群聊的 `personId` 由内核指向群实体 |
+| **会话** | key=`adapterId:chatId`、`name`、`isGroup`、`platform`、`address`、`personId`、`history[]`、`historySeq`、`memoryUpto`、`mood` | `core.ensureConversation({adapterId, chatId, name, isGroup, platform, personId})`，或让 `receiveMessage` 自动建；群聊的 `personId` 由内核指向群实体；`platform` 是提示词里的当前聊天平台名称（如 `QQ`、`飞书`） |
 | **群聊** | `kind:'group'`、`members[{personId,externalId,name,address}]`、独立 `longMemory`/`memories`/`lessons`、工作区 | 内核按 `adapterId+chatId` 自动创建稳定实体，不出现在主人/用户列表；适配器在 `chat.members` 上报成员（能拿到时） |
 | **消息** | `text`、`senderId`、`senderName`、`ts`、`messageId`、`quote`、`mentions[]`、`attachments[]`、`sticker`、`viewType`、`addressed` | `core.receiveMessage({adapterId, chat, message})`；`message.addressed` 表示是否直接点名机器人（群聊必报） |
 | **附件** | `path`、`name`、`mime`、`bytes` | 先落到 `dataDir/inbox`，路径随消息给；内核再复制进人的 workspace |
@@ -28,7 +28,7 @@
 
 - `packages/dsh-im` 是第二个内置适配器（`dsh-im`，插件条目 `dsh-ouk-dsh-im`）。它不直接连接 QQ，而是监听 DSH IM 的 `im/message` waterfall，用 `core.receiveMessage` 交给 Ouk，再用 `ctx.im.send` 回复；QQ/飞书等平台由 DSH IM 的 connector 提供。
 - 只接管 `event.source.dispatch` 不存在的来源：机器人在 DSH IM 里没配置分派 agent 时由 Ouk 回答；配置了 `dispatch` 的机器人继续由 DSH 处理，桥接调用 `next()` 让出消息。监听用 `prepend:true` 注册，尽量先于 DSH 的 session-commands 处理接管聊天；同一消息重派时由 Ouk 的 `adapterId+chatId+messageId` 去重。
-- `chat.id` 用 `message.chat.key`（含 bot id，避免不同机器人串会话），`sender.address` 用 `message.sender.id`；`chat.isGroup` 对 `group`/`topic` 为真。群成员优先用 `ctx.im.members` 读取并排除机器人自身，失败时回退到消息里被提及的用户；`addressed` 直接取 DSH IM 的 `message.addressed`。
+- `chat.id` 用 `message.chat.key`（含 bot id，避免不同机器人串会话），`sender.address` 用 `message.sender.id`；`chat.isGroup` 对 `group`/`topic` 为真，`chat.platform` 取 `event.bot.platform` 的显示名（`qq` → `QQ`，`lark`/`feishu` → `飞书`）。群成员优先用 `ctx.im.members` 读取并排除机器人自身，失败时回退到消息里被提及的用户；`addressed` 直接取 DSH IM 的 `message.addressed`。
 - DSH IM 会把 `@bot /command` 解析到 `message.command`（`message.text` 仍含提及）；桥接在 `command` 存在时重建 `/${name}${rawInput}` 作为 Ouk 文本，否则用 `message.text`。桥接声明内核前缀 `/`、`／`、`!`、`！`，没有适配器命令（DSH IM 的 session-commands 若先接住 `/help`、`/status`，可用 `!help`、`!status` 绕过冲突）。`send` 调用 `ctx.im.send(chatId, content, options)`：显式 `replyTo` 时用 `{ quote: replyTo }`；否则 QQ 群聊使用该群最近一条入站事件的 `referrer`（5 分钟内）作为 `{ referrer }`，使模型回复、命令回复和流式分条都走 QQ 被动回复；QQ 机器人启用 markdown 时，正文里的 `@全体成员`/`@所有人` 会转成 DSH IM 的 at-all 元素（QQ markdown 的 `<qqbot-at-everyone />`），未启用时保留普通文本。`capabilities.files/typing/readReceipts/contacts/rpc/reactions` 均为 false。
 - 当前 DSH IM 服务未安装或未启用时，内置适配器仍能启动并显示“等待 DSH IM 服务”，不拖累 Ouk/Delta Chat；`send` 会明确报服务不可用。
 - DSH IM 桥接注册两个仅主人可用的 QQ 工具：`ouk_message_recall`（撤回当前会话最近自己发出的消息或指定 messageId）和 `ouk_group_admin`（入群申请列表/审批、禁言查询/设置/解除、批量移除群成员）。工具直接调用 QQ API（`ctx.im.bot(chatId).api`），要求机器人为 QQ 群管理员并取得平台授权；禁言最长 30 天，成员批量操作按 20 人分批，平台错误原样返回。非 QQ 平台会对群管理动作报错；工具由插件直接 `ctx.tools.register` 注册，并在 execute 内用 `core.isOwnerExecution(exec)` 做主人闸门。
@@ -55,7 +55,7 @@
 }
 ```
 
-`tools()` 由内核挂载并套 owner 闸门（`lib/adapter-tools.js`），适配器不需自己判断谁是主人。
+`tools()` 由内核挂载并套 owner 闸门（`lib/adapter-tools.js`），适配器不需自己判断谁是主人。单个工具注册失败会写 `adapter.tool_failed` 审计并继续；单个适配器初始化失败会写 `adapter.instantiate_failed`，不影响内核和其他适配器启动。
 
 ## 3. 硬规则
 

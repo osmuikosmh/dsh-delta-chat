@@ -67,6 +67,31 @@ test('brain builds a prompt with persona, memory and the new message', async () 
   await core.stop()
 })
 
+test('a conversation platform names the chat app and keeps the reply in that chat', async () => {
+  const { core } = await setup()
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'qq@x', name: '小明' })
+  const conversation = core.ensureConversation({
+    adapterId: 'loopback',
+    chatId: 'qq-private',
+    name: '小明',
+    platform: 'QQ',
+    personId: person.personId,
+  })
+  const seen = []
+  const brain = createBrain(core, {
+    ask: async ({ prompt, system }) => {
+      seen.push({ prompt, system })
+      return '在呢'
+    },
+  })
+  await brain({ message: { text: '在吗' } }, { conversation, person: core.person(person.personId) })
+  assert.match(seen[0].prompt, /You are on QQ, talking to "小明" in a private chat/)
+  assert.match(seen[0].prompt, /avoid bringing up other chat apps or other chats/)
+  assert.match(seen[0].system, / on QQ:/)
+  assert.match(seen[0].system, /\[Where you are\]/)
+  await core.stop()
+})
+
 test('owner gets the owner note in the system prompt', async () => {
   const { core } = await setup()
   const owner = core.bindOwner({ adapterId: 'loopback', address: 'boss@x', name: '主人' })
