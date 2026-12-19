@@ -151,10 +151,18 @@ test('adapter cards show the command prefixes declared by each adapter', () => {
   assert.match(source, /commandPrefixes: "命令前缀"/)
   assert.match(source, /commandPrefixKernel: "内核前缀"/)
   assert.match(source, /commandPrefixAdapter: "适配器前缀"/)
+  assert.match(source, /commandPrefixNone: "无"/)
   assert.match(source, /adapter\.commandPrefixes/, 'the card reads prefixes from the adapter state')
   assert.match(source, /TEXTS\.commandPrefixUnavailable/, 'a not-yet-started adapter explains why prefixes are missing')
   assert.match(source, /kernel\.join\("、"\)/, 'kernel prefixes are listed readably')
   assert.match(source, /own\.join\("、"\)/, 'adapter prefixes are listed readably')
+})
+
+test('Delta settings stay on the delta-chat card when other adapters come first', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /const foldable = adapter\.id === "delta-chat" && adapterTree/)
+  assert.doesNotMatch(source, /const foldable = index === 0 && adapterTree/,
+    'a newly added adapter must not steal the Delta settings card by load order')
 })
 
 test('unsaved settings drafts survive background refreshes until save', () => {
