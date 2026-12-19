@@ -155,6 +155,24 @@ test('brain renders a buffered batch with sender names and batch note', async ()
   await core.stop()
 })
 
+test('brain notes when a group batch directly follows the bot reply', async () => {
+  const { core, conversation, group, sender } = await groupSetup('group-brain-reply-')
+  const seen = []
+  const brain = createBrain(core, {
+    ask: async ({ prompt }) => {
+      seen.push(prompt)
+      return '嗯'
+    },
+  })
+  await brain(
+    { message: { text: '群里有谁', addressed: false, mentions: [] }, personId: sender.id },
+    { conversation, person: group, sender, batch: [{ text: '群里有谁', name: '小明', personId: sender.id, addressed: false, mentions: [] }], trigger: 'reply' },
+  )
+  assert.equal(seen.length, 1)
+  assert.match(seen[0], /\[Reply context\] This batch directly follows your previous message/)
+  await core.stop()
+})
+
 test('engine writes the sender into group history and gives the brain the group target', async () => {
   const { core, conversation, group, sender, other } = await groupSetup('group-engine-')
   group.groupPolicy = { keywords: [] }
@@ -252,6 +270,60 @@ test('without a judge, every group window wakes the brain and labels candidates'
   assert.equal(group.groupPolicy.stats.addressed, 1)
   assert.equal(group.groupPolicy.stats.keywordHits, 1)
   assert.equal(adapter.sent.length, 0)
+  await engine.stop()
+  await core.stop()
+})
+
+test('an unaddressed message right after the bot reply is treated as a reply without the judge', async () => {
+  const { core, conversation, group, sender } = await groupSetup('group-reply-')
+  append(conversation, [{ role: 'me', text: '在呢，喊我干嘛', ts: Date.now() / 1000 }])
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  const seen = []
+  let judgeCalls = 0
+  const engine = new Engine(core, {
+    judge: async () => {
+      judgeCalls += 1
+      return { wake: false, reason: '普通群聊' }
+    },
+    brain: async (message, context) => {
+      seen.push({
+        text: message.message.text,
+        trigger: context.trigger,
+        batch: (context.batch || []).map((item) => item.text),
+      })
+      return '嗯'
+    },
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  const followup = core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-a', address: 'a@x', name: '小明' },
+    message: { id: 'reply-1', text: '群里有谁', at: Date.now(), addressed: false },
+  })
+  await drain(engine, followup.conversationKey)
+  assert.equal(judgeCalls, 0)
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].text, '群里有谁')
+  assert.equal(seen[0].trigger, 'reply')
+  assert.deepEqual(seen[0].batch, ['群里有谁'])
+  assert.equal(adapter.sent.at(-1).text, '嗯')
+  const batchEntry = conversation.history.find((item) => item.role === 'friend' && item.text === '群里有谁')
+  assert.equal(conversation.groupThoughtSeq, batchEntry.seq)
+  assert.equal(conversation.groupJudgeSeq, batchEntry.seq)
+
+  const addressed = core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-a', address: 'a@x', name: '小明' },
+    message: { id: 'reply-2', text: '@深酱 在吗', at: Date.now(), addressed: true },
+  })
+  await drain(engine, addressed.conversationKey)
+  assert.equal(judgeCalls, 1)
+  assert.equal(seen.length, 1)
   await engine.stop()
   await core.stop()
 })
@@ -405,6 +477,16 @@ test('group judge prompt carries group memory, member profiles and pending messa
   })
   assert.match(addressedPrompt, /点名或引用机器人，在固定等待窗口结束后作为候选送到第二层/)
   assert.match(addressedPrompt, /由你判断是否值得唤醒/)
+  assert.match(GROUP_JUDGE_SYSTEM, /紧接着出现在后面/)
+  const replyPrompt = buildGroupJudgePrompt({
+    core,
+    group,
+    policy: { keywords: [] },
+    pending: [{ role: 'friend', name: '小红', personId: other.id, text: '群里有谁', addressed: false }],
+    trigger: 'reply',
+  })
+  assert.match(replyPrompt, /紧接着机器人的上一条发言/)
+  assert.match(replyPrompt, /回答或追问机器人/)
 
   let response = '{"wake":false,"reason":"只是普通闲聊"}'
   let seenPrompt = ''
