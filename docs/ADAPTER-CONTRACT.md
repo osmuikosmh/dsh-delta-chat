@@ -9,7 +9,7 @@
 |---|---|---|
 | **人** | `personId`、`name`、`address`、`isOwner`、`memory`/`longMemory`、`memories`、`lessons` | `resolvePerson({adapterId, address, name, fingerprint})` 或随 `receiveMessage` 一起给 |
 | **会话** | key=`adapterId:chatId`、`name`、`isGroup`、`platform`、`address`、`personId`、`history[]`、`historySeq`、`memoryUpto`、`mood` | `core.ensureConversation({adapterId, chatId, name, isGroup, platform, personId})`，或让 `receiveMessage` 自动建；群聊的 `personId` 由内核指向群实体；`platform` 是提示词里的当前聊天平台名称（如 `QQ`、`飞书`） |
-| **群聊** | `kind:'group'`、`members[{personId,externalId,name,address}]`、独立 `longMemory`/`memories`/`lessons`、工作区 | 内核按 `adapterId+chatId` 自动创建稳定实体，不出现在主人/用户列表；适配器在 `chat.members` 上报成员（能拿到时） |
+| **群聊** | `kind:'group'`、`members[{personId,externalId,name,address}]`、独立 `longMemory`/`memories`/`lessons`、工作区 | 内核按 `adapterId+chatId` 自动创建稳定实体，不出现在主人的用户列表或合并目标中，但会以“群聊 · 群名”出现在设置页用户列表、以“群组 · 群名”出现在记忆页；适配器在 `chat.members` 上报成员（能拿到时） |
 | **消息** | `text`、`senderId`、`senderName`、`ts`、`messageId`、`quote`、`mentions[]`、`attachments[]`、`sticker`、`viewType`、`addressed` | `core.receiveMessage({adapterId, chat, message})`；`message.addressed` 表示是否直接点名机器人（群聊必报） |
 | **附件** | `path`、`name`、`mime`、`bytes` | 先落到 `dataDir/inbox`，路径随消息给；内核再复制进人的 workspace |
 
@@ -20,9 +20,9 @@
 - 一个群既是会话的聊天对象，也是**独立实体**：内核在内部以 `kind:'group'` 保存它（自己的长期记忆、结构化记忆、教训和工作区），`conversation.personId` 指向群实体；每条消息的 `normalized.personId` 和历史的 `personId` 仍是真实发送者（普通 `person`）。
 - 适配器必须上报 `chat.isGroup`；群聊时尽量上报 `chat.members`（`{id, name, address}` 数组）、`message.addressed`、带名字/地址的 `message.mentions`；`message.quote` 的 `authorId`/`author` 也用于区分说话人。机器人自己不应放进 `members`。
 - **未点名的群消息也要转发**给 `core.receiveMessage`，不能丢弃：内核把它当上下文和记忆。`addressed:false` 时提示词会说明“这次没人直接叫你，通常保持安静”；是否回复仍由模型决定。
-- 群聊提示词会带上群成员、当前发言者、是否被点名、群关系和其他成员的相关记忆；成员事实与群关系由群反思维护。适配器不需要自己判断记忆写到哪里。
+- 群聊提示词会带上群成员、当前发言者、是否被点名、群关系、其他成员的相关记忆和群交接文档（`ouk_handover` 维护，供判断模型参考）；成员事实与群关系由群反思维护。群组的原文、长期记忆和条目记忆可在设置页编辑，群组不能合并。适配器不需要自己判断记忆写到哪里。
 - Delta Chat 没有可靠的原生 @ 提及结构：Delta 适配器把正文中出现机器人当前显示名（`core.displayName()`，以及适配器配置的 `displayName`；纯英文名按词边界匹配）视为直接点名，设置 `addressed: true`，不需要输入 `@`；引用机器人消息和可用的结构化 mentions 仍照常识别。
-- 群实体不参与主人绑定、用户列表、合并，也不会出现在设置页的用户列表中；成员仍各自是独立的人。
+- 群实体不参与主人绑定和合并，也不能按用户删除；它会出现在设置页的用户列表和记忆页中，但卡片展示的是群聊/群组信息。成员仍各自是独立的人。
 
 ### DSH IM 桥接语义
 

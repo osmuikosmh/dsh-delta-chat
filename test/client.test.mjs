@@ -224,7 +224,7 @@ test('memory tab shows merged source users and labels each source transcript', (
   const source = fs.readFileSync(file, 'utf8')
   assert.match(source, /const mergedUserLabel = \(person\) =>/)
   assert.match(source, /names\.join\(" · "\)/)
-  assert.match(source, /title: mergedUserLabel\(person\)/)
+  assert.match(source, /title: memoryLabel\(person\)/)
   assert.match(source, /function HistorySourceList\(/)
   assert.match(source, /source\.name\} · \$\{TEXTS\.history\}/)
   assert.match(source, /mergedUsers: person\.mergedUsers \|\| \[\]/)
@@ -232,6 +232,23 @@ test('memory tab shows merged source users and labels each source transcript', (
   assert.match(source, /conversationKey: editing\.conversationKey/)
   assert.match(source, /const historyEntryKey = \(entry\) =>/)
   assert.match(source, /items\.find\(\(item\) => historyEntryKey\(item\) === key\)/)
+})
+
+test('groups are shown in memory and people tabs with their own labels', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /const memoryLabel = \(person\) => person\?\.kind === "group"/)
+  assert.match(source, /群组 · \$\{person\?\.name \|\| person\?\.id \|\| ""\}/)
+  assert.match(source, /const peopleLabel = \(person\) => person\?\.kind === "group"/)
+  assert.match(source, /群聊 · \$\{person\?\.name \|\| person\?\.id \|\| ""\}/)
+  assert.match(source, /const groups = state\?\.groups \|\| \[\]/)
+  assert.match(source, /const memoryTargets = \[\.\.\.people, \.\.\.groups\]/)
+  assert.match(source, /const peopleTargets = \[\.\.\.people, \.\.\.groups\]/)
+  assert.match(source, /kind: person\.kind \|\| "user"/)
+  assert.match(source, /const isGroup = person\.kind === "group"/)
+  assert.match(source, /群成员：\$\{person\.members \|\| 0\} 人/)
+  assert.doesNotMatch(source, /TEXTS\.style/)
+  assert.doesNotMatch(source, /saveStyle/)
+  assert.doesNotMatch(source, /风格覆盖/)
 })
 
 test('core settings are grouped into collapsible cards collapsed by default', () => {

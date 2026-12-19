@@ -824,3 +824,54 @@ test('the API routes are disposed so a plugin reload can register them again', a
   disposeAgain()
   await core.stop()
 })
+
+test('group chats are exposed on the user page with editable group memory', async () => {
+  const home = tempDir('ouk-api-groups-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  await core.attachAdapter(loopbackAdapter({ capabilities: { groups: true } }))
+  const members = [
+    { id: 'u-a', address: 'a@x', name: '小明' },
+    { id: 'u-b', address: 'b@x', name: '小红' },
+  ]
+  core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-a', address: 'a@x', name: '小明' },
+    message: { id: 'm1', text: '周末爬山吗', at: Date.now(), addressed: true },
+  })
+  const conversation = core.conversation('loopback', 'g1')
+  const group = core.person(conversation.personId)
+  conversation.history.push({ role: 'friend', name: '小明', text: '周末爬山吗', seq: 1, ts: Date.now() })
+  conversation.historySeq = 1
+  await core.save()
+  const post = (body) => request(web.handler('/dsh-ouk/api'), { method: 'POST', body })
+
+  const first = await request(web.handler('/dsh-ouk/api'))
+  assert.equal(first.code, 200)
+  assert.equal(first.body.people.some((person) => person.id === group.id), false)
+  const card = first.body.groups.find((item) => item.id === group.id)
+  assert.equal(card.kind, 'group')
+  assert.equal(card.name, '周末群')
+  assert.equal(card.members, 2)
+  assert.equal(card.historyCount, 1)
+  assert.equal(first.body.prompts.style, undefined)
+  assert.equal(first.body.paths.style, undefined)
+
+  const item = await post({ action: 'saveMemoryItem', personId: group.id, text: '这个群周末常聊爬山', level: '1', weight: '100', triggers: ['爬山'] })
+  assert.equal(item.code, 200, JSON.stringify(item.body))
+  const items = await post({ action: 'readMemory', personId: group.id, section: 'items' })
+  assert.equal(items.body.items.some((entry) => entry.text === '这个群周末常聊爬山'), true)
+  const long = await post({ action: 'setPersonLongMemory', personId: group.id, text: '群里的长期约定' })
+  assert.equal(long.code, 200)
+  assert.equal(long.body.state.groups.find((groupCard) => groupCard.id === group.id).longMemoryChars, '群里的长期约定'.length)
+  const history = await post({ action: 'readMemory', personId: group.id, section: 'history', limit: 10 })
+  assert.equal(history.body.items[0].text, '周末爬山吗')
+  assert.equal(history.body.sources[0].name, '周末群')
+  const style = await post({ action: 'saveStyle', text: 'unused' })
+  assert.equal(style.code, 400)
+  await core.stop()
+})

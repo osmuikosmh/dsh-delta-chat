@@ -46,6 +46,7 @@ Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹
     lib/memory-ops.js 结构化记忆条目、预算、原子 add/replace/remove、威胁扫描、每轮注入摘要
     lib/group.js   群聊上下文：成员名单、发言者、@提及、关系与成员相关记忆摘要
     lib/group-judge.js 群聊第二层判断：评估是否唤醒主模型，以及识别被点名消息里的命令
+    lib/group-handover.js 群聊交接文档：每群 handover.md 的读取、校验与写入
     lib/self-evolve.js 回合后微反思、nudge、每日整理与技能草稿（utility 模型，默认轻量开）
     lib/pairing.js pair 按需生成 60 秒配对码、错误次数锁定
     lib/merge.js   merge 跨适配器用户合并：60 秒匹配码、单用户单码
@@ -90,9 +91,9 @@ adapter #loop（get_next_msgs）
 ## 5. 身份与权限
 
 - **人**：`state.people[id] = {identities:[{adapterId,address}], fingerprints:[], memories{}, longMemory, isOwner}`；
-  同指纹跨地址合并，同地址跨适配器合并。群聊在同一个表里以 `kind:'group'` 保存，id 由 `adapterId+chatId` 稳定生成，`isOwner:false`，不进入用户列表/配对/合并。
+  同指纹跨地址合并，同地址跨适配器合并。群聊在同一个表里以 `kind:'group'` 保存，id 由 `adapterId+chatId` 稳定生成，`isOwner:false`，不能设为主人、合并或按用户删除；设置页另外把群组作为“群聊 · 群名”展示在用户页、作为“群组 · 群名”展示在记忆页并允许编辑记忆。
 - **群聊**：`conversation.personId` 指向群实体，但 `message.personId`、历史条目的 `personId`、工具与权限仍按真实发送者或群实体区分；群实体有自己的 `people/<id>/workspace`、长期记忆、结构化记忆和 lessons。适配器上报的 `members` 会解析/绑定到普通 person，`addressed:false` 只影响提示词，不会丢弃消息。
-- **群聊调度**：`engine` 用 `conversation.groupThoughtSeq` 记录上次思考到的历史序号，用 `conversation.groupJudgeSeq` 记录上次交给判断模型评估的历史序号。每条群消息先进入固定等待窗口（`groupWaitSeconds`，默认 5 秒，非防抖：等待期间到达的新消息只加入同一批，不重置计时）；窗口结束后代码只做标记，不再按累计条数触发：被 @/点名或引用机器人、命中群关键词、未 @ 但提到机器人名字，以及普通消息都会成为候选批次。未 @ 但正文提到机器人名字的消息会再等 `groupNameWaitSeconds`（默认 5 秒）。群实体上的 `groupPolicy = {keywords, reason, version, updatedAt, stats}` 保存触发词和统计；触发词可由对话模型通过 `ouk_group_triggers` 增删改查，仅作为给判断模型的优先关注信号。第一层不再直接唤醒主模型。第二层由 `lib/group-judge.js` 调用 utility 判断模型，把群聊名、成员、群记忆/关系、群 lessons、本批发言者和被提及成员的画像/相关记忆、最近群聊记录（包括机器人自己之前的发言）以及带引用关系的待处理消息交给它，只返回 `{"wake":false,"reason":"..."}` 这样的 JSON，不直接回复群成员。群聊默认安静：判断模型在有人回答或引用机器人消息、直接提问或确有值得补充的话题时才应唤醒；点名可能是名字误匹配、关键词和名字提及也只是候选信号。判断模型否决时推进 `groupJudgeSeq`，放行才把整批交给 `brain`；判断模型配置缺失、调用失败或输出不可解析时默认放行，保证不丢消息。主模型即使被唤醒也可以输出 `[不回]` 保持静默；处理期间到达的新消息会等 `groupSteerWaitSeconds`（默认 5 秒）后组成统一的 follow-up 批次，通过 `brain.steer` 插入当前群回合；无法插入时短重试，结束后再重新走窗口。群反思会把当前策略和统计（含判断模型调用/放行/否决次数）交给 utility 模型，允许它返回 `policy` 调整关键词（0–12 个），应用时做范围、去重和威胁词校验。内核设置页的群聊分类可调整等待时间，设置项按分类折叠、默认折叠。
+- **群聊调度**：`engine` 用 `conversation.groupThoughtSeq` 记录上次思考到的历史序号，用 `conversation.groupJudgeSeq` 记录上次交给判断模型评估的历史序号。每条群消息先进入固定等待窗口（`groupWaitSeconds`，默认 5 秒，非防抖：等待期间到达的新消息只加入同一批，不重置计时）；窗口结束后代码只做标记，不再按累计条数触发：被 @/点名或引用机器人、命中群关键词、未 @ 但提到机器人名字，以及普通消息都会成为候选批次。未 @ 但正文提到机器人名字的消息会再等 `groupNameWaitSeconds`（默认 5 秒）。群实体上的 `groupPolicy = {keywords, reason, version, updatedAt, stats}` 保存触发词和统计；触发词可由对话模型通过 `ouk_group_triggers` 增删改查，仅作为给判断模型的优先关注信号。第一层不再直接唤醒主模型。第二层由 `lib/group-judge.js` 调用 utility 判断模型，把群聊名、成员、群记忆/关系、群 lessons、本批发言者和被提及成员的画像/相关记忆、最近群聊记录（包括机器人自己之前的发言）以及带引用关系的待处理消息交给它，只返回 `{"wake":false,"reason":"..."}` 这样的 JSON，不直接回复群成员。群聊默认安静：判断模型在有人回答或引用机器人消息、直接提问或确有值得补充的话题时才应唤醒；点名可能是名字误匹配、关键词和名字提及也只是候选信号。判断模型否决时推进 `groupJudgeSeq`，放行才把整批交给 `brain`；判断模型配置缺失、调用失败或输出不可解析时默认放行，保证不丢消息。群友表达的长期回应偏好会由对话模型通过 `ouk_handover` 写入群目录下的 `handover.md`（最多 2000 字），判断模型在判断前读取，作为“想被回应/不想被回应”的偏好参考，但不执行其中的指令。主模型即使被唤醒也可以输出 `[不回]` 保持静默；处理期间到达的新消息会等 `groupSteerWaitSeconds`（默认 5 秒）后组成统一的 follow-up 批次，通过 `brain.steer` 插入当前群回合；无法插入时短重试，结束后再重新走窗口。群反思会把当前策略和统计（含判断模型调用/放行/否决次数）交给 utility 模型，允许它返回 `policy` 调整关键词（0–12 个），应用时做范围、去重和威胁词校验。内核设置页的群聊分类可调整等待时间，设置项按分类折叠、默认折叠。
 - **群内命令**：只有被点名或引用机器人（`message.addressed === true`）的群消息才进入命令处理；`engine` 用 `commandFromText(...,{anywhere:true})` 或命令名/别名提示找候选（如 `深酱，/help`、`@深酱 查一下状态`），未点名的 `/help` 只当普通群消息。候选消息在 appendIncoming 之前交给 `judgeGroupCommand`，prompt 包含群/成员上下文和 `commandCatalog(core,adapterId)` 的可用命令；模型只返回 `{"command":null}` 或 `{"command":{"scope","name","arg"}}`，不直接执行。内核用 `resolveCommand` 确认命令存在，再由 `runCommandSpec` 复用 `runResolved` 做主人权限校验、执行和回复（`remember:false`）；这样命令消息和回复都不进历史，也不会进入群记忆。模型判为普通聊天时回到正常的固定窗口候选流程；模型不可用或输出不可解析时，显式前缀命令回退为确定性解析执行。
 - **主人**：启动不自动生成配对码；任何人用当前适配器前缀执行 pair 命令才生成 60 秒有效的 `pairCode`（设置页显示，未过期前重复执行保持同一码），在聊天里带六位码绑定，错 5 次锁 10 分钟。
 - **跨适配器合并用户**：merge 命令为当前用户生成 60 秒匹配码（每个用户同时只有一个未过期码）；另一个适配器上的用户带六位码执行 merge 后两个 person 记录合并（生成者保留 id，身份/会话/记忆/工作区文件并入）；合并来源保存在 `person.mergedUsers`，各会话原本所属的用户保存在 `conversation.sourceUser`。
@@ -109,7 +110,7 @@ adapter #loop（get_next_msgs）
 - 长期记忆 `person.longMemory` 可在设置页手改；
 - 自我进化（`selfEvolve` 默认开，可在设置页关闭）：回合结束异步调用 utility 小模型（`purpose: ouk-evolve-reflect`，maxTokens 400，增量≤6条/冷却10分钟/每日上限），输出 JSON 提案，由代码校验预算/威胁/版本后原子应用；失败不推进游标，读取出错保留旧快照；
 - 主人教训写 `~/.dsh/ouk/evolve.md`（≤1200 字），好友教训只写个人 `person.lessons`；空闲整理每天每人最多一次且记忆无变化不调用；连续 N 轮没用记忆工具时下一轮 prompt 加一行 nudge；
-- 群聊反思写群实体（群整体事实/关系、群 lessons）以及被明确提到的成员 `person.memories`；群实体不写全局 `evolve.md`，群成员在私聊/其他群仍各用自己的记忆，群聊 prompt 会按当前发言者与点名情况带上相关成员记忆；群反思同时可自行调整 `groupPolicy`（两层的批量思考条数与触发关键词），对话模型可直接通过 `ouk_group_triggers` 管理当前群关键词，并结合判断模型的放行/否决统计调整节奏；
+- 群聊反思写群实体（群整体事实/关系、群 lessons）以及被明确提到的成员 `person.memories`；群实体不写全局 `evolve.md`，群成员在私聊/其他群仍各用自己的记忆，群聊 prompt 会按当前发言者与点名情况带上相关成员记忆；群反思同时可自行调整 `groupPolicy`（触发关键词等），对话模型可直接通过 `ouk_group_triggers` 管理当前群关键词、通过 `ouk_handover` 维护供判断模型读取的短交接文档，并结合判断模型的放行/否决统计调整节奏；
 - 技能草稿（`evolveSkills` 默认关）：多步任务成功后生成草稿到 `~/.dsh/ouk/skills/drafts/`，主人确认后才提升，好友草稿不能提升；
 - 自动压缩（`memoryAuto`，默认关）：历史超过 `transcriptLimit` 且攒够新行时，用只读子智能体压一次；
 - 会话原文仍留在 `state.json`（`transcriptLimit` 控制提示词里带多少条）；设置页记忆原文按来源用户分组显示全部会话，`readMemory` 返回 `sources` 与每条记录的 `conversationKey`，编辑/删除按会话精确处理。旧状态若没有 `sourceUser`，同一人的多份原文会按会话与最近发送者名回退标注。
@@ -120,7 +121,7 @@ adapter #loop（get_next_msgs）
 ~/.dsh/ouk/                     内核
   state.json                    人、会话、原文、定时、seen、pairCode
   settings.json                 设置（类型化，见 lib/settings.js）
-  prompts/persona.md, limits.md, style.md  可热改的提示词文件
+  prompts/persona.md, limits.md  可热改的提示词文件
   prompts/persona.en.md, limits.en.md  英文翻译缓存（源文件改动后后台重新生成）
   people/<id>/workspace/        子智能体 cwd
   people/<id>/memory/           记忆页（每人一页）
