@@ -274,17 +274,18 @@ test('without a judge, every group window wakes the brain and labels candidates'
   await core.stop()
 })
 
-test('an unaddressed message right after the bot reply is treated as a reply without the judge', async () => {
+test('every group candidate, including a direct reply, goes through the judge', async () => {
   const { core, conversation, group, sender, other } = await groupSetup('group-reply-')
   append(conversation, [{ role: 'me', text: '在呢，喊我干嘛', ts: Date.now() / 1000 }])
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
   await core.attachAdapter(adapter)
   const seen = []
-  let judgeCalls = 0
+  const judged = []
+  let wake = false
   const engine = new Engine(core, {
-    judge: async () => {
-      judgeCalls += 1
-      return { wake: false, reason: '普通群聊' }
+    judge: async ({ trigger, pending }) => {
+      judged.push({ trigger, texts: pending.map((item) => item.text) })
+      return { wake, reason: wake ? '值得接话' : '暂时不回' }
     },
     brain: async (message, context) => {
       seen.push({
@@ -298,42 +299,37 @@ test('an unaddressed message right after the bot reply is treated as a reply wit
     logger: quiet.logger,
   })
   engine.start()
-  const followup = core.receiveMessage({
-    adapterId: 'loopback',
-    chat: { id: 'g1', name: '周末群', isGroup: true, members },
-    sender: { id: 'u-a', address: 'a@x', name: '小明' },
-    message: { id: 'reply-1', text: '群里有谁', at: Date.now(), addressed: false },
-  })
-  await drain(engine, followup.conversationKey)
-  assert.equal(judgeCalls, 0)
-  assert.equal(seen.length, 1)
-  assert.equal(seen[0].text, '群里有谁')
-  assert.equal(seen[0].trigger, 'reply')
-  assert.deepEqual(seen[0].batch, ['群里有谁'])
-  assert.equal(adapter.sent.at(-1).text, '嗯')
-  const batchEntry = conversation.history.find((item) => item.role === 'friend' && item.text === '群里有谁')
-  assert.equal(conversation.groupThoughtSeq, batchEntry.seq)
-  assert.equal(conversation.groupJudgeSeq, batchEntry.seq)
+  const send = async (id, text, message = {}) => {
+    const event = core.receiveMessage({
+      adapterId: 'loopback',
+      chat: { id: 'g1', name: '周末群', isGroup: true, members },
+      sender: { id: 'u-a', address: 'a@x', name: '小明' },
+      message: { id, text, at: Date.now(), addressed: false, ...message },
+    })
+    await drain(engine, event.conversationKey)
+  }
 
-  const addressed = core.receiveMessage({
-    adapterId: 'loopback',
-    chat: { id: 'g1', name: '周末群', isGroup: true, members },
-    sender: { id: 'u-a', address: 'a@x', name: '小明' },
-    message: { id: 'reply-2', text: '@深酱 在吗', at: Date.now(), addressed: true },
-  })
-  await drain(engine, addressed.conversationKey)
-  assert.equal(judgeCalls, 1)
-  assert.equal(seen.length, 1)
+  await send('reply-1', '群里有谁')
+  assert.equal(judged.length, 1)
+  assert.equal(judged[0].trigger, 'reply')
+  assert.equal(seen.length, 0)
 
+  wake = true
   append(conversation, [{ role: 'me', text: '刚说完一句', ts: Date.now() / 1000 }])
-  const otherDirected = core.receiveMessage({
-    adapterId: 'loopback',
-    chat: { id: 'g1', name: '周末群', isGroup: true, members },
-    sender: { id: 'u-a', address: 'a@x', name: '小明' },
-    message: { id: 'reply-3', text: '@小红 你在吗', at: Date.now(), addressed: false, mentions: [{ id: 'u-b' }] },
-  })
-  await drain(engine, otherDirected.conversationKey)
-  assert.equal(judgeCalls, 2)
+  await send('reply-2', '群里有谁，再说一次')
+  assert.equal(judged.length, 2)
+  assert.equal(judged[1].trigger, 'reply')
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].trigger, 'reply')
+  assert.equal(seen[0].text, '群里有谁，再说一次')
+  assert.ok(seen[0].batch.includes('群里有谁'))
+  assert.equal(adapter.sent.at(-1).text, '嗯')
+
+  wake = false
+  append(conversation, [{ role: 'me', text: '刚说完另一句', ts: Date.now() / 1000 }])
+  await send('reply-3', '@小红 你在吗', { mentions: [{ id: 'u-b' }] })
+  assert.equal(judged.length, 3)
+  assert.equal(judged[2].trigger, 'message')
   assert.equal(seen.length, 1)
   assert.equal(core.person(other.id).name, '小红')
   await engine.stop()
