@@ -37,6 +37,21 @@ const render = (_args, value) => [{ type: 'text', text: String(value?.text || (v
 export function apply(ctx, rawConfig = {}) {
   const core = new OukCore(ctx, rawConfig)
   ctx.provide('oukCore', core)
+  // Optional: capture the preset roster even when the host was started before
+  // this dependency was declared, and before the settings page asks for it.
+  if (typeof ctx.inject === 'function') {
+    try {
+      ctx.inject(['agentPresets'], (presetCtx) => {
+        const registry = presetCtx.agentPresets || presetCtx.get?.('agentPresets')
+        if (registry) {
+          core.agentPresetService = registry
+          core.audit('core.agent_preset_ready', { service: true })
+        }
+      })
+    } catch (error) {
+      ctx.logger?.warn?.(`[ouk] agentPresets inject: ${error?.message || error}`)
+    }
+  }
   // Memory compression runs in its own tiny agent: the chat agent must never
   // spend its context rewriting its own memory.
   const agents = serviceOf(ctx, 'agents')
