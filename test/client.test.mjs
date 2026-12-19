@@ -188,3 +188,15 @@ test('the people tab requires a second click and offers adapter-only or full del
   assert.match(source, /TEXTS\.deleteBoth/)
   assert.match(source, /role: "status"/)
 })
+
+test('the core page lets users save, apply and delete chat-model presets', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /modelPresets: "对话模型预设"/)
+  assert.match(source, /const modelPresetLabel = \(preset\) =>/)
+  assert.match(source, /call\("saveModelPreset", \{ name: presetName, selection: state\?\.defaults\?\.model \}\)/)
+  assert.match(source, /runAction\("applyModelPreset", \{ id: preset\.id \}\)/)
+  assert.match(source, /runAction\("deleteModelPreset", \{ id: preset\.id \}\)/)
+  assert.match(source, /TEXTS\.modelPresetsHint/)
+  assert.match(source, /TEXTS\.modelPresetSaved/)
+  assert.match(source, /TEXTS\.modelPresetNeedModel/)
+})
