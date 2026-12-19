@@ -189,6 +189,16 @@ test('the people tab requires a second click and offers adapter-only or full del
   assert.match(source, /role: "status"/)
 })
 
+test('the people tab shows kernel user ids and merges by id', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /personId: "内核用户 ID"/)
+  assert.match(source, /TEXTS\.personId/)
+  assert.match(source, /merge: "合并到此用户"/)
+  assert.match(source, /mergeTargetId: "要并入的用户 id"/)
+  assert.match(source, /runAction\("mergePeople", \{ fromId: target\.trim\(\), toId: person\.id \}\)/)
+  assert.doesNotMatch(source, /call\("linkIdentity"/)
+})
+
 test('the core page offers DSH agent presets like the IM connector', () => {
   const source = fs.readFileSync(file, 'utf8')
   assert.match(source, /agentPreset: "Agent 预设"/)

@@ -640,6 +640,32 @@ test('deleting a person through the API requires confirm and reports adapter res
   await core.stop()
 })
 
+test('merging people through the API uses kernel user ids', async () => {
+  const home = tempDir('ouk-api-merge-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  await core.attachAdapter(loopbackAdapter())
+  const from = core.resolvePerson({ adapterId: 'loopback', address: 'from@x', name: '被合并' })
+  const to = core.resolvePerson({ adapterId: 'loopback', address: 'to@x', name: '保留' })
+
+  const merged = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'mergePeople', fromId: from.personId, toId: to.personId },
+  })
+  assert.equal(merged.code, 200, JSON.stringify(merged.body))
+  assert.equal(core.person(from.personId), null)
+  assert.ok(core.person(to.personId).identities.some((identity) => identity.address === 'from@x'))
+  assert.equal(merged.body.state.people.some((person) => person.id === from.personId), false)
+
+  const invalid = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'mergePeople', fromId: '', toId: to.personId },
+  })
+  assert.equal(invalid.code, 400)
+  await core.stop()
+})
+
 test('the API routes are disposed so a plugin reload can register them again', async () => {
   const home = tempDir('ouk-api-reload-')
   process.env.DSH_HOME = home
