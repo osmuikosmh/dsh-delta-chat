@@ -31,6 +31,12 @@ test('reply parsing follows 1.x master: blank lines bubble, single newlines do n
   assert.deepEqual(parseReplyText('[心情] 困').messages, [])
 })
 
+test('hallucinated tool-result blocks are stripped before sending', () => {
+  const reply = parseReplyText('8416 分钟音乐\n\n看完了，睡吧\n\n<result>\nAdded to memory.\n</result>')
+  assert.deepEqual(reply.messages, ['8416 分钟音乐', '看完了，睡吧'])
+  assert.deepEqual(parseReplyText('<result>Added to memory.</result>').messages, [])
+})
+
 test('long lines are cut at punctuation like master, not mid-sentence', () => {
   const long = '这是第一句话。'.repeat(20)
   const messages = normalizeMessages(long)
