@@ -82,6 +82,6 @@
 
 **身份**：`person.identities[]` 记录 `{adapterId, address}`，`person.fingerprints[]` 记指纹；适配器只负责把 transport 的地址/指纹交给 `core.receiveMessage`，谁是主人由内核判定。已知人物再次上报时，内核会用适配器最新的非空 `name` 刷新 `person.name`。
 
-**显示名与头像**：内核 `settings.displayName` 是机器人名字的权威来源；适配器启动时用 `core.displayName()` 同步自己的账号显示名。若适配器实现可选的 `syncDisplayName(name)`，内核在设置保存时会调用它（失败只记审计，不影响设置保存），Delta Chat 用该方法更新当前账号的 `displayname`。内核头像固定为 `~/.dsh/ouk/avatar.png`，`ouk_self { avatar }` 会先写入该文件，再调用适配器可选的 `syncAvatar(file)`；Delta Chat 用该方法设置 `selfavatar`，并在启动时优先读取内核头像。没有对应平台接口的适配器无需实现（DSH IM/QQ 桥接当前只能收发文本）。
+**显示名与头像**：内核 `settings.displayName` 是机器人名字的权威来源；适配器启动时用 `core.displayName()` 同步自己的账号显示名。若适配器实现可选的 `syncDisplayName(name)`，内核在设置保存时会调用它（失败只记审计，不影响设置保存），Delta Chat 用该方法更新当前账号的 `displayname`。内核头像固定为 `~/.dsh/ouk/avatar.png`，`ouk_self { avatar }` 会先写入该文件，再调用适配器可选的 `syncAvatar(file)`；另外每次保存内核配置时都会计算 `avatar.png` 的 SHA256，与上次同步的哈希不同才调用 `syncAvatar`（文件不存在时跳过，同步失败只记审计并留待下次保存重试）。Delta Chat 用该方法设置 `selfavatar`，并在启动时优先读取内核头像。没有对应平台接口的适配器无需实现（DSH IM/QQ 桥接当前只能收发文本）。
 
 **删除用户**：内核的设置页和 `/delete` 命令都要求二次确认，范围可选择只删适配器联系人（保留内核用户、记忆和会话）或适配器与内核两边都删。适配器实现可选的 `deleteUser({personId, name, identities, fingerprints})`，只处理传入的、属于本适配器的身份，返回 `{deleted, missing, error?}`；内核汇总各适配器的结果，某个适配器不支持、未运行或失败不会阻止其它适配器和内核清理。删除内核用户时内核会清理直接会话、对应日程、群成员引用、进化状态和人员目录。Delta Chat 用 `get_contacts` 按地址找到联系人，再调用 `delete_contact`。

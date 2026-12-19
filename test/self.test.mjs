@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -38,11 +39,51 @@ test('ouk_self changes name, avatar and persona (owner)', async () => {
   assert.equal((await self.execute({ avatar: picture }, exec)).ok, true)
   assert.ok(fs.existsSync(path.join(core.root, 'avatar.png')))
   assert.deepEqual(synced, [path.join(core.root, 'avatar.png')])
+  await core.saveSettings({ replyDebounceMs: 1300 })
+  assert.equal(synced.length, 1, 'an unchanged avatar is not synced again')
   const long = '你是一只鲸鱼。'.repeat(40)
   assert.equal((await self.execute({ persona: long }, exec)).ok, true)
   assert.match(await core.readPrompt('persona'), /鲸鱼/)
   const short = await self.execute({ persona: '太短了' }, exec)
   assert.equal(short.ok, false)
+  await core.stop()
+})
+
+test('saveSettings syncs avatar.png when its SHA256 changes', async () => {
+  const { core } = await setup()
+  const target = path.join(core.root, 'avatar.png')
+  const synced = []
+  core.adapters.get('loopback').adapter.syncAvatar = async (file) => { synced.push(file); return true }
+  fs.writeFileSync(target, 'first')
+  await core.saveSettings({ replyDebounceMs: 700 })
+  assert.deepEqual(synced, [target])
+  assert.equal(core.setting('avatarHash'), createHash('sha256').update('first').digest('hex'))
+  await core.saveSettings({ replyDebounceMs: 800 })
+  assert.equal(synced.length, 1)
+  fs.writeFileSync(target, 'second')
+  await core.saveSettings({ replyDebounceMs: 900 })
+  assert.equal(synced.length, 2)
+  assert.equal(core.setting('avatarHash'), createHash('sha256').update('second').digest('hex'))
+  await core.stop()
+})
+
+test('a failed avatar sync does not block settings and is retried', async () => {
+  const { core } = await setup()
+  const target = path.join(core.root, 'avatar.png')
+  let calls = 0
+  core.adapters.get('loopback').adapter.syncAvatar = async () => {
+    calls += 1
+    if (calls === 1) throw new Error('offline')
+    return true
+  }
+  fs.writeFileSync(target, 'avatar')
+  await core.saveSettings({ replyDebounceMs: 700 })
+  assert.equal(core.setting('replyDebounceMs'), 700)
+  assert.equal(core.setting('avatarHash'), '')
+  await core.saveSettings({ replyDebounceMs: 800 })
+  assert.equal(calls, 2)
+  assert.equal(core.setting('avatarHash'), createHash('sha256').update('avatar').digest('hex'))
+  assert.equal(core.settings.get('replyDebounceMs'), 800)
   await core.stop()
 })
 

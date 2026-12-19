@@ -35,6 +35,8 @@ Chat adapter. The 1.x monolith only exists in git history — do not reintroduce
   adapter config; adapters should sync their account name and may implement
   `syncDisplayName(name)` for live updates. The kernel avatar is
   `~/.dsh/ouk/avatar.png`; adapters may implement `syncAvatar(file)` to apply it.
+  The kernel checks its SHA256 on every settings save and calls `syncAvatar` when
+  the file changed (including after `ouk_self` writes it).
 - User deletion is always confirmed twice in the kernel. Adapters may implement
   optional `deleteUser({personId, name, identities, fingerprints})` to remove
   the contacts belonging to their own transport; return `{deleted, missing,
