@@ -639,3 +639,30 @@ test('deleting a person through the API requires confirm and reports adapter res
   assert.match(all.body.result.summary, /内核用户「小明」已删除/)
   await core.stop()
 })
+
+test('the API routes are disposed so a plugin reload can register them again', async () => {
+  const home = tempDir('ouk-api-reload-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const routes = new Map()
+  const web = {
+    register(def) {
+      if (routes.has(def.path)) throw new Error(`duplicate route ${def.path}`)
+      routes.set(def.path, def.handler)
+      return () => routes.delete(def.path)
+    },
+  }
+  const dispose = registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  assert.equal(typeof dispose, 'function')
+  assert.ok(routes.has('/dsh-ouk/api'))
+  assert.ok(routes.has('/dsh-ouk/api/file'))
+  assert.throws(() => registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} }), /duplicate route/)
+  dispose()
+  assert.equal(routes.has('/dsh-ouk/api'), false)
+  assert.equal(routes.has('/dsh-ouk/api/file'), false)
+  const disposeAgain = registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  assert.equal(typeof disposeAgain, 'function')
+  disposeAgain()
+  await core.stop()
+})

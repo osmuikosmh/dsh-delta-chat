@@ -139,14 +139,21 @@ export function apply(ctx, rawConfig = {}) {
   })
 
   // Settings page backing (`lib/client.js`).
-  const mountApi = (webServer) => {
-    registerCoreApi({ ctx, core, webServer, logger: ctx.logger }).catch((error) => {
+  const mountApi = (webServer, scope = ctx) => {
+    try {
+      const dispose = registerCoreApi({ ctx, core, webServer, logger: ctx.logger })
+      if (typeof dispose === 'function') {
+        scope.effect(() => dispose)
+        core.audit('api.ready', { path: '/dsh-ouk/api' })
+      }
+    } catch (error) {
+      core.audit('api.register_failed', { error: String(error?.message || error) })
       ctx.logger?.warn?.(`[ouk] api: ${error?.message || error}`)
-    })
+    }
   }
   if (typeof ctx.inject === 'function') {
     try {
-      ctx.inject(['webServer'], (webCtx) => mountApi(webCtx.webServer || webCtx.get('webServer')))
+      ctx.inject(['webServer'], (webCtx) => mountApi(webCtx.webServer || webCtx.get('webServer'), webCtx))
     } catch (error) {
       ctx.logger?.warn?.(`[ouk] api inject: ${error?.message || error}`)
     }
