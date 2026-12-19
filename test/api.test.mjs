@@ -68,6 +68,8 @@ test('the settings API reports state and saves prompts', async () => {
   assert.equal(first.body.adapters[0].state, 'up')
   assert.deepEqual(first.body.adapters[0].commandPrefixes, { kernel: ['/', '／'], adapter: ['//', '／／'] })
   assert.ok(fs.existsSync(first.body.paths.persona))
+  assert.equal(first.body.agentPreset, '')
+  assert.equal(first.body.agentPresets.available, false)
 
   const saved = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'savePersona', text: '# 新的人格\n' } })
   assert.equal(saved.code, 200)
@@ -75,9 +77,11 @@ test('the settings API reports state and saves prompts', async () => {
   assert.equal(fs.readFileSync(path.join(home, 'ouk', 'prompts', 'persona.md'), 'utf8'), '# 新的人格\n')
   assert.equal(saved.body.state.prompts.persona, '# 新的人格\n')
 
-  const conf = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'saveConfig', values: { wakeEveryMinutes: 5, bogus: 1 } } })
+  const conf = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'saveConfig', values: { wakeEveryMinutes: 5, agentPreset: 'standard', bogus: 1 } } })
   assert.equal(conf.code, 200)
   assert.equal(conf.body.values.wakeEveryMinutes, 5)
+  assert.equal(conf.body.values.agentPreset, 'standard')
+  assert.equal(conf.body.state.agentPreset, 'standard')
   assert.equal(conf.body.values.bogus, undefined, 'unknown keys are dropped')
   assert.equal(first.body.settings.find((f) => f.key === 'wakeEveryMinutes').kind, 'number')
 

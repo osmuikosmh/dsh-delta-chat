@@ -188,3 +188,15 @@ test('the people tab requires a second click and offers adapter-only or full del
   assert.match(source, /TEXTS\.deleteBoth/)
   assert.match(source, /role: "status"/)
 })
+
+test('the core page offers DSH agent presets like the IM connector', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /agentPreset: "Agent 预设"/)
+  assert.match(source, /agentPresetDefault: "DSH 默认"/)
+  assert.match(source, /const agentPresets = state\?\.agentPresets \|\|/)
+  assert.match(source, /testId: "agent-preset"/)
+  assert.match(source, /current: state\?\.agentPreset \|\| ""/)
+  assert.match(source, /runAction\("saveConfig", \{ values: \{ agentPreset: value \|\| "" \} \}\)/)
+  assert.match(source, /TEXTS\.agentPresetHint/)
+  assert.match(source, /TEXTS\.agentPresetUnavailable/)
+})

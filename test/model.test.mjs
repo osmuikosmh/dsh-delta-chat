@@ -38,3 +38,38 @@ test('the catalog degrades to a failure note instead of throwing', async () => {
   assert.ok(catalog.failures.length >= 1)
   await core.stop()
 })
+
+test('agent preset choices follow the DSH registry and the setting persists', async () => {
+  process.env.DSH_HOME = tempDir('ouk-agent-preset-')
+  const ctx = {
+    logger: { warn() {} },
+    get(name) {
+      if (name !== 'agentPresets') return undefined
+      return {
+        list: async () => [
+          { id: 'standard', name: 'Standard', order: 1 },
+          { id: 'chat', name: 'Chat', broken: 'missing plugin' },
+          { id: 'minimal' },
+        ],
+      }
+    },
+  }
+  const core = new OukCore(ctx)
+  await core.start()
+  assert.deepEqual(await core.agentPresetChoices(), {
+    available: true,
+    options: [{ id: 'standard', name: 'Standard' }, { id: 'minimal', name: 'minimal' }],
+  })
+  await core.saveSettings({ agentPreset: 'standard' })
+  assert.equal(core.setting('agentPreset'), 'standard')
+  await core.stop()
+
+  const missing = new OukCore({ logger: { warn() {} } })
+  await missing.start()
+  assert.deepEqual(await missing.agentPresetChoices(), {
+    available: false,
+    options: [],
+    error: 'DSH Agent 预设服务不可用',
+  })
+  await missing.stop()
+})

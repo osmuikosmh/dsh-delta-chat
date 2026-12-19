@@ -42,3 +42,48 @@ test('a bridge starts a session and passes the chosen model + effort', async () 
   assert.equal(created[0].agentOptions.reasoningEffort, 'high')
   assert.equal(sessionId, 'sess-42')
 })
+
+test('a dynamic agent preset is resolved and switching it starts a new session', async () => {
+  const created = []
+  let disposed = 0
+  let wanted = 'chat'
+  const agents = {
+    create: async (options) => {
+      created.push(options)
+      return {
+        agent: {
+          id: `sess-${created.length}`,
+          followup: async () => {},
+          whenIdle: async () => {},
+          cancel() {},
+          on() { return () => {} },
+          dispose: async () => {},
+        },
+        dispose: async () => { disposed += 1 },
+      }
+    },
+  }
+  const presets = {
+    resolve: async (id) => ({ id: id || 'standard' }),
+    mount: async () => {},
+  }
+  const ctx = {
+    agents,
+    get: (name) => (name === 'agents' ? agents : name === 'agentPresets' ? presets : undefined),
+    on: () => () => {},
+  }
+  const bridge = new AgentBridge(ctx, {
+    preset: () => wanted,
+    systemPrompt: '你是谁',
+  })
+  await bridge.ensure()
+  assert.equal(created.length, 1)
+  assert.equal(created[0].meta.agentPreset, 'chat')
+  await bridge.ensure()
+  assert.equal(created.length, 1, 'an unchanged preset reuses the session')
+  wanted = 'minimal'
+  await bridge.ensure()
+  assert.equal(created.length, 2, 'a changed preset starts a new session')
+  assert.equal(created[1].meta.agentPreset, 'minimal')
+  assert.equal(disposed, 1)
+})
