@@ -16,7 +16,7 @@ import { createSelfEvolver } from './lib/self-evolve.js'
 import { judgeGroupCommand, judgeGroupWake } from './lib/group-judge.js'
 
 export const name = 'dsh-ouk-core'
-export const inject = ['tools', 'agents']
+export const inject = ['tools', 'agents', 'agentPresets']
 
 const OUTPUT_SCHEMA = {
   type: 'object',

@@ -10,6 +10,10 @@ process.env.DSH_HOME = home
 
 const plugin = await import('../index.js')
 
+test('the core plugin injects agentPresets so the preset roster is readable', () => {
+  assert.ok(plugin.inject.includes('agentPresets'))
+})
+
 test('the core plugin registers its tools and provides oukCore', async () => {
   const tools = new Map()
   const provided = new Map()
