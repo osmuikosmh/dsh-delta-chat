@@ -111,12 +111,24 @@ export function toOukEvent(event, members = []) {
   const users = mentionUsers(event)
   let text = commandText(message.command) ?? String(message.text ?? '')
   if (selfMention) text = replaceMention(text, selfMention, event)
-  const quote = message.quote && typeof message.quote === 'object'
+  const rawQuote = message.quote && typeof message.quote === 'object' ? message.quote : null
+  const quoteSender = rawQuote?.sender && typeof rawQuote.sender === 'object' ? rawQuote.sender : null
+  const quotedSelf = Boolean(quoteSender && isSelfUser(quoteSender, event))
+  const quotedMember = quoteSender
+    ? members.find((member) => String(member?.id ?? '') === String(quoteSender.id ?? ''))
+    : null
+  const quoteAuthor = String(
+    quoteSender?.name
+    || quotedMember?.name
+    || (quotedSelf ? event?.bot?.user?.name : '')
+    || '',
+  )
+  const quote = rawQuote
     ? {
-      text: String(message.quote.text || ''),
-      messageId: message.quote.key ?? null,
-      authorId: message.quote.sender?.id ?? null,
-      author: String(message.quote.sender?.name || ''),
+      text: String(rawQuote.text || ''),
+      messageId: rawQuote.key ?? null,
+      authorId: quoteSender?.id ?? null,
+      author: quoteAuthor,
     }
     : null
   const chatName = String(ref.name || (isGroup ? (ref.id || 'DSH IM group') : (sender.name || sender.id || ref.id || 'DSH IM')))
@@ -150,7 +162,7 @@ export function toOukEvent(event, members = []) {
         name: String(user.name || user.id || ''),
       })),
       addressed: Boolean(message.addressed ?? ref.type === 'direct')
-        || (isGroup && (Boolean(selfMention) || message.mentions?.self === true)),
+        || (isGroup && (Boolean(selfMention) || message.mentions?.self === true || quotedSelf)),
     },
   }
 }
@@ -170,7 +182,7 @@ export class DshImAdapter {
     this.capabilities = { files: false, typing: false, readReceipts: false, groups: true, contacts: false, rpc: false, reactions: false }
     this.brief = () => [
       '- Messages arrive through DSH IM bots and channels (for example QQ or Lark). The platform of the current chat is named in the conversation header; each chat has a stable chat key.',
-      '- Group chats carry whether you were addressed directly; unaddressed messages are still delivered as context.',
+      '- Group chats carry whether you were addressed directly (including an @ or a reply quoting your own message); unaddressed messages are still delivered as context.',
       '- Only text messages are carried by this bridge. File attachments, typing indicators, read receipts and RPC are unavailable.',
       '- In QQ groups you can use ouk_message_recall to recall messages and ouk_group_admin for join requests, member mutes and removing members; the QQ bot must be a group admin and the platform must grant those capabilities. Use text "@全体成员" in a reply to mention everyone when the QQ bot has markdown enabled.',
       '- Your replies are sent back through the same DSH IM chat.',

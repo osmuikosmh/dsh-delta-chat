@@ -137,6 +137,57 @@ test('toOukEvent keeps group metadata, sender, addressed and members', () => {
   assert.equal(mapped.sender.name, '小红')
 })
 
+test('a reply quoting the bot is addressed and resolves the quoted author', () => {
+  const event = eventOf({
+    bot: { user: { id: 'bot-self', name: '深酱' } },
+    message: {
+      chat: {
+        key: 'qq:100|g1',
+        bot: 'qq:100',
+        ref: { id: 'g1', type: 'group', name: '周末群' },
+        source: 'im-connector:bot-1',
+      },
+      sender: { id: 'u2', name: '小红' },
+      text: '好呀',
+      addressed: false,
+      mentions: { self: false, all: false, users: [] },
+      quote: {
+        key: 'qq:100|m0',
+        sender: { id: '2DB02CBA667C7CEBB886DC8C9E3F7493', isBot: true, name: '深酱' },
+        text: '周末一起爬山吗',
+      },
+    },
+  })
+  const mapped = toOukEvent(event, [{ id: 'u2', address: 'u2', name: '小红' }])
+  assert.equal(mapped.message.addressed, true, 'quoting the bot is an address to the bot')
+  assert.deepEqual(mapped.message.quote, {
+    text: '周末一起爬山吗',
+    messageId: 'qq:100|m0',
+    authorId: '2DB02CBA667C7CEBB886DC8C9E3F7493',
+    author: '深酱',
+  })
+
+  const other = eventOf({
+    message: {
+      chat: {
+        key: 'qq:100|g1',
+        bot: 'qq:100',
+        ref: { id: 'g1', type: 'group', name: '周末群' },
+        source: 'im-connector:bot-1',
+      },
+      sender: { id: 'u2', name: '小红' },
+      text: '是的',
+      addressed: false,
+      mentions: { self: false, all: false, users: [] },
+      quote: { key: 'qq:100|m0', sender: { id: 'u1' } },
+    },
+  })
+  const mappedOther = toOukEvent(other, [{ id: 'u1', address: 'u1', name: '小明' }])
+  assert.equal(mappedOther.message.addressed, false)
+  assert.equal(mappedOther.message.quote.author, '小明')
+  assert.equal(mappedOther.message.quote.text, '')
+})
+
 test('a QQ full-mode mention of the bot is addressed and does not create a self member', async () => {
   process.env.DSH_HOME = tempDir('ouk-dsh-im-self-')
   const core = new OukCore(quiet)

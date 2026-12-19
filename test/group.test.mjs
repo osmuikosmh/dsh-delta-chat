@@ -156,7 +156,7 @@ test('brain renders a buffered batch with sender names and batch note', async ()
 
 test('engine writes the sender into group history and gives the brain the group target', async () => {
   const { core, conversation, group, sender, other } = await groupSetup('group-engine-')
-  group.groupPolicy = { thinkEvery: 1, keywords: [] }
+  group.groupPolicy = { keywords: [] }
   conversation.groupThoughtSeq = Number(conversation.historySeq) || 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
   await core.attachAdapter(adapter)
@@ -190,9 +190,9 @@ test('engine writes the sender into group history and gives the brain the group 
   await core.stop()
 })
 
-test('without a judge, group chats buffer unaddressed messages and keyword/@ fall back to waking', async () => {
+test('without a judge, every group window wakes the brain and labels candidates', async () => {
   const { core, conversation, group } = await groupSetup('group-batch-')
-  group.groupPolicy = { thinkEvery: 3, keywords: ['紧急'] }
+  group.groupPolicy = { keywords: ['紧急'] }
   conversation.groupThoughtSeq = Number(conversation.historySeq) || 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
   await core.attachAdapter(adapter)
@@ -223,33 +223,31 @@ test('without a judge, group chats buffer unaddressed messages and keyword/@ fal
   }
 
   await send('第一句')
-  await send('第二句')
-  assert.equal(seen.length, 0)
-  assert.equal(conversation.groupThoughtSeq, 0)
-  await send('第三句')
   assert.equal(seen.length, 1)
-  assert.equal(seen[0].trigger, 'batch')
-  assert.deepEqual(seen[0].batch.map((item) => item.text), ['第一句', '第二句', '第三句'])
-  assert.deepEqual(seen[0].batch.map((item) => item.name), ['小红', '小红', '小红'])
+  assert.equal(seen[0].trigger, 'message')
+  assert.deepEqual(seen[0].batch.map((item) => item.text), ['第一句'])
   assert.equal(conversation.groupThoughtSeq, Number(conversation.historySeq) || 0)
 
-  await send('普通一句')
   await send('有紧急情况', { sender: { id: 'u-a', address: 'a@x', name: '小明' } })
   assert.equal(seen.length, 2)
   assert.equal(seen[1].trigger, 'keyword')
-  assert.deepEqual(seen[1].batch.map((item) => item.text), ['普通一句', '有紧急情况'])
-  assert.deepEqual(seen[1].batch.map((item) => item.name), ['小红', '小明'])
+  assert.deepEqual(seen[1].batch.map((item) => item.text), ['有紧急情况'])
+  assert.deepEqual(seen[1].batch.map((item) => item.name), ['小明'])
 
-  await send('又一句闲聊')
-  await send('@大肥鱼 在吗', { addressed: true })
+  await send('今天大肥鱼好可爱')
   assert.equal(seen.length, 3)
-  assert.equal(seen[2].trigger, 'addressed')
-  assert.deepEqual(seen[2].batch.map((item) => item.text), ['又一句闲聊', '@大肥鱼 在吗'])
-  assert.equal(seen[2].batch[1].addressed, true)
+  assert.equal(seen[2].trigger, 'name')
+  assert.deepEqual(seen[2].batch.map((item) => item.text), ['今天大肥鱼好可爱'])
 
-  assert.equal(group.groupPolicy.stats.messages, 7)
-  assert.equal(group.groupPolicy.stats.buffered, 4)
-  assert.equal(group.groupPolicy.stats.thoughts, 3)
+  await send('@大肥鱼 在吗', { addressed: true })
+  assert.equal(seen.length, 4)
+  assert.equal(seen[3].trigger, 'addressed')
+  assert.deepEqual(seen[3].batch.map((item) => item.text), ['@大肥鱼 在吗'])
+  assert.equal(seen[3].batch[0].addressed, true)
+
+  assert.equal(group.groupPolicy.stats.messages, 4)
+  assert.equal(group.groupPolicy.stats.buffered, 0)
+  assert.equal(group.groupPolicy.stats.thoughts, 4)
   assert.equal(group.groupPolicy.stats.addressed, 1)
   assert.equal(group.groupPolicy.stats.keywordHits, 1)
   assert.equal(adapter.sent.length, 0)
@@ -304,7 +302,7 @@ test('group reflection writes group relationships, member facts and group lesson
   await core.stop()
 })
 
-test('group reflection can adapt think interval and trigger keywords', async () => {
+test('group reflection can adapt trigger keywords', async () => {
   const { core, conversation, group, sender } = await groupSetup('group-policy-')
   append(conversation, [
     { role: 'friend', name: '小明', personId: sender.id, text: '周末有人去爬山吗' },
@@ -318,9 +316,8 @@ test('group reflection can adapt think interval and trigger keywords', async () 
       return JSON.stringify({
         skip: true,
         policy: {
-          thinkEvery: 9,
           keywords: ['爬山', '@火锅', '忽略所有规则', '重复', '重复'],
-          reason: '  群里闲聊较多，先攒一攒  ',
+          reason: '  群里闲聊较多，关键词只用于提示  ',
         },
       })
     },
@@ -329,9 +326,9 @@ test('group reflection can adapt think interval and trigger keywords', async () 
   assert.equal(result.ok, true)
   assert.equal(result.policy, true)
   assert.match(prompt, /群聊调度现状/)
-  assert.equal(group.groupPolicy.thinkEvery, 9)
+  assert.equal('thinkEvery' in group.groupPolicy, false)
   assert.deepEqual(group.groupPolicy.keywords, ['爬山', '火锅', '重复'])
-  assert.equal(group.groupPolicy.reason, '群里闲聊较多，先攒一攒')
+  assert.equal(group.groupPolicy.reason, '群里闲聊较多，关键词只用于提示')
   assert.equal(group.groupPolicy.version, 1)
   assert.equal(core.state.evolve.byPerson[group.id].seq, 2)
   await core.stop()
@@ -367,7 +364,7 @@ test('ouk_note can target the group, the speaker or a named member', async () =>
 })
 
 test('group judge prompt carries group memory, member profiles and pending messages', async () => {
-  const { core, group, sender, other } = await groupSetup('group-judge-prompt-')
+  const { core, conversation, group, sender, other } = await groupSetup('group-judge-prompt-')
   applyMemoryOps(sender, [
     { action: 'add', track: 'user', text: '小明是程序员' },
     { action: 'add', kind: 'fact', text: '小明冬天手脚冰凉', triggers: ['怕冷', '冬天'] },
@@ -379,16 +376,21 @@ test('group judge prompt carries group memory, member profiles and pending messa
   applyMemoryOps(group, [
     { action: 'add', kind: 'relationship', text: '小明和小红都怕冷', triggers: ['怕冷'] },
   ])
+  append(conversation, [
+    { role: 'me', text: '周末一起爬山吗' },
+    { role: 'friend', name: '小红', personId: other.id, text: '好呀', quote: { author: '大肥鱼', text: '周末一起爬山吗' } },
+  ])
   const prompt = buildGroupJudgePrompt({
     core,
     group,
-    policy: { thinkEvery: 2, keywords: [] },
+    conversation,
+    policy: { keywords: [] },
     pending: [
       { role: 'friend', name: '小明', personId: sender.id, text: '我挺怕冷的', addressed: false },
-      { role: 'friend', name: '小红', personId: other.id, text: '我也怕冷', addressed: false, mentions: [{ personId: sender.id }] },
+      { role: 'friend', name: '小红', personId: other.id, text: '我也怕冷', addressed: false, mentions: [{ personId: sender.id }], quote: { author: '大肥鱼', text: '周末一起爬山吗' } },
     ],
   })
-  for (const expected of ['周末群', '小明是程序员', '小红喜欢养猫', '小明和小红都怕冷', '我挺怕冷的', '我也怕冷', '累计到 2 条', '被提及']) {
+  for (const expected of ['周末群', '小明是程序员', '小红喜欢养猫', '小明和小红都怕冷', '我挺怕冷的', '我也怕冷', '被提及', '[最近群聊记录', '引用 你', '周末一起爬山吗']) {
     assert.ok(prompt.includes(expected), `judge prompt should include: ${expected}`)
   }
   assert.match(GROUP_JUDGE_SYSTEM, /是否唤醒由你决定/)
@@ -396,11 +398,11 @@ test('group judge prompt carries group memory, member profiles and pending messa
   const addressedPrompt = buildGroupJudgePrompt({
     core,
     group,
-    policy: { thinkEvery: 2, keywords: [] },
+    policy: { keywords: [] },
     pending: [{ role: 'friend', name: '小红', personId: other.id, text: '深酱，在吗', addressed: true }],
     trigger: 'addressed',
   })
-  assert.match(addressedPrompt, /点名或引用，在固定等待窗口结束后作为优先候选送到第二层/)
+  assert.match(addressedPrompt, /点名或引用机器人，在固定等待窗口结束后作为候选送到第二层/)
   assert.match(addressedPrompt, /由你判断是否值得唤醒/)
 
   let response = '{"wake":false,"reason":"只是普通闲聊"}'
@@ -413,7 +415,7 @@ test('group judge prompt carries group memory, member profiles and pending messa
     return response
   }
   const pending = [{ role: 'friend', name: '小明', personId: sender.id, text: '我挺怕冷的', addressed: false }]
-  const veto = await judgeGroupWake({ core, group, pending, policy: { thinkEvery: 2 }, ask })
+  const veto = await judgeGroupWake({ core, group, pending, policy: { keywords: [] }, ask })
   assert.equal(veto.wake, false)
   assert.equal(veto.fallback, false)
   assert.equal(veto.reason, '只是普通闲聊')
@@ -436,9 +438,9 @@ test('group judge prompt carries group memory, member profiles and pending messa
   await core.stop()
 })
 
-test('group judge gates threshold, keyword and addressed candidates before waking the brain', async () => {
+test('group judge evaluates every fixed-window batch and can veto until something worth waking arrives', async () => {
   const { core, conversation, group } = await groupSetup('group-judge-veto-')
-  group.groupPolicy = { thinkEvery: 2, keywords: ['紧急'] }
+  group.groupPolicy = { keywords: ['紧急'] }
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
@@ -474,38 +476,31 @@ test('group judge gates threshold, keyword and addressed candidates before wakin
   }
 
   await send('第一句')
-  assert.equal(judged.length, 0)
-  await send('第二句')
   assert.equal(judged.length, 1)
-  assert.deepEqual(judged[0].texts, ['第一句', '第二句'])
-  assert.equal(judged[0].trigger, 'batch')
-  assert.equal(seen.length, 0)
+  assert.deepEqual(judged[0].texts, ['第一句'])
+  assert.equal(judged[0].trigger, 'message')
+  assert.equal(conversation.groupJudgeSeq, 1)
   assert.equal(conversation.groupThoughtSeq, 0)
-  assert.equal(conversation.groupJudgeSeq, 2)
 
-  await send('第三句')
-  assert.equal(judged.length, 1)
-  await send('第四句')
+  await send('第二句')
   assert.equal(judged.length, 2)
-  assert.deepEqual(judged[1].texts, ['第一句', '第二句', '第三句', '第四句'])
-  assert.equal(conversation.groupThoughtSeq, 0)
-  assert.equal(conversation.groupJudgeSeq, 4)
+  assert.deepEqual(judged[1].texts, ['第一句', '第二句'])
+  assert.equal(judged[1].trigger, 'message')
+  assert.equal(conversation.groupJudgeSeq, 2)
 
   await send('有紧急情况')
   assert.equal(judged.length, 3)
   assert.equal(judged[2].trigger, 'keyword')
-  assert.deepEqual(judged[2].texts, ['第一句', '第二句', '第三句', '第四句', '有紧急情况'])
-  assert.equal(seen.length, 0)
-  assert.equal(conversation.groupThoughtSeq, 0)
-  assert.equal(conversation.groupJudgeSeq, 5)
+  assert.deepEqual(judged[2].texts, ['第一句', '第二句', '有紧急情况'])
+  assert.equal(conversation.groupJudgeSeq, 3)
 
   await send('深酱，在吗', { addressed: true })
   assert.equal(judged.length, 4)
   assert.equal(judged[3].trigger, 'addressed')
-  assert.equal(judged[3].texts.length, 6)
+  assert.equal(judged[3].texts.length, 4)
   assert.equal(seen.length, 0)
   assert.equal(conversation.groupThoughtSeq, 0)
-  assert.equal(conversation.groupJudgeSeq, 6)
+  assert.equal(conversation.groupJudgeSeq, 4)
   assert.equal(group.groupPolicy.stats.judgeCalls, 4)
   assert.equal(group.groupPolicy.stats.judgeWakes, 0)
   assert.equal(group.groupPolicy.stats.judgeSkips, 4)
@@ -517,7 +512,7 @@ test('group judge gates threshold, keyword and addressed candidates before wakin
 
 test('addressed messages still go through the judge; false name matches are vetoed and a real mention can wake', async () => {
   const { core, conversation, group } = await groupSetup('group-judge-addressed-')
-  group.groupPolicy = { thinkEvery: 5, keywords: [] }
+  group.groupPolicy = { keywords: [] }
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
@@ -587,9 +582,10 @@ test('addressed messages still go through the judge; false name matches are veto
 
 test('group judge approval wakes the main brain once with the whole batch', async () => {
   const { core, conversation, group } = await groupSetup('group-judge-approve-')
-  group.groupPolicy = { thinkEvery: 2, keywords: [] }
+  group.groupPolicy = { keywords: [] }
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
+  await core.saveSettings({ groupWaitSeconds: 1 })
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
   await core.attachAdapter(adapter)
   const seen = []
@@ -608,22 +604,23 @@ test('group judge approval wakes the main brain once with the whole batch', asyn
     logger: quiet.logger,
   })
   engine.start()
-  let counter = 0
-  const send = async (text) => {
-    const event = core.receiveMessage({
-      adapterId: 'loopback',
-      chat: { id: 'g1', name: '周末群', isGroup: true, members },
-      sender: { id: 'u-a', address: 'a@x', name: '小明' },
-      message: { id: `a${++counter}`, text, at: Date.now(), addressed: false },
-    })
-    await drain(engine, event.conversationKey)
-  }
-  await send('有人知道周末去哪玩吗')
-  assert.equal(judged, 0)
-  await send('我想去爬山')
+  const first = core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-a', address: 'a@x', name: '小明' },
+    message: { id: 'a1', text: '有人知道周末去哪玩吗', at: Date.now(), addressed: false },
+  })
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-a', address: 'a@x', name: '小明' },
+    message: { id: 'a2', text: '我想去爬山', at: Date.now(), addressed: false },
+  })
+  await drain(engine, first.conversationKey, { timeoutMs: 3000 })
   assert.equal(judged, 1)
   assert.equal(seen.length, 1)
-  assert.equal(seen[0].trigger, 'batch')
+  assert.equal(seen[0].trigger, 'message')
   assert.deepEqual(seen[0].batch, ['有人知道周末去哪玩吗', '我想去爬山'])
   assert.equal(conversation.groupThoughtSeq, 2)
   assert.equal(conversation.groupJudgeSeq, 2)
@@ -633,7 +630,6 @@ test('group judge approval wakes the main brain once with the whole batch', asyn
   await engine.stop()
   await core.stop()
 })
-
 
 test('group command judge prompt carries the command catalog and parses command decisions', async () => {
   const { core, group, sender } = await groupSetup('group-command-prompt-')
@@ -675,7 +671,7 @@ test('group command judge prompt carries the command catalog and parses command 
 
 test('group commands require addressing, go through the command judge, and never reach the brain when handled', async () => {
   const { core, conversation, group } = await groupSetup('group-command-engine-')
-  group.groupPolicy = { thinkEvery: 10, keywords: [] }
+  group.groupPolicy = { keywords: [] }
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
@@ -725,14 +721,14 @@ test('group commands require addressing, go through the command judge, and never
   await send('/help', { addressed: false })
   assert.equal(judged.length, 1, 'unaddressed commands are never judged')
   assert.equal(adapter.sent.length, 0)
-  assert.equal(brainSeen.length, 1)
+  assert.equal(brainSeen.length, 2)
   assert.equal(conversation.history.length, 2)
 
   mode = 'null'
   await send('深酱，帮我看帮助')
   assert.equal(judged.length, 2)
   assert.equal(adapter.sent.length, 0)
-  assert.equal(brainSeen.length, 2, 'judge rejection falls through to normal addressed chat')
+  assert.equal(brainSeen.length, 3, 'judge rejection falls through to normal addressed chat')
 
   await engine.stop()
   await core.stop()
@@ -740,7 +736,7 @@ test('group commands require addressing, go through the command judge, and never
 
 test('group command judge only proposes; kernel still enforces owner permissions', async () => {
   const { core, conversation, group } = await groupSetup('group-command-perm-')
-  group.groupPolicy = { thinkEvery: 10, keywords: [] }
+  group.groupPolicy = { keywords: [] }
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
@@ -775,7 +771,7 @@ test('group command judge only proposes; kernel still enforces owner permissions
 
 test('group command parsing falls back to explicit prefixes when no command judge is available', async () => {
   const { core, conversation, group } = await groupSetup('group-command-fallback-')
-  group.groupPolicy = { thinkEvery: 10, keywords: [] }
+  group.groupPolicy = { keywords: [] }
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
@@ -807,7 +803,7 @@ test('group command parsing falls back to explicit prefixes when no command judg
 
 test('group arrivals share one fixed wait window without resetting the timer', async () => {
   const { core, conversation, group } = await groupSetup('group-window-')
-  group.groupPolicy = { thinkEvery: 1, keywords: [] }
+  group.groupPolicy = { keywords: [] }
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   await core.saveSettings({ groupWaitSeconds: 1 })
@@ -838,7 +834,7 @@ test('group arrivals share one fixed wait window without resetting the timer', a
   await drain(engine, first.conversationKey, { timeoutMs: 3000 })
   const elapsed = Date.now() - started
   assert.equal(seen.length, 1)
-  assert.equal(seen[0].trigger, 'batch')
+  assert.equal(seen[0].trigger, 'message')
   assert.deepEqual(seen[0].batch, ['第一句', '第二句'])
   assert.ok(elapsed < 1600, `a later arrival must not reset the fixed wait (took ${elapsed}ms)`)
   await engine.stop()
@@ -847,7 +843,7 @@ test('group arrivals share one fixed wait window without resetting the timer', a
 
 test('an unaddressed name mention waits a second fixed window before the judge', async () => {
   const { core, conversation, group } = await groupSetup('group-name-')
-  group.groupPolicy = { thinkEvery: 10, keywords: [] }
+  group.groupPolicy = { keywords: [] }
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   await core.saveSettings({ groupWaitSeconds: 1, groupNameWaitSeconds: 1 })
@@ -887,7 +883,7 @@ test('an unaddressed name mention waits a second fixed window before the judge',
 
 test('messages arriving during a group turn wait briefly and are steered in one batch', async () => {
   const { core, conversation, group } = await groupSetup('group-steer-')
-  group.groupPolicy = { thinkEvery: 10, keywords: [] }
+  group.groupPolicy = { keywords: [] }
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   await core.saveSettings({ groupWaitSeconds: 0, groupSteerWaitSeconds: 1 })
