@@ -129,6 +129,27 @@ test('group prompts carry sender, members, relationships and other members memor
   await core.stop()
 })
 
+test('group prompts expose member ids and placeholder mentions for mention-capable adapters', async () => {
+  const { core, conversation, group, sender } = await groupSetup('group-mention-prompt-')
+  await core.attachAdapter(loopbackAdapter({ capabilities: { groups: true, mentions: true } }))
+  const seen = []
+  const brain = createBrain(core, {
+    ask: async ({ prompt }) => {
+      seen.push(prompt)
+      return '嗯'
+    },
+  })
+  await brain(
+    { message: { text: '在吗', mentions: [] }, personId: sender.id, addressed: false },
+    { conversation, person: group, sender },
+  )
+  assert.equal(seen.length, 1)
+  assert.match(seen[0], new RegExp(`\\[Members\\][^\\n]*小明 \\(id: ${sender.id}\\)`))
+  assert.match(seen[0], /\[Group member mentions\].*\[@<personId>\]/)
+  assert.match(seen[0], /Do not write raw @names and do not invent member ids/)
+  await core.stop()
+})
+
 test('brain renders a buffered batch with sender names and batch note', async () => {
   const { core, conversation, group, sender, other } = await groupSetup('group-brain-batch-')
   const seen = []

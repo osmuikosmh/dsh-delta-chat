@@ -228,43 +228,73 @@ function qqAddress(chat) {
   return { kind, id }
 }
 
-function mentionFragment(text, members = []) {
+function plainMentionText(text, directory) {
+  return String(text).replace(/\[@([^\]\s]+)\]/g, (whole, personId) => {
+    const target = directory.get(personId)
+    return target ? `@${target.name || personId}` : whole
+  })
+}
+
+function mentionFragment(text, members = [], directory = new Map(), { plainNames = true } = {}) {
   const raw = String(text)
+  const targets = directory instanceof Map ? directory : new Map(Object.entries(directory || {}))
   const byName = new Map()
-  for (const member of members) {
-    const name = String(member?.name || '').trim()
-    const id = String(member?.id ?? '').trim()
-    if (name && id && !byName.has(name)) byName.set(name, id)
+  if (plainNames) {
+    for (const member of members) {
+      const name = String(member?.name || '').trim()
+      const id = String(member?.id ?? '').trim()
+      if (name && id && !byName.has(name)) byName.set(name, id)
+    }
   }
   const names = [...byName.keys()].sort((left, right) => right.length - left.length)
-  const pattern = names.length ? new RegExp(`@(${names.map(escapeRegExp).join('|')})`, 'g') : null
-  const parts = raw.split(/(@全体成员|@所有人)/g)
+  const namePattern = names.length ? new RegExp(`@(${names.map(escapeRegExp).join('|')})`, 'g') : null
+  const tokenPattern = plainNames ? /\[@([^\]\s]+)\]|@全体成员|@所有人/g : /\[@([^\]\s]+)\]/g
   const nodes = []
+  let converted = false
   const textNode = (content) => {
-    if (content) nodes.push({ type: 'text', attrs: { content }, children: [] })
+    if (!content) return
+    const last = nodes[nodes.length - 1]
+    if (last?.type === 'text') last.attrs.content += content
+    else nodes.push({ type: 'text', attrs: { content }, children: [] })
   }
-  for (const part of parts) {
-    if (!part) continue
-    if (part === '@全体成员' || part === '@所有人') {
-      nodes.push({ type: 'at', attrs: { type: 'all' }, children: [] })
-      continue
-    }
-    if (!pattern) {
-      textNode(part)
-      continue
+  const pushPlain = (value) => {
+    if (!value) return
+    if (!namePattern) {
+      textNode(value)
+      return
     }
     let last = 0
-    for (const match of part.matchAll(pattern)) {
+    for (const match of value.matchAll(namePattern)) {
       const index = match.index ?? 0
       const id = byName.get(match[1])
       if (!id) continue
-      textNode(part.slice(last, index))
+      textNode(value.slice(last, index))
       nodes.push({ type: 'at', attrs: { type: 'user', id }, children: [] })
+      converted = true
       last = index + match[0].length
     }
-    textNode(part.slice(last))
+    textNode(value.slice(last))
   }
-  return nodes.length ? nodes : raw
+  let last = 0
+  for (const match of raw.matchAll(tokenPattern)) {
+    const index = match.index ?? 0
+    pushPlain(raw.slice(last, index))
+    if (match[1]) {
+      const target = targets.get(match[1])
+      if (target?.id) {
+        nodes.push({ type: 'at', attrs: { type: 'user', id: target.id }, children: [] })
+        converted = true
+      } else {
+        textNode(match[0])
+      }
+    } else {
+      nodes.push({ type: 'at', attrs: { type: 'all' }, children: [] })
+      converted = true
+    }
+    last = index + match[0].length
+  }
+  pushPlain(raw.slice(last))
+  return converted ? nodes : raw
 }
 
 function containsMention(content) {
@@ -370,12 +400,13 @@ export class DshImAdapter {
     this.logger = logger
     this.id = 'dsh-im'
     this.displayName = 'DSH IM'
-    this.capabilities = { files: true, typing: false, readReceipts: false, groups: true, contacts: false, rpc: false, reactions: false }
+    this.capabilities = { files: true, mentions: true, typing: false, readReceipts: false, groups: true, contacts: false, rpc: false, reactions: false }
     this.brief = () => [
       '- Messages arrive through DSH IM bots and channels (for example QQ or Lark). The platform of the current chat is named in the conversation header; each chat has a stable chat key.',
       '- Group chats carry whether you were addressed directly (including an @ or a reply quoting your own message); unaddressed messages are still delivered as context.',
       '- Text and media attachments (pictures, files, voice and video when the platform supports sending them) are carried by this bridge; typing indicators, read receipts, contacts and RPC are unavailable.',
-      '- In QQ groups you can use ouk_message_recall to recall messages and ouk_group_admin for join requests, member mutes and removing members; the QQ bot must be a group admin and the platform must grant those capabilities. Use text "@全体成员" in a reply to mention everyone when the QQ bot has markdown enabled.',
+      '- In group chats, write a real mention as [@<personId>] using the id shown in [Members]; the bridge resolves it to a platform mention. Do not write raw @names or invent ids. Use @全体成员 in a reply to mention everyone when the platform supports it.',
+      '- In QQ groups you can use ouk_message_recall to recall messages and ouk_group_admin for join requests, member mutes and removing members; the QQ bot must be a group admin and the platform must grant those capabilities.',
       '- Your replies are sent back through the same DSH IM chat.',
     ].join('\n')
     this.commandPrefixes = () => ({ kernel: ['/', '／', '!', '！'], adapter: [] })
@@ -784,17 +815,35 @@ export class DshImAdapter {
     }
   }
 
+  #mentionDirectory(chatId) {
+    const directory = new Map()
+    let conversation = null
+    try { conversation = this.core?.conversation?.(this.id, chatId) } catch {}
+    if (!conversation?.personId) return directory
+    let group = null
+    try { group = this.core.person?.(conversation.personId) } catch {}
+    if (group?.kind !== 'group') return directory
+    for (const member of Array.isArray(group.members) ? group.members : []) {
+      const personId = String(member?.personId || '').trim()
+      const id = String(member?.externalId ?? member?.id ?? '').trim()
+      if (!personId || !id) continue
+      directory.set(personId, { id, name: String(member?.name || personId) })
+    }
+    return directory
+  }
+
   async send({ chatId } = {}, { text = '', replyTo = null } = {}) {
     const im = this.#im()
     if (!im || typeof im.send !== 'function') throw new Error('DSH IM 服务不可用')
     let bot = null
     try { bot = typeof im.bot === 'function' ? im.bot(chatId) : null } catch {}
     const raw = String(text ?? '')
-    const content = bot?.platform === 'qq'
-      ? mentionFragment(raw, await this.#sendMembers(chatId, bot))
-      : raw
+    const directory = this.#mentionDirectory(chatId)
+    const members = bot?.platform === 'qq' ? await this.#sendMembers(chatId, bot) : []
+    const content = mentionFragment(raw, members, directory, { plainNames: bot?.platform === 'qq' })
+    const fallback = plainMentionText(raw, directory)
     const options = replyTo ? { quote: replyTo } : this.#passiveReply(chatId, bot)
-    const result = await this.#sendWithMention(im, chatId, bot, content, raw, options, containsMention(content))
+    const result = await this.#sendWithMention(im, chatId, bot, content, fallback, options, containsMention(content))
     return this.#sendResult(chatId, result)
   }
 
@@ -812,11 +861,11 @@ export class DshImAdapter {
     try { bot = typeof im.bot === 'function' ? im.bot(chatId) : null } catch {}
     const media = mediaElementFor(name, src, bytes.length)
     const note = String(caption ?? '').trim()
+    const directory = this.#mentionDirectory(chatId)
+    const members = bot?.platform === 'qq' ? await this.#sendMembers(chatId, bot) : []
     let children = []
     if (note) {
-      const content = bot?.platform === 'qq'
-        ? mentionFragment(note, await this.#sendMembers(chatId, bot))
-        : note
+      const content = mentionFragment(note, members, directory, { plainNames: bot?.platform === 'qq' })
       if (typeof content === 'string') {
         children.push({ type: 'text', attrs: { content }, children: [] })
       } else {
@@ -824,8 +873,9 @@ export class DshImAdapter {
       }
     }
     const content = { type: 'message', attrs: {}, children: [...children, media] }
-    const fallback = { type: 'message', attrs: {}, children: note
-      ? [{ type: 'text', attrs: { content: note }, children: [] }, media]
+    const fallbackNote = plainMentionText(note, directory)
+    const fallback = { type: 'message', attrs: {}, children: fallbackNote
+      ? [{ type: 'text', attrs: { content: fallbackNote }, children: [] }, media]
       : [media] }
     const options = replyTo ? { quote: replyTo } : this.#passiveReply(chatId, bot)
     const result = await this.#sendWithMention(im, chatId, bot, content, fallback, options, containsMention(content))

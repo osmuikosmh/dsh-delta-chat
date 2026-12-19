@@ -837,6 +837,60 @@ test('QQ markdown replies turn known @names into at-user elements', async () => 
   await core.stop()
 })
 
+test('QQ mention placeholders with kernel person ids resolve to platform users', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-person-mention-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const event = eventOf({
+    message: {
+      key: 'qq:100|m20',
+      chat: {
+        key: 'qq:100|g-map',
+        bot: 'qq:100',
+        ref: { id: 'g-map', type: 'group', name: '周末群' },
+        source: 'im-connector:bot-1',
+      },
+      sender: { id: 'u1', name: '判玉良' },
+      text: '@赖 在吗',
+      addressed: false,
+      mentions: { self: false, all: false, users: [{ id: 'u2', name: '赖' }] },
+    },
+  })
+  core.receiveMessage(toOukEvent(event, [
+    { id: 'u1', address: 'u1', name: '判玉良' },
+    { id: 'u2', address: 'u2', name: '赖' },
+  ]))
+  const conversation = core.conversation('dsh-im', 'qq:100|g-map')
+  const group = core.person(conversation.personId)
+  const byExtra = new Map(group.members.map((member) => [member.externalId, member]))
+  const personId = byExtra.get('u2').personId
+  const sent = []
+  let fail = false
+  const bot = { platform: 'qq', config: { markdown: true }, api: {} }
+  const im = {
+    async send(chat, content, options) {
+      if (fail && Array.isArray(content)) throw new Error('markdown unavailable')
+      sent.push({ chat, content, options })
+      return { status: 'confirmed', message: { key: `sent:${sent.length}` } }
+    },
+    bot() { return bot },
+    chat() { return { ref: { id: 'group:g-map', type: 'group' } } },
+    async members() { return { data: [{ id: 'u1', name: '判玉良' }, { id: 'u2', name: '赖' }] } },
+  }
+  const adapter = new DshImAdapter({ core, ctx: fakeCtx(im), logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  await adapter.send({ chatId: 'qq:100|g-map' }, { text: `[@${personId}] 你好 [@p-unknown]` })
+  assert.deepEqual(sent[0].content, [
+    { type: 'at', attrs: { type: 'user', id: 'u2' }, children: [] },
+    { type: 'text', attrs: { content: ' 你好 [@p-unknown]' }, children: [] },
+  ])
+  fail = true
+  await adapter.send({ chatId: 'qq:100|g-map' }, { text: `[@${personId}] 你好` })
+  assert.equal(sent[1].content, '@赖 你好')
+  assert.equal(bot.mentionMarkdown, undefined)
+  await core.stop()
+})
+
 test('QQ mentions fall back to plain text when markdown sending fails', async () => {
   process.env.DSH_HOME = tempDir('ouk-dsh-im-at-fallback-')
   const core = new OukCore(quiet)
