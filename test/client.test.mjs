@@ -189,13 +189,20 @@ test('the people tab requires a second click and offers adapter-only or full del
   assert.match(source, /role: "status"/)
 })
 
-test('the people tab shows kernel user ids and merges by id', () => {
+test('the people tab shows kernel user ids and validates id merges', () => {
   const source = fs.readFileSync(file, 'utf8')
   assert.match(source, /personId: "内核用户 ID"/)
   assert.match(source, /TEXTS\.personId/)
   assert.match(source, /merge: "合并到此用户"/)
   assert.match(source, /mergeTargetId: "要并入的用户 id"/)
-  assert.match(source, /runAction\("mergePeople", \{ fromId: target\.trim\(\), toId: person\.id \}\)/)
+  assert.match(source, /const \[mergeError, setMergeError\] = useState\(\{\}\)/)
+  assert.match(source, /const mergePerson = async \(person\) =>/)
+  assert.match(source, /if \(!targetId\) return fail\(TEXTS\.mergeNeedId\)/)
+  assert.match(source, /if \(targetId === person\.id\) return fail\(TEXTS\.mergeSelf\)/)
+  assert.match(source, /state\?\.people \|\| \[\]\)\.some\(\(item\) => item\.id === targetId\)/)
+  assert.match(source, /call\("mergePeople", \{ fromId: targetId, toId: person\.id \}\)/)
+  assert.match(source, /setMerge\(\(current\) => \(\{ \.\.\.current, \[person\.id\]: "" \}\)\)/)
+  assert.match(source, /mergeError\[person\.id\]/)
   assert.doesNotMatch(source, /call\("linkIdentity"/)
 })
 

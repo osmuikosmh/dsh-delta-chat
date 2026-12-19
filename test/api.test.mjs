@@ -663,6 +663,17 @@ test('merging people through the API uses kernel user ids', async () => {
     method: 'POST', body: { action: 'mergePeople', fromId: '', toId: to.personId },
   })
   assert.equal(invalid.code, 400)
+  assert.match(invalid.body.error, /需要源用户 id 和目标用户 id/)
+  const missing = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'mergePeople', fromId: 'nope', toId: to.personId },
+  })
+  assert.equal(missing.code, 400)
+  assert.match(missing.body.error, /找不到用户 nope/)
+  const self = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'mergePeople', fromId: to.personId, toId: to.personId },
+  })
+  assert.equal(self.code, 400)
+  assert.match(self.body.error, /不能和自己合并/)
   await core.stop()
 })
 
