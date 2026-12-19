@@ -267,6 +267,13 @@ function mentionFragment(text, members = []) {
   return nodes.length ? nodes : raw
 }
 
+function containsMention(content) {
+  if (Array.isArray(content)) return content.some((node) => containsMention(node))
+  if (!content || typeof content !== 'object') return false
+  if (content.type === 'at') return true
+  return containsMention(content.children)
+}
+
 function memberList(args = {}) {
   const values = []
   if (Array.isArray(args.memberOpenIds)) values.push(...args.memberOpenIds)
@@ -750,20 +757,44 @@ export class DshImAdapter {
     return { messageId }
   }
 
+  async #sendWithMention(im, chatId, bot, content, fallback, options, mentions) {
+    const send = (payload) => (options
+      ? im.send(chatId, payload, options)
+      : im.send(chatId, payload))
+    if (!mentions) return send(content)
+    const temporary = bot?.platform === 'qq' && bot?.config?.markdown !== true
+    const previous = bot?.mentionMarkdown
+    if (temporary) bot.mentionMarkdown = true
+    const plain = async (error) => {
+      this.core.audit?.('adapter.dsh_im.mention_failed', { chatId, error: cleanError(error) })
+      if (temporary) bot.mentionMarkdown = false
+      return await send(fallback)
+    }
+    try {
+      const result = await send(content)
+      if (result?.status !== 'failed') return result
+      return await plain(result.error || 'mention send failed')
+    } catch (error) {
+      return await plain(error)
+    } finally {
+      if (temporary) {
+        if (previous === undefined) delete bot.mentionMarkdown
+        else bot.mentionMarkdown = previous
+      }
+    }
+  }
+
   async send({ chatId } = {}, { text = '', replyTo = null } = {}) {
     const im = this.#im()
     if (!im || typeof im.send !== 'function') throw new Error('DSH IM 服务不可用')
     let bot = null
     try { bot = typeof im.bot === 'function' ? im.bot(chatId) : null } catch {}
     const raw = String(text ?? '')
-    const canMention = bot?.platform === 'qq' && bot?.config?.markdown === true
-    const content = canMention
+    const content = bot?.platform === 'qq'
       ? mentionFragment(raw, await this.#sendMembers(chatId, bot))
       : raw
     const options = replyTo ? { quote: replyTo } : this.#passiveReply(chatId, bot)
-    const result = options
-      ? await im.send(chatId, content, options)
-      : await im.send(chatId, content)
+    const result = await this.#sendWithMention(im, chatId, bot, content, raw, options, containsMention(content))
     return this.#sendResult(chatId, result)
   }
 
@@ -779,25 +810,25 @@ export class DshImAdapter {
     const src = `data:${mime};base64,${bytes.toString('base64')}`
     let bot = null
     try { bot = typeof im.bot === 'function' ? im.bot(chatId) : null } catch {}
-    const children = []
+    const media = mediaElementFor(name, src, bytes.length)
     const note = String(caption ?? '').trim()
+    let children = []
     if (note) {
-      const canMention = bot?.platform === 'qq' && bot?.config?.markdown === true
-      const captionContent = canMention
+      const content = bot?.platform === 'qq'
         ? mentionFragment(note, await this.#sendMembers(chatId, bot))
         : note
-      if (typeof captionContent === 'string') {
-        children.push({ type: 'text', attrs: { content: captionContent }, children: [] })
+      if (typeof content === 'string') {
+        children.push({ type: 'text', attrs: { content }, children: [] })
       } else {
-        children.push(...captionContent)
+        children.push(...content)
       }
     }
-    children.push(mediaElementFor(name, src, bytes.length))
-    const content = { type: 'message', attrs: {}, children }
+    const content = { type: 'message', attrs: {}, children: [...children, media] }
+    const fallback = { type: 'message', attrs: {}, children: note
+      ? [{ type: 'text', attrs: { content: note }, children: [] }, media]
+      : [media] }
     const options = replyTo ? { quote: replyTo } : this.#passiveReply(chatId, bot)
-    const result = options
-      ? await im.send(chatId, content, options)
-      : await im.send(chatId, content)
+    const result = await this.#sendWithMention(im, chatId, bot, content, fallback, options, containsMention(content))
     this.core.audit?.('adapter.dsh_im.file', { chatId, name, size: bytes.length, mime })
     return this.#sendResult(chatId, result)
   }

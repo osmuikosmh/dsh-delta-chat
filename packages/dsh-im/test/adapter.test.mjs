@@ -516,7 +516,7 @@ test('QQ markdown replies turn @全体成员 into an at-all element', async () =
   const bot = { platform: 'qq', config: { markdown: true }, api: {} }
   const im = {
     async send(chat, content, options) {
-      sent.push({ chat, content, options })
+      sent.push({ chat, content, options, mentions: Boolean(bot.mentionMarkdown) })
       return { status: 'confirmed', message: { key: `sent:${sent.length}` } }
     },
     bot() { return bot },
@@ -534,7 +534,9 @@ test('QQ markdown replies turn @全体成员 into an at-all element', async () =
   ])
   bot.config.markdown = false
   await adapter.send({ chatId: 'qq:100|g1' }, { text: '提醒 @全体成员 开会' })
-  assert.equal(sent[1].content, '提醒 @全体成员 开会')
+  assert.deepEqual(sent[1].content, sent[0].content)
+  assert.equal(sent[1].mentions, true)
+  assert.equal(bot.mentionMarkdown, undefined)
   await core.stop()
 })
 
@@ -804,7 +806,7 @@ test('QQ markdown replies turn known @names into at-user elements', async () => 
   const bot = { platform: 'qq', config: { markdown: true }, api: {} }
   const im = {
     async send(chat, content, options) {
-      sent.push({ chat, content, options })
+      sent.push({ chat, content, options, mentions: Boolean(bot.mentionMarkdown) })
       return { status: 'confirmed', message: { key: `sent:${sent.length}` } }
     },
     bot() { return bot },
@@ -826,6 +828,44 @@ test('QQ markdown replies turn known @names into at-user elements', async () => 
   ])
   bot.config.markdown = false
   await adapter.send({ chatId: 'qq:100|g1' }, { text: '@小红 你好' })
+  assert.deepEqual(sent[1].content, [
+    { type: 'at', attrs: { type: 'user', id: 'u2' }, children: [] },
+    { type: 'text', attrs: { content: ' 你好' }, children: [] },
+  ])
+  assert.equal(sent[1].mentions, true)
+  assert.equal(bot.mentionMarkdown, undefined)
+  await core.stop()
+})
+
+test('QQ mentions fall back to plain text when markdown sending fails', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-at-fallback-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const sent = []
+  const bot = { platform: 'qq', config: { markdown: false }, api: {} }
+  let failAs = 'throw'
+  const im = {
+    async send(chat, content, options) {
+      if (Array.isArray(content)) {
+        if (failAs === 'throw') throw new Error('markdown permission denied')
+        return { status: 'failed', error: 'markdown permission denied' }
+      }
+      sent.push({ chat, content, options })
+      return { status: 'confirmed', message: { key: `sent:${sent.length}` } }
+    },
+    bot() { return bot },
+    chat() { return { ref: { id: 'group:g1', type: 'group' } } },
+    async members() { return { data: [{ id: 'u2', name: '小红' }] } },
+  }
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  await adapter.send({ chatId: 'qq:100|g1' }, { text: '@小红 你好' })
+  assert.equal(sent[0].content, '@小红 你好')
+  assert.equal(bot.mentionMarkdown, undefined)
+  failAs = 'failed'
+  await adapter.send({ chatId: 'qq:100|g1' }, { text: '@小红 你好' })
   assert.equal(sent[1].content, '@小红 你好')
+  assert.equal(bot.mentionMarkdown, undefined)
   await core.stop()
 })

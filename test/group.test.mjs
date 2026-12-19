@@ -32,7 +32,6 @@ async function groupSetup(prefix = 'ouk-group-') {
     evolveDailyCalls: 10,
     groupWaitSeconds: 0,
     groupNameWaitSeconds: 0,
-    groupSteerWaitSeconds: 0,
   })
   const event = core.receiveMessage({
     adapterId: 'loopback',
@@ -981,12 +980,12 @@ test('an unaddressed name mention waits a second fixed window before the judge',
   await core.stop()
 })
 
-test('messages arriving during a group turn wait briefly and are steered in one batch', async () => {
+test('messages arriving during a group turn are steered immediately', async () => {
   const { core, conversation, group } = await groupSetup('group-steer-')
   group.groupPolicy = { keywords: [] }
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
-  await core.saveSettings({ groupWaitSeconds: 0, groupSteerWaitSeconds: 1 })
+  await core.saveSettings({ groupWaitSeconds: 0 })
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
   await core.attachAdapter(adapter)
   let release = null
@@ -1021,11 +1020,12 @@ test('messages arriving during a group turn wait briefly and are steered in one 
     sender: { id: 'u-a', address: 'a@x', name: '小明' },
     message: { id: 's3', text: '插话二', at: Date.now(), addressed: true },
   })
-  await new Promise((resolve) => setTimeout(resolve, 1100))
-  assert.equal(steered.length, 1)
-  assert.match(steered[0], /插话一/)
-  assert.match(steered[0], /插话二/)
-  assert.match(steered[0], /小明/)
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  assert.ok(steered.length >= 1, 'mid-turn messages should be steered without waiting')
+  const joined = steered.join('\n')
+  assert.match(joined, /插话一/)
+  assert.match(joined, /插话二/)
+  assert.match(joined, /小明/)
   release()
   await drain(engine, first.conversationKey, { timeoutMs: 3000 })
   assert.deepEqual(seen.map((item) => item.batch), [['第一批']])
