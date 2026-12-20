@@ -150,6 +150,43 @@ test('group prompts expose member ids and placeholder mentions for mention-capab
   await core.stop()
 })
 
+test('group prompts treat other bots as ordinary members and tool bots as usable', async () => {
+  const { core, group } = await groupSetup('group-bot-prompt-')
+  await core.attachAdapter(loopbackAdapter({ capabilities: { groups: true, mentions: true } }))
+  const botEvent = core.receiveMessage({
+    adapterId: 'loopback',
+    chat: {
+      id: 'g1',
+      name: '周末群',
+      isGroup: true,
+      members: [...members, { id: 'bot-1', address: 'bot@x', name: '聊天机器人', isBot: true }],
+    },
+    sender: { id: 'bot-1', address: 'bot@x', name: '聊天机器人', isBot: true },
+    message: { id: 'm-bot', text: '我可以帮你们查天气', at: Date.now(), addressed: true },
+  })
+  const bot = core.person(botEvent.personId)
+  assert.equal(bot.isBot, true)
+  assert.equal(group.members.find((member) => member.externalId === 'bot-1')?.isBot, true)
+
+  const context = buildGroupContext({ core, group, sender: bot, query: '你好', addressed: true })
+  assert.match(context, /聊天机器人 \[bot\]/)
+  assert.match(context, /\[Other bots\].*ordinary participants/)
+  assert.match(context, /chat with another chat bot just as with a person/)
+  assert.match(context, /ask what it can do or how to use it/)
+  assert.match(context, /\[Current speaker\] 聊天机器人 \[bot\]/)
+
+  const judgePrompt = buildGroupJudgePrompt({
+    core,
+    group,
+    policy: { keywords: [] },
+    pending: [{ role: 'friend', name: '聊天机器人', personId: bot.id, text: '我来帮忙', addressed: true, isBot: true }],
+    trigger: 'addressed',
+  })
+  assert.match(judgePrompt, /聊天机器人（机器人）/)
+  assert.match(GROUP_JUDGE_SYSTEM, /其他机器人也是普通群成员/)
+  await core.stop()
+})
+
 test('brain renders a buffered batch with sender names and batch note', async () => {
   const { core, conversation, group, sender, other } = await groupSetup('group-brain-batch-')
   const seen = []

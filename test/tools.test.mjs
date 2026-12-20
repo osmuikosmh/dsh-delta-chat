@@ -107,9 +107,11 @@ test('transcripts show a quote and the files that came with a message', async ()
   const chat = {
     history: [
       { role: 'friend', ts: 1700000000, name: '小明', text: '看这个', quote: { text: '昨天的图', author: '我' }, attachments: [{ path: '/w/inbox/cat.jpg', name: 'cat.jpg' }] },
+      { role: 'friend', ts: 1700000001, name: '工具机器人', isBot: true, text: '我可以查天气' },
     ],
   }
   const text = formatTranscript(chat)
   assert.match(text, /quoting 我: 昨天的图/)
   assert.match(text, /files: cat\.jpg/)
+  assert.match(text, /工具机器人 \[bot\]: 我可以查天气/)
 })

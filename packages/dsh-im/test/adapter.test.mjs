@@ -137,6 +137,84 @@ test('toOukEvent keeps group metadata, sender, addressed and members', () => {
   assert.equal(mapped.sender.name, '小红')
 })
 
+test('toOukEvent keeps bot flags on other bot senders and mentions', () => {
+  const event = eventOf({
+    message: {
+      key: 'qq:100|m-bot',
+      chat: {
+        key: 'qq:100|g1',
+        bot: 'qq:100',
+        ref: { id: 'g1', type: 'group', name: '周末群' },
+        source: 'im-connector:bot-1',
+      },
+      sender: { id: 'bot-a', name: '聊天机器人', isBot: true },
+      text: '你好',
+      addressed: true,
+      mentions: { self: true, all: false, users: [{ id: 'bot-b', name: '工具机器人', isBot: true }] },
+    },
+  })
+  const mapped = toOukEvent(event, [])
+  assert.equal(mapped.sender.isBot, true)
+  assert.deepEqual(mapped.message.mentions, [
+    { id: 'bot-b', address: 'bot-b', name: '工具机器人', isBot: true },
+  ])
+})
+
+test('cached group members pick up new bot members from later mentions', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-bot-members-')
+  const core = new OukCore(quiet)
+  await core.start()
+  let memberCalls = 0
+  const im = {
+    async send() { return { status: 'confirmed', message: { key: 'sent:1' } } },
+    async members() {
+      memberCalls += 1
+      return { data: [] }
+    },
+  }
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  const chat = {
+    key: 'qq:100|g-bots',
+    bot: 'qq:100',
+    ref: { id: 'g-bots', type: 'group', name: '机器人测试群' },
+    source: 'im-connector:bot-1',
+  }
+  await ctx.emit(eventOf({
+    message: {
+      key: 'qq:100|m-bot-1',
+      chat,
+      sender: { id: 'u1', name: '小明' },
+      text: '@工具机器人 帮忙',
+      addressed: true,
+      mentions: { self: true, all: false, users: [{ id: 'bot-tool', name: '工具机器人', isBot: true }] },
+    },
+  }))
+  const conversation = core.conversation('dsh-im', 'qq:100|g-bots')
+  const group = core.person(conversation.personId)
+  const firstBot = group.members.find((member) => member.externalId === 'bot-tool')
+  assert.equal(firstBot?.isBot, true)
+  assert.equal(core.person(firstBot.personId).isBot, true)
+
+  await ctx.emit(eventOf({
+    message: {
+      key: 'qq:100|m-bot-2',
+      chat,
+      sender: { id: 'u1', name: '小明' },
+      text: '@聊天机器人 在吗',
+      addressed: true,
+      mentions: { self: true, all: false, users: [{ id: 'bot-chat', name: '聊天机器人', isBot: true }] },
+    },
+  }))
+  const members = new Map(group.members.map((member) => [member.externalId, member]))
+  assert.equal(members.get('bot-chat')?.isBot, true)
+  assert.equal(members.get('bot-tool')?.isBot, true)
+  assert.equal(core.person(members.get('bot-chat').personId).isBot, true)
+  assert.equal(memberCalls, 1, 'the cached member list still picked up the new mention')
+  await core.stop()
+})
+
 test('a reply quoting the bot is addressed and resolves the quoted author', () => {
   const event = eventOf({
     bot: { user: { id: 'bot-self', name: '深酱' } },

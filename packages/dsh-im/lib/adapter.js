@@ -176,28 +176,27 @@ function replaceMention(text, user, event) {
 
 function memberOf(user) {
   const id = user?.id === undefined || user?.id === null ? '' : String(user.id)
-  return { id, address: id, name: String(user?.name || id) }
+  const member = { id, address: id, name: String(user?.name || id) }
+  if (user?.isBot === true) member.isBot = true
+  return member
 }
 
 function dedupeMembers(members) {
   const byId = new Map()
   for (const member of members) {
-    if (member?.id) byId.set(String(member.id), member)
+    if (!member?.id) continue
+    const key = String(member.id)
+    const previous = byId.get(key)
+    byId.set(key, previous ? { ...previous, ...member } : member)
   }
   return [...byId.values()]
 }
 
-function mergeFreshMemberNames(members, event) {
+function mergeFreshMembers(members, event) {
   const fresh = [event?.message?.sender, ...mentionUsers(event)]
     .filter((user) => user && user.id !== undefined && user.id !== null && !isSelfUser(user, event))
-  const names = new Map(fresh
-    .map((user) => [String(user.id), String(user.name || '').trim()])
-    .filter(([, name]) => Boolean(name)))
-  if (!names.size) return members
-  return members.map((member) => {
-    const name = names.get(String(member.id))
-    return name && name !== member.name ? { ...member, name } : member
-  })
+    .map(memberOf)
+  return fresh.length ? dedupeMembers([...members, ...fresh]) : members
 }
 
 function commandText(command) {
@@ -335,6 +334,7 @@ export function toOukEvent(event, members = [], options = {}) {
       id: sender.id ?? null,
       address: String(sender.id ?? ''),
       name: String(sender.name || sender.id || ''),
+      ...(sender.isBot === true ? { isBot: true } : {}),
     },
     message: {
       id: message.key ?? null,
@@ -347,6 +347,7 @@ export function toOukEvent(event, members = [], options = {}) {
         id: user.id ?? null,
         address: String(user.id ?? ''),
         name: String(user.name || user.id || ''),
+        ...(user.isBot === true ? { isBot: true } : {}),
       })),
       addressed: Boolean(message.addressed ?? ref.type === 'direct')
         || (isGroup && (Boolean(selfMention) || message.mentions?.self === true || quotedSelf)),
@@ -470,13 +471,13 @@ export class DshImAdapter {
     const cached = this.memberCache.get(chatId)
     const previous = Array.isArray(cached?.members) ? cached.members : []
     if (cached && cached.until > now) {
-      const fresh = event ? mergeFreshMemberNames(cached.members, event) : cached.members
+      const fresh = event ? mergeFreshMembers(cached.members, event) : cached.members
       if (fresh !== cached.members) cached.members = fresh
       return fresh
     }
     const im = this.#im()
     if (!im || typeof im.members !== 'function') {
-      const result = dedupeMembers([...(event ? mergeFreshMemberNames(fallback, event) : fallback), ...previous])
+      const result = dedupeMembers([...previous, ...fallback])
       if (result.length) {
         this.memberCache.set(chatId, { members: result, until: now + MISSING_MEMBER_TTL })
       }
@@ -496,7 +497,7 @@ export class DshImAdapter {
         if (!next || next === cursor) break
         cursor = next
       }
-      const fresh = event ? mergeFreshMemberNames(members, event) : members
+      const fresh = event ? mergeFreshMembers(members, event) : members
       for (const member of fallback) {
         if (member?.id && !fresh.some((item) => item.id === member.id)) fresh.push(member)
       }
@@ -506,7 +507,7 @@ export class DshImAdapter {
       return resolved
     } catch (error) {
       this.core.audit('adapter.dsh_im.members_failed', { chatId, error: cleanError(error) })
-      const result = dedupeMembers([...(event ? mergeFreshMemberNames(fallback, event) : fallback), ...previous])
+      const result = dedupeMembers([...previous, ...fallback])
       this.memberCache.set(chatId, { members: result, until: now + MISSING_MEMBER_TTL })
       return result
     }

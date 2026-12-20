@@ -96,6 +96,22 @@ test('first-stage screen waits without a short timeout and is aborted by new mes
   assert.equal(result.aborted, true)
 })
 
+test('first-stage screen prompt marks other bots as ordinary members', () => {
+  const botGroup = {
+    ...group,
+    members: [{ name: '小明' }, { name: '聊天机器人', isBot: true }],
+  }
+  const prompt = buildGroupScreenPrompt({
+    core,
+    group: botGroup,
+    pending: [{ seq: 2, name: '聊天机器人', isBot: true, text: '我来查一下', addressed: true }],
+    trigger: 'addressed',
+    conversation,
+  })
+  assert.match(prompt, /聊天机器人（机器人）/)
+  assert.match(prompt, /其他机器人也是群成员，不要仅因发送者是机器人就拒绝/)
+})
+
 test('first-stage screen prompt includes follow-up context and data warning', () => {
   const prompt = buildGroupScreenPrompt({
     core,
