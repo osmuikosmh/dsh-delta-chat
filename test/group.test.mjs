@@ -32,7 +32,6 @@ async function groupSetup(prefix = 'ouk-group-') {
     evolveMinEntries: 1,
     evolveDailyCalls: 10,
     groupWaitSeconds: 0,
-    groupNameWaitSeconds: 0,
   })
   const event = core.receiveMessage({
     adapterId: 'loopback',
@@ -1063,12 +1062,12 @@ test('group arrivals share one fixed wait window without resetting the timer', a
   await core.stop()
 })
 
-test('an unaddressed name mention waits a second fixed window before the judge', async () => {
+test('an unaddressed name mention goes through the judge immediately before the wait', async () => {
   const { core, conversation, group } = await groupSetup('group-name-')
   group.groupPolicy = { keywords: [] }
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
-  await core.saveSettings({ groupWaitSeconds: 1, groupNameWaitSeconds: 1 })
+  await core.saveSettings({ groupWaitSeconds: 1 })
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
   await core.attachAdapter(adapter)
   const judged = []
@@ -1092,7 +1091,8 @@ test('an unaddressed name mention waits a second fixed window before the judge',
     message: { id: 'n1', text: '今天大肥鱼好可爱', at: Date.now(), addressed: false },
   })
   await new Promise((resolve) => setTimeout(resolve, 600))
-  assert.equal(judged.length, 0, 'a name-only mention must not reach the judge before its name wait ends')
+  assert.equal(judged.length, 1, 'a name-only mention must reach the judge without an extra name wait')
+  assert.equal(seen.length, 0, 'the approved batch must still wait before waking the brain')
   await drain(engine, event.conversationKey, { timeoutMs: 3000 })
   assert.equal(judged.length, 1)
   assert.equal(judged[0].trigger, 'name')

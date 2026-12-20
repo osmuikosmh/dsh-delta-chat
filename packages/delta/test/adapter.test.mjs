@@ -93,7 +93,7 @@ async function setup({ messages, selfAddr = 'bot@x', group = false, brain = asyn
   process.env.DSH_HOME = home
   const core = new OukCore(quiet)
   await core.start()
-  await core.saveSettings({ groupWaitSeconds: 0, groupNameWaitSeconds: 0, groupSteerWaitSeconds: 0 })
+  await core.saveSettings({ groupWaitSeconds: 0, groupSteerWaitSeconds: 0 })
   if (displayName) await core.saveSettings({ displayName })
   const engine = new Engine(core, { brain, gapMs: 0, logger: quiet.logger })
   engine.start()

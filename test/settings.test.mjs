@@ -65,19 +65,16 @@ test('core displayName follows the settings file', async () => {
   }
 })
 
-test('group settings have defaults, categories and clamp', async () => {
+test('wait settings have defaults, categories and clamp', async () => {
   const home = tempDir('oukgroup-set-')
   const settings = new SettingsFile(path.join(home, 'settings.json'))
   assert.equal(settings.get('groupWaitSeconds'), 5)
-  assert.equal(settings.get('groupNameWaitSeconds'), 5)
-  await settings.save({ groupWaitSeconds: 999, groupNameWaitSeconds: -2, groupThinkEvery: 0 })
+  assert.equal(settings.get('groupNameWaitSeconds'), undefined)
+  await settings.save({ groupWaitSeconds: 999, groupThinkEvery: 0 })
   assert.equal(settings.get('groupWaitSeconds'), 120)
-  assert.equal(settings.get('groupNameWaitSeconds'), 0)
   assert.equal(settings.get('groupThinkEvery'), undefined)
   const categories = new Map(CORE_SETTING_CATEGORIES.map((item) => [item.id, item.label]))
-  const groupFields = CORE_SETTINGS.filter((item) => item.category === 'group')
-  assert.deepEqual(groupFields.map((item) => item.key), ['groupNameWaitSeconds'])
   assert.equal(CORE_SETTINGS.find((item) => item.key === 'groupWaitSeconds').category, 'basic')
-  assert.equal(categories.get('group'), '群聊')
+  assert.equal(categories.get('group'), undefined)
   assert.ok(CORE_SETTINGS.filter((item) => !item.hidden).every((item) => categories.has(item.category)), 'every visible setting belongs to a category')
 })

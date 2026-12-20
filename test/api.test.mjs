@@ -70,7 +70,6 @@ test('the settings API reports state and saves prompts', async () => {
   assert.ok(fs.existsSync(first.body.paths.persona))
   assert.equal(first.body.agentPreset, '')
   assert.equal(first.body.agentPresets.available, false)
-  assert.equal(first.body.settingCategories.find((item) => item.id === 'group').label, '群聊')
   assert.equal(first.body.settings.find((item) => item.key === 'groupWaitSeconds').category, 'basic')
 
   const saved = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'savePersona', text: '# 新的人格\n' } })
