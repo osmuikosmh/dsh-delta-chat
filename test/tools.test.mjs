@@ -78,13 +78,17 @@ test('tools refuse when the session belongs to no conversation', async () => {
 })
 
 test('ouk_rpc is described by the adapter and lets a friend read but not write', async () => {
-  const { core, ctx, exec } = await setup()
+  const { core, conversation, ctx, exec } = await setup()
+  let seenContext = null
   await core.attachAdapter({
     id: 'fake',
     displayName: 'Fake',
     capabilities: { rpc: true },
     rpcHelp: 'get_config(key) -> value',
-    rpcCall: async (method, params) => ({ method, params }),
+    rpcCall: async (method, params, context) => {
+      seenContext = context
+      return { method, params }
+    },
   })
   const tool = ctx.toolsMap.get('ouk_rpc')
   assert.ok(tool)
@@ -95,6 +99,7 @@ test('ouk_rpc is described by the adapter and lets a friend read but not write',
   assert.equal(read.ok, true)
   assert.match(read.text, /get_config/)
   assert.match(read.text, /displayname/)
+  assert.equal(seenContext.conversation.key, conversation.key)
 
   const write = await tool.execute({ method: 'send_msg', params: [1, 2, 'hi'] }, exec)
   assert.equal(write.ok, false)

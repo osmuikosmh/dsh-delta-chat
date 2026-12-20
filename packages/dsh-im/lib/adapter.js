@@ -367,15 +367,34 @@ export class DshImAdapter {
     this.logger = logger
     this.id = 'dsh-im'
     this.displayName = 'DSH IM'
-    this.capabilities = { files: true, mentions: true, typing: false, readReceipts: false, groups: true, contacts: false, rpc: false, reactions: false }
+    this.capabilities = { files: true, mentions: true, typing: false, readReceipts: false, groups: true, contacts: false, rpc: true, reactions: false }
     this.brief = () => [
       '- Messages arrive through DSH IM bots and channels (for example QQ or Lark). The platform of the current chat is named in the conversation header; each chat has a stable chat key.',
       '- Group chats carry whether you were addressed directly (including an @ or a reply quoting your own message); unaddressed messages are still delivered as context.',
-      '- Text and media attachments (pictures, files, voice and video when the platform supports sending them) are carried by this bridge; typing indicators, read receipts, contacts and RPC are unavailable.',
+      '- Text and media attachments (pictures, files, voice and video when the platform supports sending them) are carried by this bridge; typing indicators, read receipts and contacts are unavailable.',
       '- In group chats, write a real mention as [@<personId>] using the id shown in [Members]; the bridge resolves it to a platform mention. Do not write raw @names or invent ids.',
+      '- ouk_rpc reaches this transport directly: status, chat, members, native history and message reads are open to everyone; raw sends are owner-only. Send rich DSH IM elements (including buttons when the platform enables them) as JSON fragments.',
       '- In QQ groups you can use ouk_message_recall to recall messages and ouk_group_admin for join requests, member mutes and removing members; the QQ bot must be a group admin and the platform must grant those capabilities.',
       '- Your replies are sent back through the same DSH IM chat.',
     ].join('\n')
+    this.rpcHelp = [
+      'DSH IM bridge RPC. Chat-scoped calls use the current DSH IM chat and need no chat key.',
+      '  status() - deployment status: bots, sources, sessions, pending work and recent messages',
+      '  chat() - the current chat record',
+      '  members(cursor?, limit?) - one page of platform members for this chat (QQ may deny this with 11253); also syncs known people into Ouk',
+      '  members_all(limit?) - page through all available members and sync them into Ouk',
+      '  read_message(messageId) - read one message by its platform message id',
+      '  history(afterSeq?, limit?) - stored native messages after a sequence number (limit 1-200)',
+      '  latest() - the latest stored native message in this chat',
+      '  send(content, options?) - owner only; send raw content (string or satori JSON fragment) to this chat',
+      '  send_to(chatKey, content, options?) - owner only; send raw content to another admitted chat',
+      'Send options: quote, thread, operationId, referrer. A button fragment looks like',
+      '  {"type":"message","attrs":{},"children":[{"type":"button","attrs":{"type":"link","href":"https://example.com"},"children":[{"type":"text","attrs":{"content":"打开"},"children":[]}]}]}',
+      'QQ buttons require markdown and keyboard enabled on the QQ bot; otherwise DSH IM renders them as text and reports it.',
+    ].join('\n')
+    this.rpcCall = (method, params, context) => this.callRpc(method, params, context)
+    // Reads are open to every participant; sends stay owner-only.
+    this.rpcReadOnly = ['status', 'chat', 'members', 'members_all', 'read_message', 'history', 'latest']
     this.commandPrefixes = () => ({ kernel: ['/', '／', '!', '！'], adapter: [] })
     this.addr = ''
     this.running = false
@@ -384,6 +403,155 @@ export class DshImAdapter {
     this.serviceSeen = false
     this.memberCache = new Map()
     this.replyContexts = new Map()
+  }
+
+  async callRpc(method, params = [], context = {}) {
+    const im = this.#im()
+    if (!im) throw new Error('DSH IM 服务不可用')
+    const name = String(method || '').trim()
+    const args = Array.isArray(params) ? params : []
+    const conversation = context?.conversation
+    const chat = conversation?.adapterId === this.id ? String(conversation.chatId || '').trim() : ''
+    const currentChat = () => {
+      if (!chat) throw new Error('当前不在 DSH IM 会话中')
+      return chat
+    }
+    if (name === 'status') {
+      if (typeof im.status !== 'function') throw new Error('DSH IM 不提供 status')
+      return await im.status()
+    }
+    if (name === 'chat') {
+      if (typeof im.chat !== 'function') throw new Error('DSH IM 不提供 chat')
+      return im.chat(currentChat()) || null
+    }
+    if (name === 'members' || name === 'members_all') {
+      if (typeof im.members !== 'function') throw new Error('DSH IM 不提供 members')
+      const id = currentChat()
+      const fetchMembers = async (cursor, limit) => {
+        try {
+          return await im.members(id, cursor, limit)
+        } catch (error) {
+          const message = cleanError(error)
+          if (/11253|no permission/i.test(message)) {
+            throw new Error(`QQ 群成员列表接口无权限（11253）；需在 QQ 开放平台申请白名单，或等成员发言后由事件记录。原始错误：${message}`)
+          }
+          throw error
+        }
+      }
+      if (name === 'members') {
+        const cursor = typeof args[0] === 'string' && args[0] ? args[0] : undefined
+        const rawLimit = typeof args[0] === 'number' ? args[0] : args[1]
+        const limit = Number.isFinite(Number(rawLimit)) && Number(rawLimit) > 0
+          ? Math.min(200, Math.floor(Number(rawLimit)))
+          : undefined
+        const page = await fetchMembers(cursor, limit)
+        this.#syncRpcMembers(id, page?.data)
+        return page
+      }
+      const rawLimit = Number(args[0])
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.floor(rawLimit)) : 200
+      const data = []
+      let cursor
+      let complete = false
+      for (let page = 0; page < 20; page += 1) {
+        const result = await fetchMembers(cursor, limit)
+        const part = Array.isArray(result?.data) ? result.data : []
+        data.push(...part)
+        this.#syncRpcMembers(id, part)
+        cursor = result?.next
+        if (!cursor) {
+          complete = true
+          break
+        }
+      }
+      return { data, complete }
+    }
+    if (name === 'read_message') {
+      if (typeof im.readMessage !== 'function') throw new Error('DSH IM 不提供 read_message')
+      const id = String(args[0] ?? '').trim()
+      if (!id) throw new Error('read_message 需要消息 id')
+      return await im.readMessage(currentChat(), id)
+    }
+    if (name === 'history' || name === 'latest') {
+      const store = im.history || im.store
+      if (name === 'latest') {
+        if (!store || typeof store.latest !== 'function') throw new Error('DSH IM 不提供消息存储')
+        return store.latest(currentChat()) || null
+      }
+      const afterSeq = Number.isFinite(Number(args[0])) ? Math.max(0, Math.floor(Number(args[0]))) : 0
+      const rawLimit = Number(args[1])
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.floor(rawLimit)) : 50
+      if (!store || typeof store.after !== 'function') throw new Error('DSH IM 不提供消息存储')
+      return store.after(currentChat(), afterSeq, limit)
+    }
+    if (name === 'send' || name === 'send_to') {
+      if (typeof im.send !== 'function') throw new Error('DSH IM 不提供发送功能')
+      let targetChat = chat
+      let content = args[0]
+      let options = args[1]
+      if (name === 'send_to') {
+        targetChat = String(args[0] ?? '').trim()
+        content = args[1]
+        options = args[2]
+        if (!targetChat) throw new Error('send_to 需要会话 key')
+      } else {
+        targetChat = currentChat()
+      }
+      if (typeof content !== 'string' && !Array.isArray(content) && (!content || typeof content !== 'object')) {
+        throw new Error('send 需要文本或消息内容元素')
+      }
+      const clean = {}
+      if (options && typeof options === 'object' && !Array.isArray(options)) {
+        for (const key of ['quote', 'thread', 'operationId', 'referrer']) {
+          if (options[key] !== undefined) clean[key] = options[key]
+        }
+      }
+      const result = await im.send(targetChat, content, clean)
+      if (!result) throw new Error('DSH IM 没有返回发送结果')
+      const report = result.report
+      const summary = {
+        status: result.status || null,
+        messageId: result.message?.key ?? result.handle?.parts?.[0]?.id ?? null,
+        error: result.error || null,
+      }
+      if (result.dropped === true) summary.dropped = true
+      if (report) {
+        if (typeof report.summary === 'function') summary.report = report.summary('zh')
+        if (Array.isArray(report.dropped) && report.dropped.length) summary.droppedItems = report.dropped.length
+      }
+      if (result.dropped || result.status === 'failed') {
+        throw new Error(String(result.error || summary.report || 'DSH IM 发送失败'))
+      }
+      return summary
+    }
+    throw new Error(`DSH IM RPC 不认识的方法：${name}`)
+  }
+
+  #syncRpcMembers(chatKey, members) {
+    if (!Array.isArray(members) || !members.length) return
+    try {
+      const conversation = this.core?.conversation?.(this.id, chatKey)
+      let group = conversation?.personId ? this.core.person?.(conversation.personId) : null
+      if (!group || group.kind !== 'group') {
+        const record = typeof this.#im()?.chat === 'function' ? this.#im().chat(chatKey) : null
+        const ref = record?.ref || {}
+        if (ref.type === 'group' || String(ref.id || '').startsWith('group:')) {
+          group = this.core.ensureGroup?.({ adapterId: this.id, chatId: chatKey })
+        }
+      }
+      if (!group || group.kind !== 'group' || typeof this.core.syncGroupMembers !== 'function') return
+      this.core.syncGroupMembers(group, {
+        adapterId: this.id,
+        members: members.map((member) => ({
+          id: member?.id,
+          name: member?.name || member?.id || '',
+          address: member?.id,
+          isBot: member?.isBot === true,
+        })),
+      })
+    } catch (error) {
+      this.core.audit?.('adapter.dsh_im.rpc_members_failed', { chatId: chatKey, error: cleanError(error) })
+    }
   }
 
   #im() {

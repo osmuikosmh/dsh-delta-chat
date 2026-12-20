@@ -905,3 +905,66 @@ test('QQ mention placeholders with kernel person ids resolve to platform users',
   assert.equal(bot.mentionMarkdown, undefined)
   await core.stop()
 })
+
+test('DSH IM RPC reads the current chat and sends raw button fragments', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-rpc-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const sent = []
+  const im = fakeIm({
+    sent,
+    members: [{ id: 'u1', name: '小明' }, { id: 'bot-x', name: '陈晓雪', isBot: true }],
+  })
+  im.status = () => ({ bots: [], sources: [], sessions: [], pendingDeliveries: 0, pendingMessages: 0, recent: [] })
+  im.chat = (key) => ({ key, bot: 'qq:100', ref: { id: 'group:g1', type: 'group' }, source: 'src' })
+  im.readMessage = async (chat, id) => ({ key: id, chat: { key: chat }, text: 'native' })
+  im.history = {
+    after: (chat, afterSeq, limit) => [{ key: 'm1', seq: afterSeq + 1, chat: { key: chat }, limit }],
+    latest: (chat) => ({ key: 'm2', chat: { key: chat } }),
+  }
+  const adapter = new DshImAdapter({ core, ctx: fakeCtx(im), logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  const conversation = { adapterId: 'dsh-im', chatId: 'qq:100|group:g1' }
+  const context = { conversation }
+  assert.equal(core.adapters.get('dsh-im').capabilities.rpc, true)
+  assert.match(adapter.rpcHelp, /members\(/)
+  assert.equal((await adapter.rpcCall('status', [], context)).pendingMessages, 0)
+  assert.equal((await adapter.rpcCall('chat', [], context)).key, 'qq:100|group:g1')
+  assert.deepEqual((await adapter.rpcCall('members', [], context)).data, [
+    { id: 'u1', name: '小明' },
+    { id: 'bot-x', name: '陈晓雪', isBot: true },
+  ])
+  assert.deepEqual(await adapter.rpcCall('members_all', [50], context), {
+    data: [{ id: 'u1', name: '小明' }, { id: 'bot-x', name: '陈晓雪', isBot: true }],
+    complete: true,
+  })
+  assert.equal((await adapter.rpcCall('read_message', ['m1'], context)).text, 'native')
+  assert.deepEqual(await adapter.rpcCall('history', [0, 1], context), [
+    { key: 'm1', seq: 1, chat: { key: 'qq:100|group:g1' }, limit: 1 },
+  ])
+  assert.equal((await adapter.rpcCall('latest', [], context)).key, 'm2')
+  await assert.rejects(() => adapter.rpcCall('members', [], {}), /当前不在 DSH IM 会话中/)
+  const fragment = {
+    type: 'message',
+    attrs: {},
+    children: [{
+      type: 'button',
+      attrs: { type: 'link', href: 'https://example.com' },
+      children: [{ type: 'text', attrs: { content: '打开' }, children: [] }],
+    }],
+  }
+  const result = await adapter.rpcCall('send', [fragment], context)
+  assert.equal(result.status, 'confirmed')
+  assert.equal(result.messageId, 'sent:1')
+  assert.equal(sent[0].chat, 'qq:100|group:g1')
+  assert.equal(sent[0].content.children[0].type, 'button')
+  assert.equal(adapter.rpcReadOnly.includes('members'), true)
+  assert.equal(adapter.rpcReadOnly.includes('send'), false)
+  const group = core.ensureGroup({ adapterId: 'dsh-im', chatId: 'qq:100|group:g1' })
+  const member = group.members.find((item) => item.externalId === 'bot-x')
+  assert.equal(member.isBot, true)
+  assert.equal(core.person(member.personId).isBot, true)
+  im.members = async () => { throw new Error('no permission to perform this request') }
+  await assert.rejects(() => adapter.rpcCall('members', [], context), /11253/)
+  await core.stop()
+})

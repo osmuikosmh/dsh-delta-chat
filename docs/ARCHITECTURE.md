@@ -64,7 +64,7 @@ Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹
     lib/client.js  设置页；自带的 Delta Chat 卡片也在这里注册（地址、邀请、中转、启停、设置字段）
   packages/dsh-im/ dsh-ouk-dsh-im        随包自带的 DSH IM 桥接适配器
     index.js       注册内核适配器 dsh-im 与 QQ 工具
-    lib/adapter.js im/message 进水、消息/群成员映射、ctx.im.send 出水、QQ 撤回/群管理/成员 @ 占位符
+    lib/adapter.js im/message 进水、消息/群成员映射、ctx.im.send 出水、QQ 撤回/群管理/成员 @ 占位符、DSH IM 原生 RPC
     lib/tools.js   主人专用的 ouk_message_recall、ouk_group_admin
 ```
 
@@ -106,6 +106,7 @@ adapter #loop（get_next_msgs）
 - **会话权限**：主人 `danger-full-access`；好友默认 `read-only`，可用设置 `friendPermissions`
   改成 `workspace-write` / `danger-full-access`（Android 没有沙箱，`workspace-write` 实际不可用）。
 - **工具闸门**：内核工具默认 owner-only；适配器工具默认 owner-only，定义里 `access:'friend'|'both'` 才放开。适配器初始化或单个工具注册失败时记录 `adapter.instantiate_failed` / `adapter.tool_failed` 审计，内核继续启动其余适配器；启动失败记录 `core.start_failed`。
+- **适配器 RPC**：`ouk_rpc` 把当前会话作为 context 传给 `core.rpc(adapterId, method, params, context)`。DSH IM 适配器声明 `rpc:true`，`status`、`chat`、`members`、`members_all`、`read_message`、`history`、`latest` 默认读取当前 DSH IM 会话，`send`/`send_to` 仅主人可用且接受字符串或原始 satori JSON 片段（包括 QQ 按钮）；群成员读取成功会把平台成员及 `isBot` 同步到 Ouk 的群成员和人员记录。DSH IM 的 QQ 群成员列表接口受平台白名单限制，11253 会按“无权限”明确返回。
   共享工具箱位于 `~/.dsh/ouk/tools`（可用旧配置 `friendToolsDir` 覆盖），内核 `core.toolsDir()` 统一解析。系统提示为每个会话注入 `[Workspace]` 与 `[Tool folder, read-only]`（`lib/persona.js` 的 `sessionBlock`），告诉模型有哪些可直接执行的工具；判断模型（`lib/judge.js`）对只读工具放行工具箱内路径，对只引用工具箱路径的 shell 命令用 `lib/friend-sandbox.js` 的 `checkFriendCommand` 做确定性执行/参数校验，从而避免 `/data/data` 硬拦截和额外的模型判断；写工具箱仍被拒绝。
 - **回复来源清理**：系统/主人规则禁止主动输出来源、参考或 `Sources` 段；`lib/brain.js` 的 `sanitizeOutgoing` 在拆分回复前删除来源前缀行、行内来源链接和尾部 `Sources/References` 列表。
 
