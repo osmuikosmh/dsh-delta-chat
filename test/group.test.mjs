@@ -803,7 +803,7 @@ test('addressed messages still go through the judge; false name matches are veto
   await core.stop()
 })
 
-test('group judge approval wakes the main brain once with the whole batch', async () => {
+test('group judge approval waits after filtering and later arrivals skip the judge', async () => {
   const { core, conversation, group } = await groupSetup('group-judge-approve-')
   group.groupPolicy = { keywords: [] }
   conversation.groupThoughtSeq = 0
@@ -812,15 +812,14 @@ test('group judge approval wakes the main brain once with the whole batch', asyn
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
   await core.attachAdapter(adapter)
   const seen = []
-  let judged = 0
+  const judged = []
   const engine = new Engine(core, {
     brain: async (message, context) => {
       seen.push({ trigger: context.trigger, batch: (context.batch || []).map((item) => item.text) })
       return null
     },
     judge: async ({ pending }) => {
-      judged += 1
-      assert.equal(pending.length, 2)
+      judged.push(pending.map((item) => item.text))
       return { wake: true, reason: '有人提出了问题' }
     },
     gapMs: 0,
@@ -841,7 +840,7 @@ test('group judge approval wakes the main brain once with the whole batch', asyn
     message: { id: 'a2', text: '我想去爬山', at: Date.now(), addressed: false },
   })
   await drain(engine, first.conversationKey, { timeoutMs: 3000 })
-  assert.equal(judged, 1)
+  assert.deepEqual(judged, [['有人知道周末去哪玩吗']])
   assert.equal(seen.length, 1)
   assert.equal(seen[0].trigger, 'message')
   assert.deepEqual(seen[0].batch, ['有人知道周末去哪玩吗', '我想去爬山'])
@@ -1092,8 +1091,8 @@ test('an unaddressed name mention waits a second fixed window before the judge',
     sender: { id: 'u-b', address: 'b@x', name: '小红' },
     message: { id: 'n1', text: '今天大肥鱼好可爱', at: Date.now(), addressed: false },
   })
-  await new Promise((resolve) => setTimeout(resolve, 1200))
-  assert.equal(judged.length, 0, 'a name-only mention must not reach the judge after the first wait')
+  await new Promise((resolve) => setTimeout(resolve, 600))
+  assert.equal(judged.length, 0, 'a name-only mention must not reach the judge before its name wait ends')
   await drain(engine, event.conversationKey, { timeoutMs: 3000 })
   assert.equal(judged.length, 1)
   assert.equal(judged[0].trigger, 'name')

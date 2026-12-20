@@ -18,6 +18,7 @@ async function setup() {
   process.env.DSH_HOME = home
   const core = new OukCore(quiet)
   await core.start()
+  await core.saveSettings({ groupWaitSeconds: 0 })
   const adapter = loopbackAdapter()
   await core.attachAdapter(adapter)
   return { core, adapter }

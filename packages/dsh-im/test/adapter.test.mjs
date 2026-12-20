@@ -349,6 +349,7 @@ test('direct DSH IM message reaches Ouk core and the model reply is sent through
   process.env.DSH_HOME = tempDir('ouk-dsh-im-home-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.saveSettings({ groupWaitSeconds: 0 })
   const sent = []
   const im = fakeIm({ sent })
   const ctx = fakeCtx(im)
@@ -395,6 +396,7 @@ test('media-only DSH IM messages download attachments into the Ouk workspace', a
   process.env.DSH_HOME = tempDir('ouk-dsh-im-media-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.saveSettings({ groupWaitSeconds: 0 })
   const sent = []
   const im = fakeIm({ sent })
   const calls = []

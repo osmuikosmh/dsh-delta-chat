@@ -17,6 +17,7 @@ async function setup() {
   process.env.DSH_HOME = home
   const core = new OukCore(quiet)
   await core.start()
+  await core.saveSettings({ groupWaitSeconds: 0 })
   await core.writePrompt('persona', '你是一只说话很短的鲸鱼。')
   const adapter = loopbackAdapter()
   await core.attachAdapter(adapter)

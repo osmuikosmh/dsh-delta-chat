@@ -21,6 +21,7 @@ async function setup({ brain = async () => null } = {}) {
   freshHome()
   const core = new OukCore(quiet)
   await core.start()
+  await core.saveSettings({ groupWaitSeconds: 0 })
   const adapter = loopbackAdapter()
   await core.attachAdapter(adapter)
   const engine = new Engine(core, { brain, gapMs: 0, logger: quiet.logger })
@@ -99,6 +100,29 @@ test('a quiet brain sends nothing and is not an error', async () => {
   await drain(engine, msg.conversationKey)
   assert.equal(adapter.sent.length, 0)
   assert.equal(core.conversation('loopback', 'c1').history.length, 1)
+  await core.stop()
+})
+
+test('private arrivals wait one fixed window and reach the brain as one batch', async () => {
+  const calls = []
+  const { core, engine } = await setup({
+    brain: async (message, context) => {
+      calls.push({ text: message.message.text, batch: (context.batch || []).map((item) => item.text) })
+      return '收到'
+    },
+  })
+  await core.saveSettings({ groupWaitSeconds: 1 })
+  const started = Date.now()
+  const first = inbound(core, { id: 'b1', text: '第一句' })
+  await new Promise((resolve) => setTimeout(resolve, 700))
+  assert.equal(calls.length, 0, 'a private message must wait before reaching the brain')
+  inbound(core, { id: 'b2', text: '第二句' })
+  await drain(engine, first.conversationKey, { timeoutMs: 3000 })
+  const elapsed = Date.now() - started
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].batch.length, 2)
+  assert.deepEqual(calls[0].batch, ['第一句', '第二句'])
+  assert.ok(elapsed < 1600, `a later private arrival must not reset the fixed wait (took ${elapsed}ms)`)
   await core.stop()
 })
 
@@ -255,6 +279,7 @@ test('a direct message arriving mid-turn is steered into the running turn', asyn
   const first = inbound(core, { id: 's1', text: '第一句' })
   await started
   inbound(core, { id: 's2', text: '第二句' })
+  for (let i = 0; i < 20 && !steered.length; i += 1) await new Promise((resolve) => setTimeout(resolve, 5))
   assert.deepEqual(steered, ['第二句'])
   const conversation = core.conversation('loopback', 'c1')
   assert.deepEqual(conversation.history.map((item) => item.text), ['第一句', '第二句'])
