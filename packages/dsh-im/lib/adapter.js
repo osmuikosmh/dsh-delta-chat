@@ -433,7 +433,7 @@ export class DshImAdapter {
         } catch (error) {
           const message = cleanError(error)
           if (/11253|no permission/i.test(message)) {
-            throw new Error(`QQ 群成员列表接口无权限（11253）；需在 QQ 开放平台申请白名单，或等成员发言后由事件记录。原始错误：${message}`)
+            throw new Error(`QQ 群成员列表接口无权限（11253）；该接口目前是 QQ 平台内邀白名单能力，没有公开开关；暂只能用成员发言/被提及的事件记录，或等待平台开通。原始错误：${message}`)
           }
           throw error
         }
