@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-const { buildGroupScreenPrompt, judgeGroupScreen, GROUP_SCREEN_TIMEOUT_MS } = await import('../lib/group-screen.js')
+const { buildGroupScreenPrompt, judgeGroupScreen } = await import('../lib/group-screen.js')
 
 const group = {
   id: 'g1',
@@ -25,7 +25,6 @@ test('first-stage screen prompt and allow decision', async () => {
       return '{"allow":true,"reason":"在叫机器人"}'
     },
   })
-  assert.equal(GROUP_SCREEN_TIMEOUT_MS, 5000)
   assert.equal(result.allow, true)
   assert.equal(result.fallback, false)
   assert.match(seen.prompt, /辱骂和脏话/)
@@ -66,19 +65,34 @@ test('first-stage screen rejects chatter, malformed answers and errors', async (
   assert.equal(failed.reason, 'unavailable')
 })
 
-test('first-stage screen has a hard timeout and fails closed', async () => {
-  const started = Date.now()
-  const result = await judgeGroupScreen({
+test('first-stage screen waits without a short timeout and is aborted by new messages', async () => {
+  const controller = new AbortController()
+  let settled = false
+  let signalSeen = null
+  const pending = judgeGroupScreen({
     core,
     group,
     pending: [{ seq: 2, name: '小明', text: '刷屏测试' }],
-    timeoutMs: 30,
-    ask: () => new Promise(() => {}),
+    signal: controller.signal,
+    ask: (_prompt, options) => {
+      signalSeen = options.signal
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true })
+      })
+    },
+  }).then((result) => {
+    settled = true
+    return result
   })
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(settled, false, 'no fixed five-second timeout is applied')
+  assert.ok(signalSeen instanceof AbortSignal)
+  controller.abort(new Error('新消息到达'))
+  const result = await pending
   assert.equal(result.allow, false)
-  assert.equal(result.reason, 'timeout')
+  assert.equal(result.reason, 'aborted')
   assert.equal(result.fallback, true)
-  assert.ok(Date.now() - started < 1000)
+  assert.equal(result.aborted, true)
 })
 
 test('first-stage screen prompt includes follow-up context and data warning', () => {
