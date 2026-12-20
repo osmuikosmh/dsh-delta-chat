@@ -198,7 +198,7 @@ test('a resumed session applies the current global model over its saved choice',
   assert.deepEqual(selected[0], { provider: 'new', model: 'fresh', reasoningEffort: 'high' })
 })
 
-test('endAgentTurn stops the bridge that owns the session', async () => {
+test('endAgentTurn marks the bridge that owns the session without aborting it', async () => {
   let cancelled = []
   const agent = {
     id: 'sess-end',
@@ -223,8 +223,8 @@ test('endAgentTurn stops the bridge that owns the session', async () => {
   bridge.midDelivered = 1
   assert.equal(endAgentTurn('sess-end'), 'ended')
   assert.equal(bridge.turnEnded, true)
-  assert.equal(bridge.cancelled, true)
-  assert.deepEqual(cancelled, [{ kind: 'user' }])
+  assert.ok(!bridge.cancelled)
+  assert.deepEqual(cancelled, [])
   assert.equal(endAgentTurn('not-a-chat'), 'missing')
   await bridge.dispose()
   assert.equal(endAgentTurn('sess-end'), 'missing')

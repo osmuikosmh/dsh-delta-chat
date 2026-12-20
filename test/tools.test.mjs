@@ -84,7 +84,7 @@ test('ouk_say goes out through the adapter and lands in history', async () => {
   await core.stop()
 })
 
-test('ouk_end_turn actually stops the running chat turn', async () => {
+test('ouk_end_turn concludes the running chat turn cleanly', async () => {
   const { core, ctx, exec } = await setup()
   const { AgentBridge } = await import('../lib/agent-bridge.js')
   const cancelled = []
@@ -103,20 +103,25 @@ test('ouk_end_turn actually stops the running chat turn', async () => {
     on: () => () => {},
   }, { systemPrompt: '你是谁' })
   await bridge.ensure()
+  let concluded = 0
+  const endExec = { ...exec, concludeTurn: () => { concluded += 1 } }
   const end = ctx.toolsMap.get('ouk_end_turn')
-  const early = await end.execute({}, exec)
+  const early = await end.execute({}, endExec)
   assert.equal(early.ok, false)
   assert.match(early.text, /reply has not gone out yet/)
   assert.equal(cancelled.length, 0)
+  assert.equal(concluded, 0)
   bridge.midDelivered = 1
-  const result = await end.execute({}, exec)
+  const result = await end.execute({}, endExec)
   assert.equal(result.ok, true)
   assert.match(result.text, /Turn ended/)
   assert.equal(bridge.turnEnded, true)
-  assert.deepEqual(cancelled, [{ kind: 'user' }])
+  assert.equal(concluded, 1)
+  assert.deepEqual(cancelled, [])
   await bridge.dispose()
-  const again = await end.execute({}, exec)
+  const again = await end.execute({}, endExec)
   assert.equal(again.ok, false)
+  assert.equal(concluded, 1)
   await core.stop()
 })
 
