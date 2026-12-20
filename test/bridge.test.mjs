@@ -117,3 +117,83 @@ test('steer injects only while the agent is running', async () => {
   assert.equal(steered[0].role, 'user')
   assert.equal(steered[0].content[0].text, '提前说')
 })
+
+
+test('a live session follows a changed global model and effort', async () => {
+  const created = []
+  const selected = []
+  const agent = {
+    id: 'sess-42',
+    model: {
+      current: () => selected.at(-1) || null,
+      select: (value) => { selected.push({ ...value }) },
+    },
+    followup: async () => {},
+    whenIdle: async () => {},
+    cancel() {},
+    on() { return () => {} },
+    dispose: async () => {},
+  }
+  const agents = {
+    create: async (options) => {
+      created.push(options)
+      await options.setup?.({}, agent)
+      return { agent, dispose: async () => {} }
+    },
+  }
+  const ctx = {
+    agents,
+    get: (name) => (name === 'agents' ? agents : undefined),
+    on: () => () => {},
+  }
+  let selection = { provider: 'p', model: 'm', reasoningEffort: 'high' }
+  const bridge = new AgentBridge(ctx, {
+    selection: () => selection,
+    systemPrompt: '你是谁',
+  })
+  await bridge.ensure()
+  assert.deepEqual(selected[0], { provider: 'p', model: 'm', reasoningEffort: 'high' })
+  selection = { provider: 'q', model: 'n', reasoningEffort: 'low' }
+  await bridge.ensure()
+  assert.equal(created.length, 1, 'a model change reuses the current session')
+  assert.deepEqual(selected.at(-1), { provider: 'q', model: 'n', reasoningEffort: 'low' })
+})
+
+test('a resumed session applies the current global model over its saved choice', async () => {
+  const selected = []
+  const resumed = []
+  const agent = {
+    id: 'sess-old',
+    model: {
+      current: () => ({ provider: 'old', model: 'old', reasoningEffort: 'low' }),
+      select: (value) => { selected.push({ ...value }) },
+    },
+    followup: async () => {},
+    whenIdle: async () => {},
+    cancel() {},
+    on() { return () => {} },
+    dispose: async () => {},
+  }
+  const agents = {
+    create: async () => { throw new Error('resume should be used') },
+    resume: async (options) => {
+      resumed.push(options)
+      await options.setup?.({}, agent)
+      return { agent, dispose: async () => {} }
+    },
+  }
+  const ctx = {
+    agents,
+    get: (name) => (name === 'agents' ? agents : undefined),
+    on: () => () => {},
+  }
+  const bridge = new AgentBridge(ctx, {
+    resumeId: 'sess-old',
+    resumeTurns: 2,
+    selection: { provider: 'new', model: 'fresh', reasoningEffort: 'high' },
+    systemPrompt: '你是谁',
+  })
+  await bridge.ensure()
+  assert.equal(resumed.length, 1)
+  assert.deepEqual(selected[0], { provider: 'new', model: 'fresh', reasoningEffort: 'high' })
+})

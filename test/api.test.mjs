@@ -875,6 +875,7 @@ test('group chats are exposed on the user page with editable group memory', asyn
   assert.equal(long.body.state.groups.find((groupCard) => groupCard.id === group.id).longMemoryChars, '群里的长期约定'.length)
   const history = await post({ action: 'readMemory', personId: group.id, section: 'history', limit: 10 })
   assert.equal(history.body.items[0].text, '周末爬山吗')
+  assert.equal(history.body.items[0].name, '小明')
   assert.equal(history.body.sources[0].name, '周末群')
   const style = await post({ action: 'saveStyle', text: 'unused' })
   assert.equal(style.code, 400)

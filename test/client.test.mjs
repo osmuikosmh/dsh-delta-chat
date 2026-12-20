@@ -146,6 +146,14 @@ test('model pickers group models by provider and the evolution card is readable 
   assert.match(source, /background: "var\(--dsw-alias-bg-layer-2\)"/, 'cards have a visible surface in dark mode')
   assert.match(source, /color: "var\(--dsw-alias-label-secondary\)"/, 'secondary text no longer falls back to the dimmest token')
   assert.match(source, /sectionTitle:/, 'card headings use a readable primary style')
+  assert.doesNotMatch(source, /setPersonModel/, 'users and groups cannot override the global chat model')
+})
+
+test('group memory history labels each speaker below their bubble', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /showSender = false/)
+  assert.match(source, /showSender: person\?\.kind === "group"/)
+  assert.match(source, /entry\.name \|\| entry\.personId \|\| "群成员"/)
 })
 
 test('adapter cards show the command prefixes declared by each adapter', () => {

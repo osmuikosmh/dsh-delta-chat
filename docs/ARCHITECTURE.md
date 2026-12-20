@@ -89,7 +89,7 @@ adapter #loop（get_next_msgs）
 ```
 
 子智能体（`AgentBridge`）按「人」建，`cwd = people/<personId>/workspace`，
-`sessionTurns` 轮后换新会话；记忆压缩用独立只读会话（`ouk-memory`）。工作区标题取该人 `lastIncomingAt` 最新的会话，因而跟随最后使用的适配器，并在新消息到达时刷新 workspace 标题。主动唤醒（日程）在到期时按同一“最新活跃会话”解析实际目标，模型中途输出的流式文本也会发出；最终 `[不回]` 不会吞掉已经说出的文本。
+`sessionTurns` 轮后换新会话；记忆压缩用独立只读会话（`ouk-memory`）。对话模型和思考档位只取全局设置，每次会话创建、恢复和复用前都通过 `agent.model.select` 同步，因此全局配置修改会覆盖已有会话记录的旧选择；用户和群组不再保存或展示单独模型。工作区标题取该人 `lastIncomingAt` 最新的会话，因而跟随最后使用的适配器，并在新消息到达时刷新 workspace 标题。主动唤醒（日程）在到期时按同一“最新活跃会话”解析实际目标，模型中途输出的流式文本也会发出；最终 `[不回]` 不会吞掉已经说出的文本。
 
 自由时间自主唤醒由 `lib/free-time.js` 的 `FreeTimeClock` 驱动（随内核启停）：每 45 秒检查一次，按每个人 `lastIncomingAt` 最新的私聊会话排期，跳过群聊、安静时段、最近 3 分钟有交流和忙碌会话。没有 `wakeAt` 的会话第一次只从现在开始计时，不补发过去。到期时先把下一次 `wakeAt` 和可能的 `lastProactiveAskAt` 写入状态，再异步调用 `engine.wake({ free: true, idleMinutes })`；free wake 通过会话队列串行、不占用 `active`，所以其间到达的新消息排在它后面而不会被 `steer` 插进 free wake。Brain 在 free 模式使用 `freeTimePrompt`，`ouk_wakeup` 的 sooner/later/same 会把选择的 `wakeEveryMinutes` 持久化在这个会话上，且读取 live 设置。
 
@@ -121,7 +121,7 @@ adapter #loop（get_next_msgs）
 - 群聊反思写群实体（群整体事实/关系、群 lessons）以及被明确提到的成员 `person.memories`；群实体不写全局 `evolve.md`，群成员在私聊/其他群仍各用自己的记忆，群聊 prompt 会按当前发言者与点名情况带上相关成员记忆；若本次新增群消息里包含外部链接（如 UP 主空间、作品或人物链接），群反思会绕过冷却和条数阈值并被要求把对话/查询中确认的主体身份、作品或兴趣写入群或成员记忆；群反思同时可自行调整 `groupPolicy`（触发关键词等），对话模型可直接通过 `ouk_group_triggers` 管理当前群关键词、通过 `ouk_handover` 维护供判断模型读取的短交接文档，并结合判断模型的放行/否决统计调整节奏；
 - 技能草稿（`evolveSkills` 默认关）：多步任务成功后生成草稿到 `~/.dsh/ouk/skills/drafts/`，主人确认后才提升，好友草稿不能提升；
 - 自动压缩（`memoryAuto`，默认关）：历史超过 `transcriptLimit` 且攒够新行时，用只读子智能体压一次；
-- 会话原文仍留在 `state.json`（`transcriptLimit` 控制提示词里带多少条）；设置页记忆原文按来源用户分组显示全部会话，`readMemory` 返回 `sources` 与每条记录的 `conversationKey`，编辑/删除按会话精确处理。旧状态若没有 `sourceUser`，同一人的多份原文会按会话与最近发送者名回退标注。
+- 会话原文仍留在 `state.json`（`transcriptLimit` 控制提示词里带多少条）；设置页记忆原文按来源用户分组显示全部会话，`readMemory` 返回 `sources` 与每条记录的 `conversationKey`；群聊原文条目还会返回发送者 `name`，界面显示在每个入站气泡下方，编辑/删除按会话精确处理。旧状态若没有 `sourceUser`，同一人的多份原文会按会话与最近发送者名回退标注。
 
 ## 7. 数据布局
 
@@ -146,7 +146,7 @@ adapter #loop（get_next_msgs）
 `Ouk core` 卡片 + 顶部 Tab：**核心 / 用户 / 提示词 / 记忆 / 时间 / 适配器**。
 
 - 核心：状态、数据目录、主人、人数、会话数、默认对话模型与推理档位、辅助模型、第一层过滤模型、Agent 预设（读取 DSH `agentPresets` 列表并传给 `AgentBridge`，切换后重新挂载会话）、设置字段；
-- 用户：每个用户一张卡（主人标记、内核用户 ID、身份地址、单独模型、输入其他用户 ID 合并到此用户）；
+- 用户：每个用户一张卡（主人标记、内核用户 ID、身份地址、输入其他用户 ID 合并到此用户），用户和群组不提供单独模型或思考档位选择，统一使用核心页的全局对话模型配置；
 - 提示词：persona/style 两个文件编辑；
 - 记忆：按人列出 `ouk_note` 写的笔记与长期记忆，可编辑；
 - 时间：唤醒节奏说明（数值在核心 Tab 的字段里）；

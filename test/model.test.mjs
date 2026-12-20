@@ -13,7 +13,7 @@ function fresh() {
   return new OukCore({ logger: { warn() {} }, llm: undefined })
 }
 
-test('default model comes from settings; a person can override it', async () => {
+test('default model comes from settings and ignores legacy per-person overrides', async () => {
   const core = fresh()
   await core.start()
   assert.equal(core.defaultSelection(), null)
@@ -23,11 +23,11 @@ test('default model comes from settings; a person can override it', async () => 
   const person = core.resolvePerson({ adapterId: 'x', address: 'a@b', name: 'A' })
   assert.deepEqual(core.selectionFor(core.person(person.personId)), { provider: 'p', model: 'm', reasoningEffort: 'high' })
 
-  await core.setPersonModel(person.personId, { provider: 'q', model: 'n', reasoningEffort: 'low' })
-  assert.deepEqual(core.selectionFor(core.person(person.personId)), { provider: 'q', model: 'n', reasoningEffort: 'low' })
+  core.person(person.personId).model = { provider: 'q', model: 'n', reasoningEffort: 'low' }
+  assert.deepEqual(core.selectionFor(core.person(person.personId)), { provider: 'p', model: 'm', reasoningEffort: 'high' })
 
-  await core.setPersonModel(person.personId, null)
-  assert.equal(core.selectionFor(core.person(person.personId)).provider, 'p')
+  await core.saveSettings({ chatModel: 'm2', chatEffort: 'low' })
+  assert.deepEqual(core.selectionFor(core.person(person.personId)), { provider: 'p', model: 'm2', reasoningEffort: 'low' })
   await core.stop()
 })
 
