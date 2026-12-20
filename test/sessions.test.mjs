@@ -129,6 +129,57 @@ test('title refresh follows the newest friend message', async () => {
   assert.equal(renamed[0], '[对话] 今天天气怎么样，帮我看下外面是不是下雨了')
 })
 
+test('group session title uses the group name instead of the last message', () => {
+  const { renameSessionTitle } = sessions
+  const renamed = []
+  const core = { audit() {} }
+  const ctx = {
+    get: (name) => (name === 'sessions'
+      ? { get: (id) => ({ id }) }
+      : name === 'sessionTitle'
+        ? { get: () => ({ title: '[群聊] @D9F1' }), rename: (_session, title) => renamed.push(title) }
+        : null),
+  }
+  assert.equal(renameSessionTitle(ctx, core, 's-g1', {
+    kind: 'group',
+    chat: { name: '周末群', history: [{ role: 'friend', text: '@D9F1' }] },
+  }), true)
+  assert.equal(renamed[0], '[群聊] 周末群')
+})
+
+test('tidy refreshes existing group session titles from the group name', async () => {
+  const renamed = []
+  const registry = {
+    archivedSessionIds: [],
+    list: () => [{ path: '/r/people/g1/workspace', sessionIds: ['s-g1'] }],
+    archiveSession: async () => {},
+  }
+  const ctx = {
+    get: (name) => {
+      if (name === 'workspaceRegistry') return registry
+      if (name === 'sessions') return { get: (id) => ({ id }) }
+      if (name === 'sessionTitle') {
+        return {
+          get: () => ({ title: '[群聊] @D9F1' }),
+          rename: (_session, title) => renamed.push(title),
+        }
+      }
+      return null
+    },
+  }
+  const core = {
+    audit() {},
+    person: (id) => id === 'g1' ? { id, kind: 'group', name: '周末群' } : null,
+    state: {
+      conversations: {
+        k: { personId: 'g1', isGroup: true, agentSessionId: 's-g1', name: 'group:g1', history: [] },
+      },
+    },
+  }
+  await tidyWorkspaces(ctx, core, { keepByPerson: { g1: 's-g1' }, rename: false })
+  assert.deepEqual(renamed, ['[群聊] 周末群'])
+})
+
 test('ungrouped sessions are exactly the ones no workspace owns', async () => {
   const { archiveUngrouped } = sessions
   const archived = []
