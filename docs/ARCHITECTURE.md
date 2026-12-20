@@ -48,6 +48,7 @@ Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹
     lib/group-judge.js 群聊第二层判断：评估是否唤醒主模型，以及识别被点名消息里的命令
     lib/group-screen.js 群聊第一层低思考过滤：筛掉闲聊/恶意刷屏，通过后才交给第二层判断
     lib/group-handover.js 群聊交接文档：每群 handover.md 的读取、校验与写入
+    lib/free-time.js 自由时间自主唤醒：按每个用户最新私聊会话的 wakeAt 定时调度，管理会话节奏
     lib/self-evolve.js 回合后微反思、nudge、每日整理与技能草稿（utility 模型，默认轻量开）
     lib/pairing.js pair 按需生成 60 秒配对码、错误次数锁定
     lib/merge.js   merge 跨适配器用户合并：60 秒匹配码、单用户单码
@@ -88,6 +89,8 @@ adapter #loop（get_next_msgs）
 
 子智能体（`AgentBridge`）按「人」建，`cwd = people/<personId>/workspace`，
 `sessionTurns` 轮后换新会话；记忆压缩用独立只读会话（`ouk-memory`）。工作区标题取该人 `lastIncomingAt` 最新的会话，因而跟随最后使用的适配器，并在新消息到达时刷新 workspace 标题。主动唤醒（日程）在到期时按同一“最新活跃会话”解析实际目标，模型中途输出的流式文本也会发出；最终 `[不回]` 不会吞掉已经说出的文本。
+
+自由时间自主唤醒由 `lib/free-time.js` 的 `FreeTimeClock` 驱动（随内核启停）：每 45 秒检查一次，按每个人 `lastIncomingAt` 最新的私聊会话排期，跳过群聊、安静时段、最近 3 分钟有交流和忙碌会话。没有 `wakeAt` 的会话第一次只从现在开始计时，不补发过去。到期时先把下一次 `wakeAt` 和可能的 `lastProactiveAskAt` 写入状态，再异步调用 `engine.wake({ free: true, idleMinutes })`；free wake 通过会话队列串行、不占用 `active`，所以其间到达的新消息排在它后面而不会被 `steer` 插进 free wake。Brain 在 free 模式使用 `freeTimePrompt`，`ouk_wakeup` 的 sooner/later/same 会把选择的 `wakeEveryMinutes` 持久化在这个会话上，且读取 live 设置。
 
 ## 5. 身份与权限
 

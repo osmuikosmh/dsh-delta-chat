@@ -12,6 +12,7 @@ import { MEMORY_RULES } from './lib/persona.js'
 import { registerCoreTools } from './lib/tools.js'
 import { registerTool as registerAliased } from './lib/aliases.js'
 import { ScheduleBook } from './lib/schedule.js'
+import { FreeTimeClock } from './lib/free-time.js'
 import { createSelfEvolver } from './lib/self-evolve.js'
 import { judgeGroupCommand, judgeGroupWake } from './lib/group-judge.js'
 import { judgeGroupScreen } from './lib/group-screen.js'
@@ -88,11 +89,17 @@ export function apply(ctx, rawConfig = {}) {
   installJudgeGate(ctx, core)
   const book = new ScheduleBook(core)
   core.schedules = book
+  const freeTime = new FreeTimeClock(core, { logger: ctx.logger })
   const startLoops = () => {
     engine.start()
     book.start({ handler: (entry) => engine.wake(entry) })
+    freeTime.start({
+      handler: (conversation, idleMinutes) => engine.wake({ conversationKey: conversation.key, free: true, idleMinutes }),
+      isBusy: (key) => engine.isBusy(key),
+    })
   }
   const stopLoops = () => {
+    freeTime.stop()
     book.stop()
     engine.stop()
   }

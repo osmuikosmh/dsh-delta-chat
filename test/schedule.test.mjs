@@ -130,14 +130,23 @@ test('repeating schedules reschedule themselves', async () => {
   await core.stop()
 })
 
-test('wakeup tool moves the next free moment within bounds', async () => {
+test('wakeup tool moves the next free moment and remembers this chat rhythm', async () => {
   const { core, conversation, tools, exec } = await setup()
   const wake = tools.get('ouk_wakeup')
   const before = Date.now()
   await wake.execute({ direction: 'sooner' }, exec)
-  assert.ok(conversation.wakeAt >= before + 60_000)
+  assert.equal(conversation.wakeEveryMinutes, 10)
+  assert.ok(conversation.wakeAt >= before + 9 * 60_000)
+  assert.ok(conversation.wakeAt <= Date.now() + 10 * 60_000)
   await wake.execute({ direction: 'later' }, exec)
-  assert.ok(conversation.wakeAt >= before + 30 * 60_000)
+  assert.equal(conversation.wakeEveryMinutes, 15)
+  assert.ok(conversation.wakeAt >= before + 14 * 60_000)
+  await wake.execute({ direction: 'same' }, exec)
+  assert.equal(conversation.wakeEveryMinutes, 15)
+  delete conversation.wakeEveryMinutes
+  await core.saveSettings({ wakeEveryMinutes: 40, wakeMinMinutes: 2 })
+  await wake.execute({ direction: 'same' }, exec)
+  assert.equal(conversation.wakeEveryMinutes, 40, 'uses the live global setting for a chat with no remembered rhythm')
   await core.stop()
 })
 
