@@ -84,6 +84,42 @@ test('ouk_say goes out through the adapter and lands in history', async () => {
   await core.stop()
 })
 
+test('ouk_end_turn actually stops the running chat turn', async () => {
+  const { core, ctx, exec } = await setup()
+  const { AgentBridge } = await import('../lib/agent-bridge.js')
+  const cancelled = []
+  const agent = {
+    id: 'sess-1',
+    followup: async () => {},
+    whenIdle: async () => {},
+    cancel: (options) => { cancelled.push(options) },
+    on() { return () => {} },
+    dispose: async () => {},
+  }
+  const agents = { create: async () => ({ agent, dispose: async () => {} }) }
+  const bridge = new AgentBridge({
+    agents,
+    get: (name) => (name === 'agents' ? agents : undefined),
+    on: () => () => {},
+  }, { systemPrompt: '你是谁' })
+  await bridge.ensure()
+  const end = ctx.toolsMap.get('ouk_end_turn')
+  const early = await end.execute({}, exec)
+  assert.equal(early.ok, false)
+  assert.match(early.text, /reply has not gone out yet/)
+  assert.equal(cancelled.length, 0)
+  bridge.midDelivered = 1
+  const result = await end.execute({}, exec)
+  assert.equal(result.ok, true)
+  assert.match(result.text, /Turn ended/)
+  assert.equal(bridge.turnEnded, true)
+  assert.deepEqual(cancelled, [{ kind: 'user' }])
+  await bridge.dispose()
+  const again = await end.execute({}, exec)
+  assert.equal(again.ok, false)
+  await core.stop()
+})
+
 test('tools refuse when the session belongs to no conversation', async () => {
   const { core, ctx } = await setup()
   const exec = { agent: { session: { id: 'elsewhere' } } }

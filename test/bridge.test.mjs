@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-const { AgentBridge } = await import('../lib/agent-bridge.js')
+const { AgentBridge, endAgentTurn } = await import('../lib/agent-bridge.js')
 
 function fakeCtx(created) {
   const agents = {
@@ -196,4 +196,36 @@ test('a resumed session applies the current global model over its saved choice',
   await bridge.ensure()
   assert.equal(resumed.length, 1)
   assert.deepEqual(selected[0], { provider: 'new', model: 'fresh', reasoningEffort: 'high' })
+})
+
+test('endAgentTurn stops the bridge that owns the session', async () => {
+  let cancelled = []
+  const agent = {
+    id: 'sess-end',
+    followup: async () => {},
+    whenIdle: async () => {},
+    cancel: (options) => { cancelled.push(options) },
+    on() { return () => {} },
+    dispose: async () => {},
+  }
+  const agents = {
+    create: async () => ({ agent, dispose: async () => {} }),
+  }
+  const ctx = {
+    agents,
+    get: (name) => (name === 'agents' ? agents : undefined),
+    on: () => () => {},
+  }
+  const bridge = new AgentBridge(ctx, { systemPrompt: '你是谁' })
+  await bridge.ensure()
+  assert.equal(endAgentTurn('sess-end'), 'empty')
+  assert.equal(cancelled.length, 0)
+  bridge.midDelivered = 1
+  assert.equal(endAgentTurn('sess-end'), 'ended')
+  assert.equal(bridge.turnEnded, true)
+  assert.equal(bridge.cancelled, true)
+  assert.deepEqual(cancelled, [{ kind: 'user' }])
+  assert.equal(endAgentTurn('not-a-chat'), 'missing')
+  await bridge.dispose()
+  assert.equal(endAgentTurn('sess-end'), 'missing')
 })
