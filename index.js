@@ -14,6 +14,7 @@ import { registerTool as registerAliased } from './lib/aliases.js'
 import { ScheduleBook } from './lib/schedule.js'
 import { createSelfEvolver } from './lib/self-evolve.js'
 import { judgeGroupCommand, judgeGroupWake } from './lib/group-judge.js'
+import { judgeGroupScreen } from './lib/group-screen.js'
 
 export const name = 'dsh-ouk-core'
 export const inject = ['tools', 'agents', 'agentPresets']
@@ -71,6 +72,7 @@ export function apply(ctx, rawConfig = {}) {
     memory,
     evolver,
     judge: (options) => judgeGroupWake({ ctx, core, ...options }),
+    screen: (options) => judgeGroupScreen({ ctx, core, ...options }),
     judgeCommand: (options) => judgeGroupCommand({ ctx, core, ...options }),
     mood: { fade: (mood, moodAt) => fadeMood(mood, moodAt).mood },
     logger: ctx.logger,

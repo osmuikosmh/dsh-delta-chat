@@ -1056,6 +1056,178 @@ test('messages arriving during a group turn are steered immediately', async () =
   await core.stop()
 })
 
+async function waitUntil(check, timeoutMs = 2000) {
+  const started = Date.now()
+  while (!check()) {
+    if (Date.now() - started > timeoutMs) throw new Error('wait timed out')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
+test('first-stage screen can stop a group batch before the second-stage judge', async () => {
+  const { core, conversation, group } = await groupSetup('group-screen-')
+  group.groupPolicy = { keywords: [] }
+  conversation.groupThoughtSeq = 0
+  conversation.groupJudgeSeq = 0
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  const screenCalls = []
+  const judgeCalls = []
+  const seen = []
+  const engine = new Engine(core, {
+    brain: async (_message, context) => { seen.push(context); return null },
+    screen: async ({ pending, trigger, followup }) => {
+      screenCalls.push({ texts: pending.map((item) => item.text), trigger, followup })
+      return { allow: false, reason: '无关闲聊' }
+    },
+    judge: async ({ pending }) => { judgeCalls.push(pending.length); return { wake: true } },
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  const event = core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id: 'f1', text: '今天天气不错', at: Date.now(), addressed: true },
+  })
+  await drain(engine, event.conversationKey)
+  assert.equal(screenCalls.length, 1)
+  assert.equal(screenCalls[0].trigger, 'addressed')
+  assert.equal(screenCalls[0].followup, false)
+  assert.equal(judgeCalls.length, 0, 'rejected screen batches never reach the second judge')
+  assert.equal(seen.length, 0)
+  assert.equal(conversation.groupJudgeSeq, 1)
+  assert.equal(conversation.groupThoughtSeq, 0)
+  assert.equal(group.groupPolicy.stats.judgeCalls, 0)
+  await engine.stop()
+  await core.stop()
+})
+
+test('mid-turn group follow-ups must pass screen and judge before steering', async () => {
+  const { core, conversation, group } = await groupSetup('group-followup-judge-')
+  group.groupPolicy = { keywords: [] }
+  conversation.groupThoughtSeq = 0
+  conversation.groupJudgeSeq = 0
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  let release = null
+  const steered = []
+  const screenCalls = []
+  const judgeCalls = []
+  let followupWake = false
+  const brain = async () => {
+    await new Promise((resolve) => { release = resolve })
+    return null
+  }
+  brain.steer = (message) => {
+    if (!release) return false
+    steered.push(String(message?.message?.text || message?.text || ''))
+    return true
+  }
+  const engine = new Engine(core, {
+    brain,
+    screen: async ({ pending, trigger, followup }) => {
+      screenCalls.push({ texts: pending.map((item) => item.text), trigger, followup })
+      return { allow: true, reason: '可能是找机器人' }
+    },
+    judge: async ({ pending, trigger, followup }) => {
+      judgeCalls.push({ texts: pending.map((item) => item.text), trigger, followup })
+      return followup ? { wake: followupWake, reason: followupWake ? '需要插话' : '不用打断' } : { wake: true, reason: '开始回复' }
+    },
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  const first = core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id: 'w1', text: '第一批', at: Date.now(), addressed: true },
+  })
+  await waitUntil(() => Boolean(release))
+  core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id: 'w2', text: '插话一', at: Date.now(), addressed: true },
+  })
+  await waitUntil(() => screenCalls.some((item) => item.followup))
+  await waitUntil(() => judgeCalls.some((item) => item.followup))
+  await waitUntil(() => conversation.groupJudgeSeq >= 2)
+  assert.equal(steered.length, 0, 'a vetoed follow-up must not be injected')
+  assert.deepEqual(judgeCalls.find((item) => item.followup)?.texts, ['插话一'])
+
+  followupWake = true
+  core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-a', address: 'a@x', name: '小明' },
+    message: { id: 'w3', text: '插话二', at: Date.now(), addressed: true },
+  })
+  await waitUntil(() => steered.length >= 1)
+  assert.match(steered[0], /插话二/)
+  assert.ok(screenCalls.filter((item) => item.followup).length >= 2)
+  assert.deepEqual(judgeCalls.filter((item) => item.followup).map((item) => item.texts), [['插话一'], ['插话二']])
+
+  release()
+  await drain(engine, first.conversationKey, { timeoutMs: 3000 })
+  assert.equal(steered.length, 1)
+  assert.equal(conversation.groupThoughtSeq, 3)
+  assert.equal(conversation.groupJudgeSeq, 3)
+  await engine.stop()
+  await core.stop()
+})
+
+test('a group message arriving while the judge thinks re-judges the combined batch', async () => {
+  const { core, conversation, group } = await groupSetup('group-judge-interrupt-')
+  group.groupPolicy = { keywords: [] }
+  conversation.groupThoughtSeq = 0
+  conversation.groupJudgeSeq = 0
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  const judgeCalls = []
+  const seen = []
+  let holdFirst = true
+  const engine = new Engine(core, {
+    brain: async (_message, context) => {
+      seen.push((context.batch || []).map((item) => item.text))
+      return null
+    },
+    screen: async () => ({ allow: true, reason: 'ok' }),
+    judge: async ({ pending, signal }) => {
+      judgeCalls.push(pending.map((item) => item.text))
+      if (holdFirst) {
+        holdFirst = false
+        await new Promise((_resolve, reject) => {
+          if (signal?.aborted) return reject(signal.reason || new Error('aborted'))
+          signal?.addEventListener('abort', () => reject(signal.reason || new Error('aborted')), { once: true })
+        })
+      }
+      return { wake: true, reason: '可以接' }
+    },
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  const first = core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id: 'i1', text: '第一批', at: Date.now(), addressed: true },
+  })
+  await waitUntil(() => judgeCalls.length === 1)
+  core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-a', address: 'a@x', name: '小明' },
+    message: { id: 'i2', text: '第二批', at: Date.now(), addressed: true },
+  })
+  await drain(engine, first.conversationKey, { timeoutMs: 3000 })
+  assert.equal(judgeCalls.length, 2, 'the interrupted judge is re-run with the new message')
+  assert.deepEqual(judgeCalls[0], ['第一批'])
+  assert.deepEqual(judgeCalls[1], ['第一批', '第二批'])
+  assert.deepEqual(seen, [['第一批', '第二批']])
+  assert.equal(conversation.groupThoughtSeq, 2)
+  assert.equal(conversation.groupJudgeSeq, 2)
+  await engine.stop()
+  await core.stop()
+})
+
 test('ouk_handover keeps a small markdown handover note for the group judge', async () => {
   const { core, conversation, group, sender } = await groupSetup('group-handover-')
   core.setConversationSession(conversation.key, 'group-session')

@@ -100,6 +100,11 @@ test('the settings API reports state and saves prompts', async () => {
   assert.deepEqual(judge.body.state.defaults.utility, { provider: 'p', model: 'm', reasoningEffort: 'high' })
   assert.equal(judge.body.state.settings.find((f) => f.key === 'utilityModel').hidden, true)
 
+  const prefilter = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'setPrefilter', selection: { provider: 'p', model: 'm', reasoningEffort: 'low' } } })
+  assert.equal(prefilter.code, 200)
+  assert.deepEqual(prefilter.body.state.defaults.prefilter, { provider: 'p', model: 'm', reasoningEffort: 'low' })
+  assert.equal(prefilter.body.state.settings.find((f) => f.key === 'prefilterModel').hidden, true)
+
   const bad = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'nope' } })
   assert.equal(bad.code, 400)
   await core.stop()

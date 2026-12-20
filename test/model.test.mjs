@@ -6,6 +6,7 @@ import test from 'node:test'
 import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
+const { utilityCallConfig } = await import('../lib/model-call.js')
 
 function fresh() {
   process.env.DSH_HOME = tempDir('ouk-model-')
@@ -72,4 +73,38 @@ test('agent preset choices follow the DSH registry and the setting persists', as
     error: 'DSH Agent 预设服务不可用',
   })
   await missing.stop()
+})
+
+test('first-stage filter model follows the chat model and defaults to low reasoning', async () => {
+  process.env.DSH_HOME = tempDir('ouk-prefilter-')
+  const llm = {
+    listProviders: () => [{ id: 'p', name: 'Provider P' }],
+    listModels: async (id) => id === 'p' ? [{ id: 'm', name: 'M' }, { id: 'n', name: 'N' }] : [],
+    resolveModelInfo: async (provider) => provider === 'p'
+      ? { reasoning: { efforts: [{ id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: 'high' } }
+      : null,
+  }
+  const ctx = {
+    logger: { warn() {} },
+    llm,
+    get(name) { return name === 'llm' ? llm : undefined },
+  }
+  const core = new OukCore(ctx)
+  await core.start()
+  await core.saveSettings({ chatProvider: 'p', chatModel: 'm', chatEffort: 'high' })
+  assert.equal(core.prefilterSelection(), null)
+  assert.deepEqual(await core.resolvePrefilterSelection(), { provider: 'p', model: 'm', reasoningEffort: 'low' })
+
+  await core.setPrefilter({ provider: 'p', model: 'n', reasoningEffort: 'high' })
+  assert.deepEqual(core.prefilterSelection(), { provider: 'p', model: 'n', reasoningEffort: 'high' })
+  assert.deepEqual(await core.resolvePrefilterSelection(), { provider: 'p', model: 'n', reasoningEffort: 'high' })
+
+  await core.setPrefilter({ provider: 'p', model: 'n' })
+  assert.deepEqual(await core.resolvePrefilterSelection(), { provider: 'p', model: 'n', reasoningEffort: 'low' })
+  assert.deepEqual(
+    await utilityCallConfig(llm, { provider: 'p', model: 'm', reasoningEffort: 'low' }),
+    { provider: 'p', model: 'm', reasoningEffort: 'low' },
+    'explicit reasoning effort is not overwritten by off',
+  )
+  await core.stop()
 })
