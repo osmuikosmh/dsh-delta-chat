@@ -79,7 +79,7 @@ test('free time clock defers after a recent exchange and while the chat is busy'
   await core.stop()
 })
 
-test('free time clock schedules only the latest private chat per person', async () => {
+test('free time clock schedules the latest chat per person, including groups', async () => {
   const clock = { t: 30_000_000 }
   const { core, person, conversation } = await setup()
   conversation.lastIncomingAt = 100
@@ -94,9 +94,63 @@ test('free time clock schedules only the latest private chat per person', async 
   assert.equal(await free.tick(), 0)
   assert.equal(conversation.wakeAt, undefined)
   assert.equal(newer.wakeAt, clock.t + 20 * 60_000)
-  assert.equal(group.wakeAt, undefined)
-  assert.ok(!asks.includes(group.key))
+  assert.equal(group.wakeAt, clock.t + 20 * 60_000)
+  assert.ok(!asks.includes(conversation.key))
   free.stop()
+  await core.stop()
+})
+
+test('group free time wake uses the group free prompt with members and reaches out', async () => {
+  const clock = { t: 50_000_000 }
+  const home = tempDir('ouk-free-group-')
+  process.env.DSH_HOME = home
+  const core = new OukCore(quiet)
+  await core.start()
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  const event = core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'g2', name: '周末群', isGroup: true, members: [{ id: 'u-a', address: 'a@x', name: '小明' }] },
+    sender: { id: 'u-a', address: 'a@x', name: '小明' },
+    message: { id: 'g1', text: '周末去爬山吗', at: Date.now(), addressed: false },
+  })
+  const conversation = core.conversation('loopback', 'g2')
+  conversation.history.push({ role: 'friend', name: '小明', personId: event.personId, text: '周末去爬山吗', seq: 1, ts: Math.floor(Date.now() / 1000) })
+  conversation.historySeq = 1
+  const prompts = []
+  const engine = new Engine(core, {
+    brain: createBrain(core, {
+      ask: async ({ prompt }) => {
+        prompts.push(prompt)
+        return '大家好'
+      },
+    }),
+    logger: quiet.logger,
+    gapMs: 0,
+  })
+  const free = new FreeTimeClock(core, { now: () => clock.t, logger: quiet.logger })
+  free.start({
+    handler: (target, idleMinutes) => engine.wake({ conversationKey: target.key, free: true, idleMinutes }),
+    isBusy: (key) => engine.isBusy(key),
+    intervalMs: 3600_000,
+  })
+  assert.equal(await free.tick(), 0)
+  assert.equal(conversation.wakeAt, clock.t + 20 * 60_000)
+  clock.t = conversation.wakeAt + 1
+  conversation.lastIncomingAt = clock.t - 2 * 60 * 60_000
+  conversation.lastReplyAt = conversation.lastIncomingAt
+  assert.equal(await free.tick(), 1)
+  await drain(engine, conversation.key)
+  assert.equal(conversation.lastProactiveAskAt, clock.t)
+  assert.equal(prompts.length, 1)
+  assert.match(prompts[0], /\[Your own time\]/)
+  assert.match(prompts[0], /Last exchange in the group "周末群"/)
+  assert.match(prompts[0], /\[Group chat\].*周末群/)
+  assert.match(prompts[0], /小明/)
+  assert.doesNotMatch(prompts[0], /\[Just received\]/)
+  assert.equal(adapter.sent.at(-1).text, '大家好')
+  free.stop()
+  await engine.stop()
   await core.stop()
 })
 
