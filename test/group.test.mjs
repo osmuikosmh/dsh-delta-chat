@@ -1328,8 +1328,23 @@ test('ouk_handover keeps a small markdown handover note for the group judge', as
   assert.match(prompt, /群交接文档/)
   assert.match(prompt, /小明点名时回答/)
   assert.match(GROUP_JUDGE_SYSTEM, /交接文档/)
+  assert.match(GROUP_JUDGE_SYSTEM, /紧接着回应本机器人刚发出的/)
+  assert.match(GROUP_JUDGE_SYSTEM, /失败、权限不足/)
+  assert.match(GROUP_JUDGE_SYSTEM, /正在等待谁的回复/)
+  assert.match(tool.description, /first-stage filter/)
+  const botConversation = { history: [{ seq: 1, role: 'me', name: '深酱', text: '[@p-bot] 签到', ts: 100 }] }
+  const botPrompt = buildGroupJudgePrompt({
+    core,
+    group,
+    conversation: botConversation,
+    pending: [{ seq: 2, role: 'friend', name: '波奇', isBot: true, text: '小波奇不认识这个指令哦', ts: 101 }],
+    trigger: 'reply',
+  })
+  assert.match(botPrompt, /\[防线交接\]/)
+  assert.match(botPrompt, /机器人「波奇」/)
   const context = buildGroupContext({ core, group, sender, query: '在吗', addressed: true })
   assert.match(context, /\[Group handover\]/)
+  assert.match(context, /both the first-stage filter and the wake judge/)
   assert.match(context, /小明点名时回答/)
   assert.match(context, /ouk_handover/)
 

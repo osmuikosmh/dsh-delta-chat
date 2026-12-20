@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './tmp.mjs'
 
-const { buildGroupScreenPrompt, judgeGroupScreen } = await import('../lib/group-screen.js')
+const { buildGroupScreenPrompt, judgeGroupScreen, GROUP_SCREEN_SYSTEM } = await import('../lib/group-screen.js')
 
 const group = {
   id: 'g1',
@@ -153,4 +156,25 @@ test('first-stage screen retries once when the model returns an empty answer', a
   assert.equal(calls, 2)
   assert.equal(result.allow, true)
   assert.equal(result.fallback, false)
+})
+
+test('first-stage screen sees the handover note and bot follow-up rule', () => {
+  const root = tempDir('ouk-screen-handover-')
+  fs.mkdirSync(path.join(root, 'g1'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'g1', 'handover.md'), '正在等待波奇回复签到结果\n')
+  const handoverCore = { ...core, personDir: (id) => path.join(root, id) }
+  const prompt = buildGroupScreenPrompt({
+    core: handoverCore,
+    group,
+    pending: [{ seq: 2, name: '波奇', isBot: true, text: '小波奇不认识这个指令哦' }],
+    trigger: 'reply',
+    conversation,
+  })
+  assert.match(prompt, /\[群交接文档/)
+  assert.match(prompt, /正在等待波奇回复签到结果/)
+  assert.match(prompt, /\[防线交接\]/)
+  assert.match(prompt, /机器人「波奇」/)
+  assert.match(GROUP_SCREEN_SYSTEM, /紧接着本机器人刚发出的/)
+  assert.match(GROUP_SCREEN_SYSTEM, /失败.*权限不足/)
+  assert.match(GROUP_SCREEN_SYSTEM, /正在等待某成员/)
 })
