@@ -54,6 +54,7 @@ Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹
     lib/merge.js   merge 跨适配器用户合并：60 秒匹配码、单用户单码
     lib/commands.js 按适配器前缀解析命令、owner 闸门、help
     lib/tools.js   ouk_* 工具；adapter-tools.js 挂载适配器工具
+    lib/friend-sandbox.js 共享工具箱的只读/可执行路径策略（命令检查与路径检查）
     lib/api.js     设置页后端 /dsh-ouk/api
     lib/client.js  设置页（Tab 外壳 + 适配器子槽）
   packages/delta/  dsh-ouk-delta-chat    随包自带的 Delta Chat 适配器
@@ -105,6 +106,8 @@ adapter #loop（get_next_msgs）
 - **会话权限**：主人 `danger-full-access`；好友默认 `read-only`，可用设置 `friendPermissions`
   改成 `workspace-write` / `danger-full-access`（Android 没有沙箱，`workspace-write` 实际不可用）。
 - **工具闸门**：内核工具默认 owner-only；适配器工具默认 owner-only，定义里 `access:'friend'|'both'` 才放开。适配器初始化或单个工具注册失败时记录 `adapter.instantiate_failed` / `adapter.tool_failed` 审计，内核继续启动其余适配器；启动失败记录 `core.start_failed`。
+  共享工具箱位于 `~/.dsh/ouk/tools`（可用旧配置 `friendToolsDir` 覆盖），内核 `core.toolsDir()` 统一解析。系统提示为每个会话注入 `[Workspace]` 与 `[Tool folder, read-only]`（`lib/persona.js` 的 `sessionBlock`），告诉模型有哪些可直接执行的工具；判断模型（`lib/judge.js`）对只读工具放行工具箱内路径，对只引用工具箱路径的 shell 命令用 `lib/friend-sandbox.js` 的 `checkFriendCommand` 做确定性执行/参数校验，从而避免 `/data/data` 硬拦截和额外的模型判断；写工具箱仍被拒绝。
+- **回复来源清理**：系统/主人规则禁止主动输出来源、参考或 `Sources` 段；`lib/brain.js` 的 `sanitizeOutgoing` 在拆分回复前删除来源前缀行、行内来源链接和尾部 `Sources/References` 列表。
 
 ## 6. 记忆
 

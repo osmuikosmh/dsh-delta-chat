@@ -158,6 +158,31 @@ test('writes outside the workspace are refused before the model is asked', async
   assert.equal(asked, 0)
 })
 
+test('the shared read-only toolbox is allowed without asking the judge model', async () => {
+  let asked = 0
+  const ctx = { get: () => ({ stream() { asked += 1; return (async function* () {})() } }) }
+  const tools = '/data/data/app/ouk/tools'
+  const core = { ...fakeCore(), toolsDir: () => tools }
+  const judge = createJudge({ ctx, core })
+
+  const read = await judge({ tool: 'read', args: { file_path: `${tools}/weather/w.sh` }, workspace: '/w/p1' })
+  assert.equal(read.allow, true)
+  assert.match(read.reason, /共享工具目录/)
+
+  const run = await judge({ tool: 'bash', args: { command: `${tools}/weather/w.sh 101300301` }, workspace: '/w/p1' })
+  assert.equal(run.allow, true)
+  assert.match(run.reason, /共享工具目录/)
+  assert.equal(asked, 0)
+
+  const write = await judge({ tool: 'write', args: { file_path: `${tools}/weather/w.sh`, text: 'x' }, workspace: '/w/p1' })
+  assert.equal(write.allow, false)
+  assert.equal(asked, 0)
+
+  const escaped = await judge({ tool: 'bash', args: { command: `${tools}/weather/../../secret.sh` }, workspace: '/w/p1' })
+  assert.equal(escaped.allow, false)
+  assert.equal(asked, 0)
+})
+
 test('a shell command naming /etc or /sdcard is refused without asking the model', async () => {
   let asked = 0
   const ctx = { get: () => ({ stream() { asked += 1; return (async function* () {})() } }) }
