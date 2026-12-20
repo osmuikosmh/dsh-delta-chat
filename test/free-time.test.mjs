@@ -205,5 +205,8 @@ test('brain free mode uses freeTimePrompt rather than the just-received prompt',
   assert.match(prompts[0], /\[Your own time\]/)
   assert.match(prompts[0], /Last exchange with 小明: 3 hours ago/)
   assert.doesNotMatch(prompts[0], /\[Just received\]/)
+  assert.match(prompts[0], /ouk_end_turn is optional/)
+  assert.doesNotMatch(prompts[0], /Then, in this order: ouk_wakeup/)
+  assert.match(prompts[0], /if you still want to keep browsing or working, do not call it yet/)
   await core.stop()
 })

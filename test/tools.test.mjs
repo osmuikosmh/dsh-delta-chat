@@ -125,6 +125,20 @@ test('ouk_end_turn concludes the running chat turn cleanly', async () => {
   await core.stop()
 })
 
+test('prompts make ouk_end_turn optional after mood', async () => {
+  const { SYSTEM_RULES, freeTimePrompt } = await import('../lib/persona.js')
+  const { core, ctx } = await setup()
+  const free = freeTimePrompt({ chat: { name: '小明', history: [] }, now: new Date(), idleMinutes: 60 })
+  assert.match(SYSTEM_RULES, /ouk_end_turn is optional/)
+  assert.match(SYSTEM_RULES, /the mood note is not a signal to stop/)
+  assert.doesNotMatch(SYSTEM_RULES, /call ouk_end_turn as the very last action/)
+  assert.match(free, /ouk_end_turn is optional/)
+  assert.doesNotMatch(free, /Then, in this order: ouk_wakeup/)
+  assert.match(ctx.toolsMap.get('ouk_note').description, /do not treat it as a signal to stop/)
+  assert.match(ctx.toolsMap.get('ouk_end_turn').description, /Optional: call only when you are completely finished/)
+  await core.stop()
+})
+
 test('tools refuse when the session belongs to no conversation', async () => {
   const { core, ctx } = await setup()
   const exec = { agent: { session: { id: 'elsewhere' } } }
