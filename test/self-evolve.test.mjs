@@ -92,6 +92,31 @@ test('friend reflection stays out of global evolve.md and lessons stay personal'
   await core.stop()
 })
 
+test('reflection can write general knowledge to the global notebook', async () => {
+  const { core, person, conversation } = await setup('global-reflect-')
+  const { knowledgeItems } = await import('../lib/knowledge.js')
+  addHistory(conversation, ['一', '二', '三', '四'])
+  const evolver = createSelfEvolver({
+    core,
+    ask: async () => JSON.stringify({
+      skip: false,
+      operations: [
+        { action: 'add', track: 'memory', text: '对方周末去杭州', triggers: ['杭州'] },
+        { action: 'add', track: 'memory', scope: 'global', text: '杭州公共自行车扫码使用', triggers: ['杭州', '自行车'] },
+      ],
+      lessons: { add: [], remove: [] },
+    }),
+  })
+  const result = await evolver.afterTurn({ conversation, person, turnInfo: { tools: [] } })
+  assert.equal(result.ok, true)
+  assert.equal(result.applied, 2)
+  assert.equal(result.knowledge, 1)
+  assert.ok(memoryItems(person).some((item) => item.text === '对方周末去杭州'))
+  assert.ok(!memoryItems(person).some((item) => item.text.includes('公共自行车')))
+  assert.ok(knowledgeItems(core.state).some((item) => item.text.includes('公共自行车')))
+  await core.stop()
+})
+
 test('threshold, cooldown, daily limit and busy states avoid model calls', async () => {
   const { core, person, conversation } = await setup('gates-')
   addHistory(conversation, ['只有一条'])
@@ -159,6 +184,35 @@ test('over-budget reflection does not partially write and keeps the cursor', asy
   assert.equal(result.code, 'budget')
   assert.deepEqual(memoryItems(person).map((item) => item.text), before)
   assert.equal((person.lessons || []).length, 0)
+  assert.equal(core.state.evolve.byPerson[person.id].seq, 0)
+  await core.stop()
+})
+
+test('over-budget global knowledge does not partially write personal memory', async () => {
+  const { core, person, conversation } = await setup('global-budget-')
+  const { ensureKnowledge, knowledgeItems } = await import('../lib/knowledge.js')
+  ensureKnowledge(core.state).items = Array.from({ length: 4 }, (_, index) => ({
+    id: `k-${index}`, kind: 'fact', text: `${index}-${'z'.repeat(598)}`, triggers: [],
+  }))
+  addHistory(conversation, ['a', 'b', 'c', 'd'])
+  const evolver = createSelfEvolver({
+    core,
+    ask: async () => JSON.stringify({
+      skip: false,
+      operations: [
+        { action: 'add', track: 'memory', text: '不应写入的个人记忆' },
+        { action: 'add', track: 'memory', scope: 'global', text: '不应写入的全局知识' },
+      ],
+      lessons: { add: [], remove: [] },
+    }),
+  })
+  const beforeMemory = memoryItems(person).map((item) => item.text)
+  const beforeKnowledge = knowledgeItems(core.state).map((item) => item.text)
+  const result = await evolver.afterTurn({ conversation, person, turnInfo: { tools: [] } })
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'budget')
+  assert.deepEqual(memoryItems(person).map((item) => item.text), beforeMemory)
+  assert.deepEqual(knowledgeItems(core.state).map((item) => item.text), beforeKnowledge)
   assert.equal(core.state.evolve.byPerson[person.id].seq, 0)
   await core.stop()
 })

@@ -9,6 +9,7 @@ const { createBrain } = await import('../lib/brain.js')
 const { Engine } = await import('../lib/engine.js')
 const { createSelfEvolver } = await import('../lib/self-evolve.js')
 const { applyMemoryOps, memoryItems } = await import('../lib/memory-ops.js')
+const { applyKnowledgeOps, knowledgeItems } = await import('../lib/knowledge.js')
 const { registerCoreTools } = await import('../lib/tools.js')
 const { buildGroupContext } = await import('../lib/group.js')
 const { GROUP_JUDGE_SYSTEM, buildGroupCommandPrompt, judgeGroupCommand, buildGroupJudgePrompt, judgeGroupWake } = await import('../lib/group-judge.js')
@@ -440,6 +441,31 @@ test('group reflection writes group relationships, member facts and group lesson
   await core.stop()
 })
 
+test('group reflection can store general knowledge globally', async () => {
+  const { core, conversation, group, sender } = await groupSetup('group-global-reflect-')
+  append(conversation, [
+    { role: 'friend', name: '小明', personId: sender.id, text: '这个工具怎么用' },
+  ])
+  const evolver = createSelfEvolver({
+    core,
+    ask: async () => JSON.stringify({
+      skip: false,
+      operations: [
+        { target: 'global', action: 'add', kind: 'fact', text: '这个工具在设置页开启', triggers: ['工具'] },
+        { target: 'group', action: 'add', kind: 'fact', text: '群里讨论过这个工具', triggers: ['工具'] },
+      ],
+      lessons: { add: [], remove: [] },
+    }),
+  })
+  const result = await evolver.afterTurn({ conversation, person: group, sender, turnInfo: { tools: [] } })
+  assert.equal(result.ok, true)
+  assert.equal(result.applied, 2)
+  assert.ok(knowledgeItems(core.state).some((item) => item.text === '这个工具在设置页开启'))
+  assert.ok(!memoryItems(group).some((item) => item.text === '这个工具在设置页开启'))
+  assert.ok(memoryItems(group).some((item) => item.text === '群里讨论过这个工具'))
+  await core.stop()
+})
+
 test('a shared link forces group reflection and feeds the link to the memory prompt', async () => {
   const { core, conversation, group, sender } = await groupSetup('group-link-reflect-')
   await core.saveSettings({ evolveCooldownMs: 600000, evolveMinEntries: 99 })
@@ -551,6 +577,9 @@ test('group judge prompt carries group memory, member profiles and pending messa
   applyMemoryOps(group, [
     { action: 'add', kind: 'relationship', text: '小明和小红都怕冷', triggers: ['怕冷'] },
   ])
+  applyKnowledgeOps(core.state, {
+    action: 'add', kind: 'fact', text: '冬天公共知识：怕冷就多穿衣服', triggers: ['怕冷', '冬天'],
+  })
   append(conversation, [
     { role: 'me', text: '周末一起爬山吗' },
     { role: 'friend', name: '小红', personId: other.id, text: '好呀', quote: { author: '大肥鱼', text: '周末一起爬山吗' } },
@@ -565,7 +594,7 @@ test('group judge prompt carries group memory, member profiles and pending messa
       { role: 'friend', name: '小红', personId: other.id, text: '我也怕冷', addressed: false, mentions: [{ personId: sender.id }], quote: { author: '大肥鱼', text: '周末一起爬山吗' } },
     ],
   })
-  for (const expected of ['周末群', '小明是程序员', '小红喜欢养猫', '小明和小红都怕冷', '我挺怕冷的', '我也怕冷', '被提及', '[最近群聊记录', '引用 你', '周末一起爬山吗']) {
+  for (const expected of ['周末群', '小明是程序员', '小红喜欢养猫', '小明和小红都怕冷', '冬天公共知识', '我挺怕冷的', '我也怕冷', '被提及', '[最近群聊记录', '引用 你', '周末一起爬山吗']) {
     assert.ok(prompt.includes(expected), `judge prompt should include: ${expected}`)
   }
   assert.match(GROUP_JUDGE_SYSTEM, /是否唤醒由你决定/)

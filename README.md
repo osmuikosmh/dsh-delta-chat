@@ -56,8 +56,8 @@ Ouk 不直接实现 QQ 协议；DSH IM 适配器监听 DSH IM 的 `im/message`�
 
 - **一个主人**：先用当前适配器的 pair 命令生成 60 秒配对码（只在设置页「核心」卡片显示），再带上六位码完成绑定；主人拥有全部工具；好友的写入和命令要过判断模型，路径越界一律拒绝。
 - **对话模型与 Agent 预设**：设置页「核心」选择默认对话模型、思考档位和 DSH Agent 预设；模型和思考档位是全局设置，修改后下一次模型步骤立即生效，已有会话和恢复的会话也会改用新配置；用户页和群组不支持单独选择模型或思考档位。预设选项直接来自 DSH 的 `agentPresets`，与 DSH IM 的 Agent 预设列表一致，空值跟随 DSH 默认，切换后下一条消息会用新预设重新开会话。设置页还可以单独选择群聊第一层过滤模型；未选择时沿用默认对话模型，并自动采用最低思考档（优先 Low），用于筛掉群聊里的普通闲聊与恶意刷屏；不设固定超时，网络较慢时会等待模型返回。
-- **记忆**：长期记忆 + 记忆条目（等级/权重/触发词/可选画像与来源）+ 原文记录；设置页里可以逐条编辑、删除、翻页加载。合并用户后记忆页会标出合并来源，并按原用户分组展示全部原文，编辑和删除精确到对应会话。
-- **自我进化**：回合结束后由 utility 小模型异步提炼记忆和教训（默认开，不阻塞回复）；群聊里用户分享的 UP 主、作品或人物链接会强制触发一次群反思，并把查询得到的稳定事实写入群或成员记忆；对话模型也被要求在查链接后主动调用 `ouk_note`。USER 画像、记忆条目和教训有字符预算与威胁扫描；每轮按当前消息只注入画像、相关记忆 top 3 和教训，system prompt 保持稳定。设置页「核心」可看用量、立即反思/整理、草稿提升。
+- **记忆**：长期记忆 + 记忆条目（等级/权重/触发词/可选画像与来源）+ 原文记录；设置页里可以逐条编辑、删除、翻页加载。记忆页顶部另有「全局知识」：保存与具体人或群无关的常识（工具用法、作品/人物/地点知识等），所有私聊、群聊和群判断模型共享，按当前话题检索注入，可在页面编辑；它独立于人物记忆，不写入任何 person。合并用户后记忆页会标出合并来源，并按原用户分组展示全部原文，编辑和删除精确到对应会话。
+- **自我进化**：回合结束后由 utility 小模型异步提炼记忆和教训（默认开，不阻塞回复）；群聊里用户分享的 UP 主、作品或人物链接会强制触发一次群反思，并把查询得到的稳定事实写入群或成员记忆；对话模型也被要求在查链接后主动调用 `ouk_note`。USER 画像、记忆条目和教训有字符预算与威胁扫描；每轮按当前消息只注入画像、相关记忆 top 3、相关全局知识和教训，system prompt 保持稳定；私聊和群聊反思也可把与当前人/群无关的一般知识写入全局知识。设置页「核心」可看用量、立即反思/整理、草稿提升。
 - **会话**：每人一个固定工作区 `~/.dsh/ouk/people/<personId>/workspace`，同一会话跨重启复用；启动/停止/手动按钮都会整理多余会话，工作区标题显示该人最后使用适配器的 `适配器 · 会话ID` 并随新消息刷新；群聊的 DSH 会话标题显示 `[群聊] 群名称`，不再取群内最后一条消息，已有群会话标题会在整理会话时刷新。私聊中模型正在思考时又收到消息，会把新消息插进当前 DSH 回合，而不是等上一条回复完再排队；群聊中处理期间到达的新消息不再直接插话，要先经过第一层过滤和第二层判断，批准后才会插入当前回合；判断模型思考时又来的新消息会合并后重判。
 - **聊天环境**：提示词会写明当前平台（如 QQ、飞书或 Delta Chat）、是私聊还是群聊以及会话名称；模型被要求留在当前会话，尽可能不主动提及其他聊天软件或其他会话，不知道当前群名/成员时直说看不到，不从别处猜。
 - **工具箱与来源隐藏**：共享只读工具箱在 `~/.dsh/ouk/tools`（随内核目录隔离到每个人的工作区之外），旧 `delta-chat` 的 `weather/w.sh` 与 `sherpa-onnx` 语音转写已迁入，工具清单在 `tools/README.md`。系统提示会告知模型工作区和工具箱路径，并在用户问天气、转写等问题时直接调用匹配工具，不必等用户说“查一下”；工具目录可读可执行但不能写入，普通文件仍只在各自工作区操作，旧命令以绝对路径执行。助手回复不会主动列出参考网站、来源或链接（即使搜索工具要求 `Sources`），带“来源/详情/参考”等前缀的链接行和尾部来源段会在发送前被清理；你明确要链接时，正文里的普通链接仍会保留。
@@ -89,7 +89,7 @@ Ouk 不直接实现 QQ 协议；DSH IM 适配器监听 DSH IM 的 `im/message`�
 
 ## 工具
 
-内核工具（`lib/tools.js`，主人可用）：`ouk_status`、`ouk_note`（记忆支持 add/replace/remove；群聊可用 `about` 指定成员/群）、`ouk_group_triggers`（仅群聊：增删改查当前群触发词）、`ouk_handover`（仅群聊：维护供第一层过滤和第二层判断读取的短交接文档，可记录长期偏好和等待中的回复）、`ouk_recall`、`ouk_say`、`ouk_end_turn`、`ouk_wakeup`、`ouk_schedule`、`ouk_schedules`、`ouk_schedule_cancel`、`ouk_prompt`、`ouk_session_search`、`ouk_evolve`（show/note/forget/reflect）、`ouk_self`、`ouk_move`、`ouk_delete`、`ouk_start`、`ouk_stop`、`ouk_archive_sessions`、`ouk_workspaces`、`ouk_send_file`、`ouk_migrate`、`ouk_rpc`。`ouk_self` 可修改 Ouk 的显示名、头像和人设；名字会同步到实现 `syncDisplayName` 的适配器，头像写入 `~/.dsh/ouk/avatar.png` 并通知实现 `syncAvatar` 的适配器（Delta Chat 会更新账号名称与头像）。每次保存配置时也会检查 `avatar.png` 的 SHA256，变化就主动同步一次。
+内核工具（`lib/tools.js`，主人可用）：`ouk_status`、`ouk_note`（记忆支持 add/replace/remove；群聊可用 `about` 指定成员/群，`about="global"` 写入全局知识）、`ouk_group_triggers`（仅群聊：增删改查当前群触发词）、`ouk_handover`（仅群聊：维护供第一层过滤和第二层判断读取的短交接文档，可记录长期偏好和等待中的回复）、`ouk_recall`、`ouk_say`、`ouk_end_turn`、`ouk_wakeup`、`ouk_schedule`、`ouk_schedules`、`ouk_schedule_cancel`、`ouk_prompt`、`ouk_session_search`、`ouk_evolve`（show/note/forget/reflect）、`ouk_self`、`ouk_move`、`ouk_delete`、`ouk_start`、`ouk_stop`、`ouk_archive_sessions`、`ouk_workspaces`、`ouk_send_file`、`ouk_migrate`、`ouk_rpc`。`ouk_self` 可修改 Ouk 的显示名、头像和人设；名字会同步到实现 `syncDisplayName` 的适配器，头像写入 `~/.dsh/ouk/avatar.png` 并通知实现 `syncAvatar` 的适配器（Delta Chat 会更新账号名称与头像）。每次保存配置时也会检查 `avatar.png` 的 SHA256，变化就主动同步一次。
 
 Delta 适配器自己的工具：`ouk_contacts`、`ouk_relay`、`ouk_owner`、`ouk_delta_status`。适配器工具由内核挂载并套主人闸门，适配器不自己判断权限。
 
@@ -99,7 +99,7 @@ Delta 适配器自己的工具：`ouk_contacts`、`ouk_relay`、`ouk_owner`、`o
 
 | 路径 | 内容 |
 |---|---|
-| `~/.dsh/ouk/state.json` | 人、身份、会话、历史、记忆、日程、适配器开关 |
+| `~/.dsh/ouk/state.json` | 人、身份、会话、历史、记忆、全局知识、日程、适配器开关 |
 | `~/.dsh/ouk/settings.json` | 设置页写下的值 |
 | `~/.dsh/ouk/audit.jsonl` | 审计日志（排查问题先看这里） |
 | `~/.dsh/ouk/avatar.png` | Ouk 自己的头像（`ouk_self` 修改；适配器可同步） |

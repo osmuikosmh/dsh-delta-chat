@@ -44,6 +44,7 @@ Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹
     lib/persona.js 系统提示词、朋友提示词、记忆提示词（含 {{transport}} 与 [Where you are] 当前聊天环境规则）
     lib/memory.js  可选的历史压缩（memoryAuto；默认关）
     lib/memory-ops.js 结构化记忆条目、预算、原子 add/replace/remove、威胁扫描、每轮注入摘要
+    lib/knowledge.js 全局知识（不属于某个人或群的知识），独立于人物记忆存储并复用记忆操作
     lib/group.js   群聊上下文：成员名单、发言者、@提及、关系与成员相关记忆摘要
     lib/group-judge.js 群聊第二层判断：评估是否唤醒主模型，以及识别被点名消息里的命令
     lib/group-screen.js 群聊第一层低思考过滤：筛掉闲聊/恶意刷屏，通过后才交给第二层判断
@@ -113,8 +114,9 @@ adapter #loop（get_next_msgs）
 ## 6. 记忆
 
 - 记忆属于**人**，不属于会话：`ouk_note` 写结构化条目（`person.memories` 兼容旧触发词 map），并保留 `person.memory` 旧字段兼容；memory 支持 add/replace/remove（唯一子串匹配），`person.memoryVersion` 用于并发守卫；
+- 与具体人或群无关的一般知识保存在 `state.knowledge:{version, items, memoryVersion}`，通过 `lib/knowledge.js` 复用记忆条目操作与威胁扫描，字符上限 2400；`ouk_note about="global"`、私聊反思的 `scope:"global"`、群反思的 `target:"global"` 可写入；主模型（私聊/群聊）、群判断模型只按当前话题注入相关条目；设置页记忆页顶部有「全局知识」虚拟目标，可直接新增/编辑/删除条目，不展示长期记忆与原文记录；
 - 条目逻辑分轨：USER 画像（`kind:'profile'`，预算 1375 字）与 MEMORY 事实/偏好/教训（预算 2200 字）；写入与注入前都做不可见字符/覆盖指令扫描，命中以 `[BLOCKED]` 占位；
-- 每轮 user prompt 动态注入：画像（≤600 字）+ 按当前消息/触发词选出的 top3 记忆（≤400 字）+ lessons（≤600 字）；不写进稳定 system prompt，也不在回合中改变快照；
+- 每轮 user prompt 动态注入：画像（≤600 字）+ 按当前消息/触发词选出的 top3 记忆（≤400 字）+ 相关全局知识（≤500 字、最多 4 条）+ lessons（≤600 字）；不写进稳定 system prompt，也不在回合中改变快照；
 - 长期记忆 `person.longMemory` 可在设置页手改；
 - 自我进化（`selfEvolve` 默认开，可在设置页关闭）：回合结束异步调用 utility 小模型（`purpose: ouk-evolve-reflect`，maxTokens 400，增量≤6条/冷却10分钟/每日上限），输出 JSON 提案，由代码校验预算/威胁/版本后原子应用；失败不推进游标，读取出错保留旧快照；
 - 主人教训写 `~/.dsh/ouk/evolve.md`（≤1200 字），好友教训只写个人 `person.lessons`；空闲整理每天每人最多一次且记忆无变化不调用；连续 N 轮没用记忆工具时下一轮 prompt 加一行 nudge；
@@ -148,7 +150,7 @@ adapter #loop（get_next_msgs）
 - 核心：状态、数据目录、主人、人数、会话数、默认对话模型与推理档位、辅助模型、第一层过滤模型、Agent 预设（读取 DSH `agentPresets` 列表并传给 `AgentBridge`，切换后重新挂载会话）、设置字段；
 - 用户：每个用户一张卡（主人标记、内核用户 ID、身份地址、输入其他用户 ID 合并到此用户），用户和群组不提供单独模型或思考档位选择，统一使用核心页的全局对话模型配置；
 - 提示词：persona/style 两个文件编辑；
-- 记忆：按人列出 `ouk_note` 写的笔记与长期记忆，可编辑；
+- 记忆：顶部「全局知识」按条展示和编辑全局共享知识（不显示长期记忆/原文）；按人列出的笔记与长期记忆，可编辑；
 - 时间：唤醒节奏说明（数值在核心 Tab 的字段里）；
 - 适配器：状态、启停、地址、展开后的适配器卡片（子槽 `ouk.settings.tab`）。
 

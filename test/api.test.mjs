@@ -272,6 +272,42 @@ test('memory sections are paged and editable', async () => {
   await core.stop()
 })
 
+test('global knowledge is exposed and editable through the memory API', async () => {
+  const home = tempDir('ouk-api-global-')
+  process.env.DSH_HOME = home
+  const { knowledgeItems } = await import('../lib/knowledge.js')
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+
+  const saved = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST',
+    body: {
+      action: 'saveMemoryItem', personId: 'global', text: 'B 站空间可以查 UP 主',
+      level: 2, weight: 200, triggers: ['B站', 'UP主'],
+    },
+  })
+  assert.equal(saved.code, 200, JSON.stringify(saved.body))
+  assert.ok(knowledgeItems(core.state).some((item) => item.text === 'B 站空间可以查 UP 主'))
+
+  const page = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'readMemory', personId: 'global', section: 'items' },
+  })
+  assert.equal(page.body.total, 1)
+  assert.equal(page.body.items[0].text, 'B 站空间可以查 UP 主')
+
+  const state = await request(web.handler('/dsh-ouk/api'))
+  assert.equal(state.body.knowledgeCount, 1)
+
+  const removed = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST', body: { action: 'deleteMemoryItem', personId: 'global', id: saved.body.item.id },
+  })
+  assert.equal(removed.code, 200, JSON.stringify(removed.body))
+  assert.equal(knowledgeItems(core.state).length, 0)
+  await core.stop()
+})
+
 test('memory counts are available before a section is expanded', async () => {
   const home = tempDir('ouk-api-stats-')
   process.env.DSH_HOME = home

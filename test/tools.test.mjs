@@ -46,6 +46,21 @@ test('ouk_note writes mood and memory to the bound conversation', async () => {
   await core.stop()
 })
 
+test('ouk_note writes global knowledge without touching the current person', async () => {
+  const { core, conversation, ctx, exec } = await setup()
+  const { knowledgeItems } = await import('../lib/knowledge.js')
+  const note = ctx.toolsMap.get('ouk_note')
+  const result = await note.execute({
+    kind: 'memory', about: 'global', text: 'B 站空间中能查到 UP 主信息', triggers: ['B站', 'UP主'],
+  }, exec)
+  assert.equal(result.ok, true)
+  assert.match(result.text, /global knowledge/i)
+  assert.ok(knowledgeItems(core.state).some((item) => /B 站空间/.test(item.text)))
+  assert.ok(!conversation.history.some((entry) => /B 站空间/.test(String(entry.text || ''))))
+  assert.equal(JSON.stringify(conversation.memories || {}).includes('B 站空间'), false)
+  await core.stop()
+})
+
 test('ouk_recall finds lines in the transcript', async () => {
   const { core, conversation, ctx, exec } = await setup()
   conversation.history.push({ role: 'friend', text: '昨天那只黑猫', seq: 1 }, { role: 'me', text: '喜欢它吗', seq: 2 })
