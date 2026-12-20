@@ -854,6 +854,73 @@ test('group judge approval wakes the main brain once with the whole batch', asyn
   await core.stop()
 })
 
+test('a full transcript window wakes the main brain directly, then again after the same number of messages', async () => {
+  const { core, conversation, group } = await groupSetup('group-window-wake-')
+  group.groupPolicy = { keywords: [] }
+  conversation.history = []
+  conversation.historySeq = 0
+  conversation.groupThoughtSeq = 0
+  conversation.groupJudgeSeq = 0
+  const { TRANSCRIPT_LIMIT } = await import('../lib/persona.js')
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  const seen = []
+  let screened = 0
+  let judged = 0
+  const engine = new Engine(core, {
+    brain: async (message, context) => {
+      seen.push({ trigger: context.trigger, batch: (context.batch || []).map((item) => item.text) })
+      return null
+    },
+    screen: async () => {
+      screened += 1
+      return { allow: true }
+    },
+    judge: async () => {
+      judged += 1
+      return { wake: false, reason: '只是闲聊' }
+    },
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  let counter = 0
+  const send = async (text) => {
+    const event = core.receiveMessage({
+      adapterId: 'loopback',
+      chat: { id: 'g1', name: '周末群', isGroup: true, members },
+      sender: { id: 'u-b', address: 'b@x', name: '小红' },
+      message: { id: `w${++counter}`, text, at: Date.now(), addressed: false },
+    })
+    await drain(engine, event.conversationKey)
+  }
+
+  for (let index = 0; index < TRANSCRIPT_LIMIT - 1; index += 1) await send(`消息${index + 1}`)
+  assert.equal(screened, TRANSCRIPT_LIMIT - 1)
+  assert.equal(judged, TRANSCRIPT_LIMIT - 1)
+  assert.equal(seen.length, 0)
+
+  await send(`消息${TRANSCRIPT_LIMIT}`)
+  assert.equal(screened, TRANSCRIPT_LIMIT - 1)
+  assert.equal(judged, TRANSCRIPT_LIMIT - 1)
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].trigger, 'window')
+  assert.deepEqual(seen[0].batch, Array.from({ length: TRANSCRIPT_LIMIT }, (_, index) => `消息${index + 1}`))
+  assert.equal(conversation.groupThoughtSeq, TRANSCRIPT_LIMIT)
+  assert.equal(conversation.groupJudgeSeq, TRANSCRIPT_LIMIT)
+  assert.equal(group.groupPolicy.stats.lastTrigger, 'window')
+
+  for (let index = 0; index < TRANSCRIPT_LIMIT - 1; index += 1) await send(`消息${TRANSCRIPT_LIMIT + 1 + index}`)
+  assert.equal(seen.length, 1)
+  await send(`消息${TRANSCRIPT_LIMIT * 2}`)
+  assert.equal(seen.length, 2)
+  assert.equal(seen[1].trigger, 'window')
+  assert.deepEqual(seen[1].batch, Array.from({ length: TRANSCRIPT_LIMIT }, (_, index) => `消息${TRANSCRIPT_LIMIT + 1 + index}`))
+  assert.equal(conversation.groupThoughtSeq, TRANSCRIPT_LIMIT * 2)
+  await engine.stop()
+  await core.stop()
+})
+
 test('group command judge prompt carries the command catalog and parses command decisions', async () => {
   const { core, group, sender } = await groupSetup('group-command-prompt-')
   const catalog = commandCatalog(core, 'loopback')
