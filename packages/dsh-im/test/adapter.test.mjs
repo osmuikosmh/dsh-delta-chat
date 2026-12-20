@@ -484,6 +484,67 @@ test('group messages deliver members, mention linkage and unaddressed context', 
   await core.stop()
 })
 
+test('group messages resolve the real QQ group name instead of the internal group id', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-group-name-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const requests = []
+  const im = fakeIm({ members: [{ id: 'u1', name: '小明' }] })
+  im.chat = () => ({ ref: { id: 'group:g1', type: 'group' } })
+  im.bot = () => ({
+    platform: 'qq',
+    api: {
+      async request(method, route) {
+        requests.push({ method, route })
+        return { group_name: '周末群' }
+      },
+    },
+  })
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  const event = (key) => eventOf({
+    message: {
+      key,
+      chat: {
+        key: 'qq:100|group:g1',
+        bot: 'qq:100',
+        ref: { id: 'group:g1', type: 'group' },
+        source: 'im-connector:bot-1',
+      },
+      sender: { id: 'u1', name: '小明' },
+      text: '大家好',
+      addressed: true,
+    },
+  })
+  await ctx.emit(event('qq:100|m-name-1'))
+  const conversation = core.conversation('dsh-im', 'qq:100|group:g1')
+  assert.equal(conversation.name, '周末群')
+  assert.equal(core.person(conversation.personId).name, '周末群')
+  assert.deepEqual(requests, [{ method: 'GET', route: '/v2/groups/g1/info' }])
+  await ctx.emit(event('qq:100|m-name-2'))
+  assert.equal(requests.length, 1)
+  await core.stop()
+})
+
+test('toOukEvent does not use an internal group id as the group name', () => {
+  const event = eventOf({
+    message: {
+      chat: {
+        key: 'qq:100|group:g9',
+        bot: 'qq:100',
+        ref: { id: 'group:g9', type: 'group' },
+        source: 'im-connector:bot-1',
+      },
+      text: 'hi',
+      addressed: false,
+    },
+  })
+  const mapped = toOukEvent(event, [])
+  assert.equal(mapped.chat.isGroup, true)
+  assert.equal(mapped.chat.name, '')
+})
+
 test('self messages, DSH-dispatched chats and empty text stay out of Ouk', async () => {
   process.env.DSH_HOME = tempDir('ouk-dsh-im-skip-')
   const core = new OukCore(quiet)

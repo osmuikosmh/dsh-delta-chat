@@ -5,6 +5,8 @@ import path from 'node:path'
 
 const MEMBER_TTL = 5 * 60_000
 const MISSING_MEMBER_TTL = 60_000
+const GROUP_NAME_TTL = 10 * 60_000
+const GROUP_NAME_RETRY_TTL = 60_000
 
 function cleanError(error) {
   return String(error?.message || error || '').replace(/\s+/g, ' ').slice(0, 300)
@@ -218,6 +220,13 @@ function platformLabel(platform) {
   return raw.toUpperCase()
 }
 
+function usableGroupName(value) {
+  const name = String(value || '').trim()
+  if (!name) return ''
+  if (/^(?:qq:[^|]+\|)?group:/i.test(name)) return ''
+  return name
+}
+
 function qqAddress(chat) {
   const value = String(chat?.ref?.id ?? '')
   const separator = value.indexOf(':')
@@ -317,7 +326,11 @@ export function toOukEvent(event, members = [], options = {}) {
       author: quoteAuthor,
     }
     : null
-  const chatName = String(ref.name || (isGroup ? (ref.id || 'DSH IM group') : (sender.name || sender.id || ref.id || 'DSH IM')))
+  const chatName = String(
+    options.chatName
+    || usableGroupName(ref.name)
+    || (isGroup ? '' : (sender.name || sender.id || ref.id || 'DSH IM')),
+  )
   const platform = platformLabel(event?.bot?.platform)
 
   return {
@@ -402,6 +415,7 @@ export class DshImAdapter {
     this.serviceUnsubscribe = null
     this.serviceSeen = false
     this.memberCache = new Map()
+    this.groupNameCache = new Map()
     this.replyContexts = new Map()
   }
 
@@ -576,6 +590,7 @@ export class DshImAdapter {
     this.serviceSeen = Boolean(this.#im())
     this.addr = this.serviceSeen ? 'DSH IM' : '等待 DSH IM 服务'
     this.core.audit('adapter.dsh_im.ready', { service: this.serviceSeen, addr: this.addr })
+    void this.#refreshKnownGroupNames()
     return this
   }
 
@@ -585,6 +600,7 @@ export class DshImAdapter {
     this.addr = 'DSH IM'
     this.core.audit('adapter.dsh_im.ready', { service: true })
     this.core.emitChange?.('adapter', { adapterId: this.id, state: 'up', addr: this.addr })
+    void this.#refreshKnownGroupNames()
     return true
   }
 
@@ -607,6 +623,7 @@ export class DshImAdapter {
     try { await off?.() } catch {}
     try { await serviceOff?.() } catch {}
     this.memberCache.clear()
+    this.groupNameCache.clear()
     this.replyContexts.clear()
     this.core.audit('adapter.dsh_im.stopped', {})
   }
@@ -766,11 +783,65 @@ export class DshImAdapter {
     return attachments
   }
 
+  async #groupName(chatKey, current = '', event = null) {
+    const existing = usableGroupName(current)
+    if (existing) return existing
+    const key = String(chatKey || '').trim()
+    if (!key) return ''
+    const now = Date.now()
+    const cached = this.groupNameCache.get(key)
+    if (cached && cached.until > now) return cached.name
+    const im = this.#im()
+    const bot = im?.bot?.(key)
+    const platform = String(event?.bot?.platform || bot?.platform || '').toLowerCase()
+    if (platform !== 'qq') return ''
+    try {
+      if (!bot || bot.platform !== 'qq' || !bot.api || typeof bot.api.request !== 'function') {
+        throw new Error('QQ 适配器不提供群信息接口')
+      }
+      const address = qqAddress(im?.chat?.(key))
+      if (address.kind !== 'group') return ''
+      const info = await bot.api.request('GET', `/v2/groups/${encodeURIComponent(address.id)}/info`)
+      const name = usableGroupName(info?.group_name)
+      if (!name) throw new Error('QQ 群信息没有群名称')
+      this.groupNameCache.set(key, { name, until: now + GROUP_NAME_TTL })
+      return name
+    } catch (error) {
+      this.core.audit?.('adapter.dsh_im.group_name_failed', { chatId: key, error: cleanError(error) })
+      this.groupNameCache.set(key, { name: '', until: now + GROUP_NAME_RETRY_TTL })
+      return ''
+    }
+  }
+
+  async #refreshKnownGroupNames() {
+    if (!this.running || !this.core?.state) return
+    const conversations = Object.values(this.core.state.conversations || {})
+      .filter((conversation) => conversation?.adapterId === this.id && conversation.isGroup)
+    for (const conversation of conversations) {
+      if (!this.running) return
+      const name = await this.#groupName(conversation.chatId, conversation.name)
+      if (!name) continue
+      this.core.ensureConversation?.({
+        adapterId: this.id,
+        chatId: conversation.chatId,
+        name,
+        isGroup: true,
+        platform: conversation.platform,
+        address: conversation.address,
+        personId: conversation.personId,
+      })
+    }
+  }
+
   async #onMessage(event, next) {
     if (!this.running || !this.#accepts(event)) return this.#next(next)
     this.noteService()
     this.#rememberReplyContext(event)
     try {
+      const chat = event.message?.chat || {}
+      const groupName = chat.ref?.type === 'direct'
+        ? ''
+        : await this.#groupName(chat.key, chat.ref?.name, event)
       const members = await this.#members(event)
       let attachments = []
       try {
@@ -782,7 +853,7 @@ export class DshImAdapter {
           error: cleanError(error),
         })
       }
-      this.core.receiveMessage(toOukEvent(event, members, { attachments }))
+      this.core.receiveMessage(toOukEvent(event, members, { attachments, chatName: groupName }))
     } catch (error) {
       this.core.audit('adapter.dsh_im.in_failed', {
         chatId: event.message?.chat?.key || null,

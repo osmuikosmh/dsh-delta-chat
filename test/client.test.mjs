@@ -238,10 +238,11 @@ test('memory tab shows merged source users and labels each source transcript', (
 
 test('groups are shown in memory and people tabs with their own labels', () => {
   const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /const groupChatName = \(person\) =>/)
   assert.match(source, /const memoryLabel = \(person\) => person\?\.kind === "group"/)
-  assert.match(source, /群组 · \$\{person\?\.name \|\| person\?\.id \|\| ""\}/)
+  assert.match(source, /群聊 · \$\{groupChatName\(person\)\}/)
   assert.match(source, /const peopleLabel = \(person\) => person\?\.kind === "group"/)
-  assert.match(source, /群聊 · \$\{person\?\.name \|\| person\?\.id \|\| ""\}/)
+  assert.match(source, /群聊 · \$\{groupChatName\(person\)\}/)
   assert.match(source, /const groups = state\?\.groups \|\| \[\]/)
   assert.match(source, /const memoryTargets = \[\.\.\.people, \.\.\.groups\]/)
   assert.match(source, /const peopleTargets = \[\.\.\.people, \.\.\.groups\]/)
