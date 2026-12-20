@@ -51,6 +51,7 @@ Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹
     lib/group-handover.js 群聊交接文档：每群 handover.md 的读取、校验与写入
     lib/free-time.js 自由时间自主唤醒：按每个人和每个群最新会话的 wakeAt 定时调度（含群聊），管理会话节奏
     lib/stickers.js 全局表情包收藏库：图片校验、收藏、查找、发送和删除
+    lib/face-text.js QQ face 标记解码：把 <faceType=...> 转成 [收到] 等可读标签，有图片时去掉重复占位
     lib/self-evolve.js 回合后微反思、nudge、每日整理与技能草稿（utility 模型，默认轻量开）
     lib/pairing.js pair 按需生成 60 秒配对码、错误次数锁定
     lib/merge.js   merge 跨适配器用户合并：60 秒匹配码、单用户单码

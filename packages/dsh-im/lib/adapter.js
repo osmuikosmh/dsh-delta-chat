@@ -12,6 +12,29 @@ function cleanError(error) {
   return String(error?.message || error || '').replace(/\s+/g, ' ').slice(0, 300)
 }
 
+const FACE_TAG = /<faceType=(\d+)\b([^>]*)>/gi
+const FACE_EXT = /\bext="([^"]*)"/
+
+function decodeFaceTags(text, { hasImage = false } = {}) {
+  const source = String(text ?? '')
+  if (!source.includes('<faceType=')) return source
+  const labelOf = (attrs) => {
+    const match = FACE_EXT.exec(String(attrs || ''))
+    if (!match) return ''
+    try {
+      const payload = JSON.parse(Buffer.from(match[1], 'base64').toString('utf8'))
+      return String(payload?.text || '').trim()
+    } catch {
+      return ''
+    }
+  }
+  return source.replace(FACE_TAG, (_tag, type, attrs) => {
+    const label = labelOf(attrs)
+    if (String(type) === '6' && hasImage) return ''
+    return label || (String(type) === '6' ? '' : '[表情]')
+  }).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
 function selfIdsOf(event) {
   const bot = event?.bot || {}
   const user = bot.user || {}
@@ -305,6 +328,7 @@ export function toOukEvent(event, members = [], options = {}) {
   const users = mentionUsers(event)
   let text = commandText(message.command) ?? String(message.text ?? '')
   if (selfMention) text = replaceMention(text, selfMention, event)
+  text = decodeFaceTags(text, { hasImage: media.some((node) => node.kind === 'image') })
   if (!text.trim() && media.length) text = mediaSummary(media)
   const rawQuote = message.quote && typeof message.quote === 'object' ? message.quote : null
   const quoteSender = rawQuote?.sender && typeof rawQuote.sender === 'object' ? rawQuote.sender : null
@@ -320,7 +344,7 @@ export function toOukEvent(event, members = [], options = {}) {
   )
   const quote = rawQuote
     ? {
-      text: String(rawQuote.text || ''),
+      text: decodeFaceTags(String(rawQuote.text || '')),
       messageId: rawQuote.key ?? null,
       authorId: quoteSender?.id ?? null,
       author: quoteAuthor,

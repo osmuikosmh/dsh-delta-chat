@@ -108,6 +108,31 @@ test('toOukEvent maps direct chats, commands and mentions', () => {
   })
 })
 
+test('toOukEvent decodes QQ face tags into readable labels', () => {
+  const received = '<faceType=4,faceId="",ext="eyJ0ZXh0IjoiW+aUtuWIsF0ifQ==">'
+  const first = toOukEvent(eventOf({ message: { text: received, quote: { key: 'qq:100|m0', sender: { id: 'u2', name: '小红' }, text: received } } }), [])
+  assert.equal(first.message.text, '[收到]')
+  assert.equal(first.message.quote.text, '[收到]')
+  const sticker = toOukEvent(eventOf({
+    message: {
+      text: '<faceType=6,faceId="0",ext="eyJ0ZXh0IjoiIn0=">\n[image: cat.jpg]',
+      content: {
+        type: 'message',
+        attrs: {},
+        children: [{
+          type: 'p',
+          attrs: {},
+          children: [
+            { type: 'text', attrs: { content: '<faceType=6,faceId="0",ext="eyJ0ZXh0IjoiIn0=">' }, children: [] },
+            { type: 'img', attrs: { src: 'data:image/jpeg;base64,AA==', alt: 'cat.jpg' }, children: [] },
+          ],
+        }],
+      },
+    },
+  }), [])
+  assert.equal(sticker.message.text, '[image: cat.jpg]')
+})
+
 test('toOukEvent keeps group metadata, sender, addressed and members', () => {
   const event = eventOf({
     message: {
