@@ -403,6 +403,43 @@ test('group reflection writes group relationships, member facts and group lesson
   await core.stop()
 })
 
+test('a shared link forces group reflection and feeds the link to the memory prompt', async () => {
+  const { core, conversation, group, sender } = await groupSetup('group-link-reflect-')
+  await core.saveSettings({ evolveCooldownMs: 600000, evolveMinEntries: 99 })
+  const prompts = []
+  const evolver = createSelfEvolver({
+    core,
+    ask: async (text, options) => {
+      prompts.push(text)
+      assert.equal(options.purpose, 'ouk-evolve-group-reflect')
+      if (prompts.length === 1) return JSON.stringify({ skip: true })
+      return JSON.stringify({
+        skip: false,
+        operations: [
+          { target: 'group', action: 'add', kind: 'fact', text: '夜车Azuya 是 B站 VUP', triggers: ['夜车', 'Azuya'] },
+        ],
+        lessons: { add: [], remove: [] },
+      })
+    },
+  })
+
+  append(conversation, [{ role: 'friend', name: '小明', personId: sender.id, text: '我挺怕冷的' }])
+  const warm = await evolver.afterTurn({ conversation, person: group, sender, turnInfo: { tools: ['bash'] } })
+  assert.equal(warm.ok, true)
+  append(conversation, [
+    { role: 'friend', name: '小明', personId: sender.id, text: 'https://space.bilibili.com/33064694 我说的是这个夜车' },
+    { role: 'me', name: null, text: '夜车Azuya 是 B站 VUP，粉丝 164 万' },
+  ])
+  const result = await evolver.afterTurn({ conversation, person: group, sender, turnInfo: { tools: ['bash'] } })
+  assert.equal(result.ok, true)
+  assert.equal(prompts.length, 2)
+  assert.match(prompts[1], /本轮消息分享的外部链接/)
+  assert.match(prompts[1], /https:\/\/space\.bilibili\.com\/33064694/)
+  assert.match(prompts[1], /必须至少添加一条对应的记忆/)
+  assert.ok(memoryItems(group).some((item) => item.text.includes('夜车Azuya')))
+  await core.stop()
+})
+
 test('group reflection can adapt trigger keywords', async () => {
   const { core, conversation, group, sender } = await groupSetup('group-policy-')
   append(conversation, [

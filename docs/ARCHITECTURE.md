@@ -117,7 +117,7 @@ adapter #loop（get_next_msgs）
 - 长期记忆 `person.longMemory` 可在设置页手改；
 - 自我进化（`selfEvolve` 默认开，可在设置页关闭）：回合结束异步调用 utility 小模型（`purpose: ouk-evolve-reflect`，maxTokens 400，增量≤6条/冷却10分钟/每日上限），输出 JSON 提案，由代码校验预算/威胁/版本后原子应用；失败不推进游标，读取出错保留旧快照；
 - 主人教训写 `~/.dsh/ouk/evolve.md`（≤1200 字），好友教训只写个人 `person.lessons`；空闲整理每天每人最多一次且记忆无变化不调用；连续 N 轮没用记忆工具时下一轮 prompt 加一行 nudge；
-- 群聊反思写群实体（群整体事实/关系、群 lessons）以及被明确提到的成员 `person.memories`；群实体不写全局 `evolve.md`，群成员在私聊/其他群仍各用自己的记忆，群聊 prompt 会按当前发言者与点名情况带上相关成员记忆；群反思同时可自行调整 `groupPolicy`（触发关键词等），对话模型可直接通过 `ouk_group_triggers` 管理当前群关键词、通过 `ouk_handover` 维护供判断模型读取的短交接文档，并结合判断模型的放行/否决统计调整节奏；
+- 群聊反思写群实体（群整体事实/关系、群 lessons）以及被明确提到的成员 `person.memories`；群实体不写全局 `evolve.md`，群成员在私聊/其他群仍各用自己的记忆，群聊 prompt 会按当前发言者与点名情况带上相关成员记忆；若本次新增群消息里包含外部链接（如 UP 主空间、作品或人物链接），群反思会绕过冷却和条数阈值并被要求把对话/查询中确认的主体身份、作品或兴趣写入群或成员记忆；群反思同时可自行调整 `groupPolicy`（触发关键词等），对话模型可直接通过 `ouk_group_triggers` 管理当前群关键词、通过 `ouk_handover` 维护供判断模型读取的短交接文档，并结合判断模型的放行/否决统计调整节奏；
 - 技能草稿（`evolveSkills` 默认关）：多步任务成功后生成草稿到 `~/.dsh/ouk/skills/drafts/`，主人确认后才提升，好友草稿不能提升；
 - 自动压缩（`memoryAuto`，默认关）：历史超过 `transcriptLimit` 且攒够新行时，用只读子智能体压一次；
 - 会话原文仍留在 `state.json`（`transcriptLimit` 控制提示词里带多少条）；设置页记忆原文按来源用户分组显示全部会话，`readMemory` 返回 `sources` 与每条记录的 `conversationKey`，编辑/删除按会话精确处理。旧状态若没有 `sourceUser`，同一人的多份原文会按会话与最近发送者名回退标注。
