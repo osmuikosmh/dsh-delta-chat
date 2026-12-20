@@ -64,6 +64,7 @@ test('ouk_say goes out through the adapter and lands in history', async () => {
   assert.equal((await say.execute({ text: '在呢' }, exec)).ok, true)
   assert.equal(adapter.sent.length, 1)
   assert.equal(adapter.sent[0].text, '在呢')
+  assert.equal(conversation.history.filter((entry) => entry.role === 'me' && entry.text === '在呢').length, 1)
   assert.equal(conversation.history.at(-1).text, '在呢')
   await core.stop()
 })
