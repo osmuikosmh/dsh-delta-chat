@@ -84,6 +84,34 @@ test('ouk_say goes out through the adapter and lands in history', async () => {
   await core.stop()
 })
 
+test('ouk_say honors silence and marker lines instead of sending them', async () => {
+  const { core, adapter, conversation, ctx, exec } = await setup()
+  const say = ctx.toolsMap.get('ouk_say')
+  const silent = await say.execute({ text: '[不回]' }, exec)
+  assert.equal(silent.ok, true)
+  assert.match(silent.text, /Stayed silent/)
+  assert.equal(adapter.sent.length, 0)
+  assert.equal(conversation.history.filter((entry) => entry.role === 'me').length, 0)
+
+  const clean = await say.execute({ text: '好的\n[心情] 平静\n[记忆] 他喜欢猫' }, exec)
+  assert.equal(clean.ok, true)
+  assert.equal(adapter.sent.length, 1)
+  assert.equal(adapter.sent[0].text, '好的')
+  assert.equal(conversation.history.at(-1).text, '好的')
+
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'file@x', name: '文件' })
+  conversation.personId = person.personId
+  const inbox = path.join(core.personDir(person.personId), 'workspace', 'inbox')
+  fs.mkdirSync(inbox, { recursive: true })
+  fs.writeFileSync(path.join(inbox, 'cat.png'), 'png')
+  const fileResult = await say.execute({ text: '[附件] inbox/cat.png | 看看' }, exec)
+  assert.equal(fileResult.ok, true)
+  assert.equal(adapter.files.length, 1)
+  assert.equal(adapter.files[0].path, path.join(inbox, 'cat.png'))
+  assert.equal(adapter.files[0].caption, '看看')
+  await core.stop()
+})
+
 test('ouk_end_turn concludes the running chat turn cleanly', async () => {
   const { core, ctx, exec } = await setup()
   const { AgentBridge } = await import('../lib/agent-bridge.js')

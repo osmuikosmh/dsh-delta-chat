@@ -266,6 +266,30 @@ test('engine writes the sender into group history and gives the brain the group 
   await core.stop()
 })
 
+test('group silent reply markers send nothing and leave no outgoing history', async () => {
+  const { core, conversation, group } = await groupSetup('group-markers-')
+  group.groupPolicy = { keywords: [] }
+  conversation.groupThoughtSeq = Number(conversation.historySeq) || 0
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  const engine = new Engine(core, {
+    brain: createBrain(core, { ask: async () => '[不回]' }),
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  const event = core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id: 'm-silent', text: '嗯', at: Date.now(), addressed: true },
+  })
+  await drain(engine, event.conversationKey)
+  assert.equal(adapter.sent.length, 0)
+  assert.equal(conversation.history.filter((entry) => entry.role === 'me').length, 0)
+  await engine.stop()
+  await core.stop()
+})
+
 test('without a judge, every group window wakes the brain and labels candidates', async () => {
   const { core, conversation, group } = await groupSetup('group-batch-')
   group.groupPolicy = { keywords: ['紧急'] }
