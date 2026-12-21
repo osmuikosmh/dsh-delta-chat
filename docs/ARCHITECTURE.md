@@ -94,7 +94,7 @@ adapter #loop（get_next_msgs）
 子智能体（`AgentBridge`）按「人」建，`cwd = people/<personId>/workspace`，
 `sessionTurns` 轮后换新会话；记忆压缩用独立只读会话（`ouk-memory`）。对话模型和思考档位只取全局设置，每次会话创建、恢复和复用前都通过 `agent.model.select` 同步，因此全局配置修改会覆盖已有会话记录的旧选择；用户和群组不再保存或展示单独模型。工作区标题取该人 `lastIncomingAt` 最新的会话，因而跟随最后使用的适配器，并在新消息到达时刷新 workspace 标题。主动唤醒（日程）在到期时按同一“最新活跃会话”解析实际目标，模型中途输出的流式文本也会发出；最终 `[不回]` 不会吞掉已经说出的文本。
 
-自由时间自主唤醒由 `lib/free-time.js` 的 `FreeTimeClock` 驱动（随内核启停）：每 45 秒检查一次，按每个人和每个群 `lastIncomingAt` 最新的会话排期（私聊和群聊都包括），跳过安静时段、最近 3 分钟有交流和忙碌会话。没有 `wakeAt` 的会话第一次只从现在开始计时，不补发过去。到期时先把下一次 `wakeAt` 和可能的 `lastProactiveAskAt` 写入状态，再异步调用 `engine.wake({ free: true, idleMinutes })`；free wake 通过会话队列串行、不占用 `active`，所以其间到达的新消息排在它后面而不会被 `steer` 插进 free wake。Brain 在 free 模式使用 `freeTimePrompt`：群聊 prompt 会额外带上 `[Group chat]`、成员、关系和交接文档等群上下文；`ouk_wakeup` 的 sooner/later/same 会把选择的 `wakeEveryMinutes` 持久化在这个会话上，且读取 live 设置。
+自由时间自主唤醒由 `lib/free-time.js` 的 `FreeTimeClock` 驱动（随内核启停）：每 45 秒检查一次，按每个人和每个群 `lastIncomingAt` 最新的会话排期（私聊和群聊都包括），跳过安静时段、最近 3 分钟有交流和忙碌会话。没有 `wakeAt` 的会话第一次只从现在开始计时，不补发过去。到期时先把下一次 `wakeAt` 和可能的 `lastProactiveAskAt` 写入状态，再异步调用 `engine.wake({ free: true, idleMinutes })`；free wake 通过会话队列串行、不占用 `active`，所以其间到达的新消息排在它后面而不会被 `steer` 插进 free wake。Brain 在 free 模式使用 `freeTimePrompt`：群聊 prompt 会额外带上 `[Group chat]`、成员、关系和交接文档等群上下文；`ouk_wakeup` 由模型直接给出分钟数，内核按 live 的最快间隔和 24 小时上限夹紧后，把 `wakeEveryMinutes` 持久化在这个会话上并重排 `wakeAt`。
 
 ## 5. 身份与权限
 
