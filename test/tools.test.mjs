@@ -139,6 +139,23 @@ test('prompts make ouk_end_turn optional after mood', async () => {
   await core.stop()
 })
 
+test('prompts tell the model to carry on autonomous activities', async () => {
+  const { SYSTEM_RULES, freeTimePrompt, friendPrompt, wakePrompt } = await import('../lib/persona.js')
+  const chat = { name: '小明', history: [], memory: '', mood: '' }
+  const free = freeTimePrompt({ chat, now: new Date(), idleMinutes: 60 })
+  const friend = friendPrompt({ chat, items: [{ text: '继续刷吧，不用跟我汇报', name: '小明' }], transport: 'QQ' })
+  const wake = wakePrompt({ chat, intent: '继续刷视频', now: new Date() })
+  assert.match(SYSTEM_RULES, /Staying silent only means no chat message/)
+  assert.match(SYSTEM_RULES, /keep going through multiple steps or items/)
+  assert.match(friend, /Staying silent \(\[不回\]\) only decides whether to send a chat message/)
+  assert.match(friend, /keep going through multiple steps or items/)
+  assert.match(friend, /Recording the mood note does not mean you have to stop/)
+  assert.match(free, /pick one or more, or none/)
+  assert.match(free, /take several steps and several items/)
+  assert.match(free, /pick it up and carry it on with tools/)
+  assert.match(wake, /recording the mood is not a signal to stop/)
+})
+
 test('tools refuse when the session belongs to no conversation', async () => {
   const { core, ctx } = await setup()
   const exec = { agent: { session: { id: 'elsewhere' } } }
