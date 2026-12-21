@@ -295,6 +295,7 @@ test('a QQ full-mode mention of the bot is addressed and does not create a self 
   process.env.DSH_HOME = tempDir('ouk-dsh-im-self-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.saveSettings({ displayName: 'raycube' })
   const sent = []
   const im = fakeIm({ members: [], sent })
   const ctx = fakeCtx(im)
@@ -323,20 +324,20 @@ test('a QQ full-mode mention of the bot is addressed and does not create a self 
       mentions: {
         self: false,
         all: false,
-        users: [{ id: selfOpenId, name: '深酱', isBot: true, role: 'admin' }],
+        users: [{ id: selfOpenId, name: 'raycube', isBot: true, role: 'admin' }],
       },
     },
   })
-  const mapped = toOukEvent(event, [])
+  const mapped = toOukEvent({ ...event, selfNames: ['raycube'] }, [])
   assert.equal(mapped.message.addressed, true)
-  assert.equal(mapped.message.text, '@深酱 /help')
+  assert.equal(mapped.message.text, '@raycube /help')
   assert.deepEqual(mapped.message.mentions, [])
   const result = await ctx.emit(event)
   assert.deepEqual(result.outcome, { kind: 'handled', by: 'dsh-im' })
   const conversation = core.conversation('dsh-im', 'qq:100|g-self')
   const group = core.person(conversation.personId)
-  assert.equal(group.members.some((member) => member.name === '深酱'), false)
-  assert.equal(Object.values(core.state.people).some((person) => person.name === '深酱'), false)
+  assert.equal(group.members.some((member) => member.name === 'raycube'), false)
+  assert.equal(Object.values(core.state.people).some((person) => person.name === 'raycube'), false)
   assert.equal(Object.values(core.state.people).some((person) => person.name === '小明'), true)
   await drain(engine, conversation.key)
   assert.match(sent[0]?.content, /内核命令/)

@@ -52,8 +52,11 @@ function isSelfUser(user, event) {
   if (!id) return false
   if (selfIdsOf(event).has(id)) return true
   if (user?.isBot !== true) return false
-  const botName = String(event?.bot?.user?.name || '').trim()
-  return Boolean(botName) && String(user?.name || '').trim() === botName
+  const names = new Set([
+    event?.bot?.user?.name,
+    ...(Array.isArray(event?.selfNames) ? event.selfNames : []),
+  ].map((name) => String(name || '').trim()).filter(Boolean))
+  return names.has(String(user?.name || '').trim())
 }
 
 const MEDIA_KINDS = { img: 'image', file: 'file', audio: 'audio', video: 'video' }
@@ -857,10 +860,19 @@ export class DshImAdapter {
     }
   }
 
-  async #onMessage(event, next) {
-    if (!this.running || !this.#accepts(event)) return this.#next(next)
+  #selfNames() {
+    return [...new Set([
+      this.core?.displayName?.(),
+      this.core?.state?.settings?.displayName,
+      this.config?.displayName,
+    ].map((name) => String(name || '').trim()).filter(Boolean))]
+  }
+
+  async #onMessage(rawEvent, next) {
+    if (!this.running || !this.#accepts(rawEvent)) return this.#next(next)
     this.noteService()
-    this.#rememberReplyContext(event)
+    this.#rememberReplyContext(rawEvent)
+    const event = { ...rawEvent, selfNames: this.#selfNames() }
     try {
       const chat = event.message?.chat || {}
       const groupName = chat.ref?.type === 'direct'
