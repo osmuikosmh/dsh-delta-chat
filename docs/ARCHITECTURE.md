@@ -119,6 +119,7 @@ adapter #loop（get_next_msgs）
 - 与具体人或群无关的一般知识保存在 `state.knowledge:{version, items, memoryVersion}`，通过 `lib/knowledge.js` 复用记忆条目操作与威胁扫描，字符上限 2400；`ouk_note about="global"`、私聊反思的 `scope:"global"`、群反思的 `target:"global"` 可写入；主模型（私聊/群聊）、群判断模型只按当前话题注入相关条目；设置页记忆页顶部有「全局知识」虚拟目标，可直接新增/编辑/删除条目，不展示长期记忆与原文记录；
 - 条目逻辑分轨：USER 画像（`kind:'profile'`，预算 1375 字）与 MEMORY 事实/偏好/教训（预算 2200 字）；写入与注入前都做不可见字符/覆盖指令扫描，命中以 `[BLOCKED]` 占位；
 - 每轮 user prompt 动态注入：画像（≤600 字）+ 按当前消息/触发词选出的 top3 记忆（≤400 字）+ 相关全局知识（≤500 字、最多 4 条）+ lessons（≤600 字）；不写进稳定 system prompt，也不在回合中改变快照；
+- 跨会话背景：私聊根据人员记录中的群成员关系注入其所在的所有群聊（群名、成员、最近群消息和群记忆）；群聊注入群内已有私聊会话的已知成员上下文；作为背景注入 user prompt，群聊明确禁止外泄成员私聊内容；
 - 长期记忆 `person.longMemory` 可在设置页手改；
 - 自我进化（`selfEvolve` 默认开，可在设置页关闭）：回合结束异步调用 utility 小模型（`purpose: ouk-evolve-reflect`，maxTokens 400，增量≤6条/冷却10分钟/每日上限），输出 JSON 提案，由代码校验预算/威胁/版本后原子应用；失败不推进游标，读取出错保留旧快照；
 - 主人教训写 `~/.dsh/ouk/evolve.md`（≤1200 字），好友教训只写个人 `person.lessons`；空闲整理每天每人最多一次且记忆无变化不调用；连续 N 轮没用记忆工具时下一轮 prompt 加一行 nudge；

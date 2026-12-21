@@ -113,7 +113,7 @@ test('a conversation platform names the chat app and keeps the reply in that cha
   })
   await brain({ message: { text: '在吗' } }, { conversation, person: core.person(person.personId) })
   assert.match(seen[0].prompt, /You are on QQ, talking to "小明" in a private chat/)
-  assert.match(seen[0].prompt, /avoid bringing up other chat apps or other chats/)
+  assert.match(seen[0].prompt, /You can quietly use what you know about this person's group chats below/)
   assert.match(seen[0].system, / on QQ:/)
   assert.match(seen[0].system, /\[Where you are\]/)
   await core.stop()
