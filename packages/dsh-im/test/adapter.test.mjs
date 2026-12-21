@@ -512,6 +512,50 @@ test('group messages deliver members, mention linkage and unaddressed context', 
   await core.stop()
 })
 
+test('inbound group mentions are stored as kernel person placeholders', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-mention-text-')
+  const core = new OukCore(quiet)
+  await core.start()
+  await core.saveSettings({ groupWaitSeconds: 0 })
+  const im = fakeIm({
+    members: [
+      { id: 'u1', name: '小明' },
+      { id: 'u2', name: '小红' },
+    ],
+  })
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  const engine = new Engine(core, { brain: async () => null, gapMs: 0, logger: quiet.logger })
+  engine.start()
+  const event = eventOf({
+    message: {
+      key: 'qq:100|m-mention',
+      chat: {
+        key: 'qq:100|g-mention',
+        bot: 'qq:100',
+        ref: { id: 'g-mention', type: 'group', name: '测试群' },
+        source: 'im-connector:bot-1',
+      },
+      sender: { id: 'u1', name: '小明' },
+      text: '@u2 看这个 @小红',
+      addressed: false,
+      mentions: { self: false, all: false, users: [{ id: 'u2', name: '小红' }] },
+    },
+  })
+  const result = await ctx.emit(event)
+  assert.deepEqual(result.outcome, { kind: 'handled', by: 'dsh-im' })
+  const conversation = core.conversation('dsh-im', 'qq:100|g-mention')
+  await drain(engine, conversation.key)
+  const mention = conversation.history.find((entry) => entry.role === 'friend')
+  const person = core.person(mention?.mentions?.[0]?.personId)
+  assert.ok(person)
+  assert.equal(mention.text, `[@${person.id}] 看这个 [@${person.id}]`)
+  assert.equal(mention.mentions[0].personId, person.id)
+
+  await core.stop()
+})
+
 test('group messages resolve the real QQ group name instead of the internal group id', async () => {
   process.env.DSH_HOME = tempDir('ouk-dsh-im-group-name-')
   const core = new OukCore(quiet)
