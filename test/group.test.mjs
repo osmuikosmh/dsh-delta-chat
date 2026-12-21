@@ -1229,6 +1229,70 @@ test('first-stage screen can stop a group batch before the second-stage judge', 
   await core.stop()
 })
 
+test('an addressed group batch reaches the judge when the screen is unreadable', async () => {
+  const { core, conversation, group } = await groupSetup('group-screen-fallback-')
+  group.groupPolicy = { keywords: [] }
+  conversation.groupThoughtSeq = 0
+  conversation.groupJudgeSeq = 0
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  const screenCalls = []
+  const judgeCalls = []
+  const seen = []
+  const engine = new Engine(core, {
+    brain: async (_message, context) => { seen.push(context); return null },
+    screen: async ({ pending, trigger, followup }) => {
+      screenCalls.push({ texts: pending.map((item) => item.text), trigger, followup })
+      return { allow: false, fallback: true, reason: 'unreadable' }
+    },
+    judge: async ({ pending }) => { judgeCalls.push(pending.length); return { wake: true } },
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  const event = core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id: 'f-fallback', text: '@raycube 叫我', at: Date.now(), addressed: true },
+  })
+  await drain(engine, event.conversationKey)
+  assert.equal(screenCalls.length, 1)
+  assert.equal(screenCalls[0].trigger, 'addressed')
+  assert.equal(judgeCalls.length, 1)
+  assert.equal(seen.length, 1)
+  await engine.stop()
+  await core.stop()
+})
+
+test('an unaddressed group batch is still dropped when the screen is unreadable', async () => {
+  const { core, conversation, group } = await groupSetup('group-screen-fallback-skip-')
+  group.groupPolicy = { keywords: [] }
+  conversation.groupThoughtSeq = 0
+  conversation.groupJudgeSeq = 0
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  const judgeCalls = []
+  const seen = []
+  const engine = new Engine(core, {
+    brain: async (_message, context) => { seen.push(context); return null },
+    screen: async () => ({ allow: false, fallback: true, reason: 'unreadable' }),
+    judge: async ({ pending }) => { judgeCalls.push(pending.length); return { wake: true } },
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  const event = core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id: 'f-unaddressed', text: '普通聊天', at: Date.now(), addressed: false },
+  })
+  await drain(engine, event.conversationKey)
+  assert.equal(judgeCalls.length, 0)
+  assert.equal(seen.length, 0)
+  await engine.stop()
+  await core.stop()
+})
+
 test('mid-turn group follow-ups must pass screen and judge before steering', async () => {
   const { core, conversation, group } = await groupSetup('group-followup-judge-')
   group.groupPolicy = { keywords: [] }
