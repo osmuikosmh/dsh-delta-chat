@@ -7,6 +7,7 @@ import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
 const { createTranslator } = await import('../lib/prompt-translate.js')
+const { loopbackAdapter } = await import('./adapters/loopback.mjs')
 
 function fakeCtx(answer) {
   const calls = []
@@ -78,6 +79,58 @@ test('translation caches English persona and limits and refreshes only when stal
   assert.equal(translator.status().needsEnglish, true)
   assert.equal(await translator.translate({ force: false }), true)
   assert.ok(ctx.calls.length > before)
+  await core.stop()
+})
+
+test('translation soft-pauses the core, reports progress and never saves enabled', async () => {
+  const home = tempDir('ouk-translate-soft-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  await core.writePrompt('persona', '你是深酱，说话很短，嘴硬心软。'.repeat(8))
+  core.defaultSelection = () => ({ provider: 'p', model: 'm' })
+  const base = loopbackAdapter({ id: 'pause-test' })
+  let starts = 0
+  let stops = 0
+  const adapter = {
+    ...base,
+    async start() { starts += 1; await base.start?.() },
+    async stop() { stops += 1; await base.stop?.() },
+  }
+  await core.attachAdapter(adapter)
+  const settingsFile = path.join(home, 'ouk', 'settings.json')
+  const settingsBefore = fs.existsSync(settingsFile) ? fs.readFileSync(settingsFile, 'utf8') : null
+  const changes = []
+  core.onChange((change) => { if (change.reason === 'prompts') changes.push(change) })
+  const seen = []
+  let translator = null
+  const ctx = fakeCtx(() => {
+    seen.push({
+      enabled: core.enabled,
+      saved: core.setting('enabled'),
+      translating: translator?.status?.().translating,
+      progress: translator?.status?.().progress,
+    })
+    return ENGLISH
+  })
+  translator = createTranslator({ ctx, core, logger: { warn() {} } })
+  assert.equal(await translator.translate({ force: true }), true)
+  assert.ok(seen.length > 0)
+  for (const sample of seen) {
+    assert.equal(sample.enabled, false, 'the core is soft-closed while translating')
+    assert.equal(sample.saved, true, 'the soft close must not change the saved switch')
+    assert.equal(sample.translating, true)
+    assert.ok(sample.progress?.total > 0)
+  }
+  assert.ok(changes.some((change) => change.translating && (change.progress?.percent || 0) > 0))
+  assert.ok(stops >= 1, 'adapters stop for the soft close')
+  assert.ok(starts >= 2, 'adapters start again after translation')
+  assert.equal(core.enabled, true)
+  assert.equal(core.setting('enabled'), true)
+  assert.equal(translator.status().translating, false)
+  assert.equal(translator.status().progress, null)
+  const settingsAfter = fs.existsSync(settingsFile) ? fs.readFileSync(settingsFile, 'utf8') : null
+  assert.equal(settingsAfter, settingsBefore, 'soft close must not write the settings file')
   await core.stop()
 })
 

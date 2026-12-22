@@ -662,6 +662,8 @@ export class DeltaChatAdapter {
     let files = []
     try { files = await this.rpc.call('get_message_files', [this.accountId, messageId], { timeoutMs: 60_000 }) } catch { files = [] }
     const landed = []
+    const blobs = new Set()
+    const rpcDir = path.resolve(this.dataDir, 'rpc')
     for (const file of Array.isArray(files) ? files : []) {
       const name = path.basename(String(file?.fileName || file?.file || `file-${messageId}`))
       const target = path.join(dir, `${messageId}-${name}`)
@@ -670,10 +672,20 @@ export class DeltaChatAdapter {
         const source = String(file?.file || '')
         if (source && fs.existsSync(source)) await fsp.copyFile(source, target)
         else if (fs.existsSync(target)) { /* already downloaded */ }
-        if (fs.existsSync(target)) landed.push({ path: target, name, size: fs.statSync(target).size })
+        if (fs.existsSync(target)) {
+          landed.push({ path: target, name, size: fs.statSync(target).size, removeAfterLand: true })
+          const sourcePath = source ? path.resolve(source) : ''
+          if (sourcePath && sourcePath.startsWith(rpcDir + path.sep) && path.basename(path.dirname(sourcePath)) === 'dc.db-blobs') {
+            blobs.add(sourcePath)
+          }
+        }
       } catch (error) {
         this.core.audit('adapter.delta.attachment_failed', { messageId, name, error: cleanError(error) })
       }
+    }
+    for (const source of blobs) {
+      await fsp.unlink(source).catch(() => {})
+      this.core.audit('adapter.delta.blob_removed', { messageId, name: path.basename(source) })
     }
     if (address) this.core.audit('adapter.delta.attachments', { messageId, count: landed.length })
     return landed

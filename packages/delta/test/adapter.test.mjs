@@ -143,6 +143,34 @@ test('inbound Delta message reaches the core and the reply is sent', async () =>
   await core.stop()
 })
 
+test('Delta attachments clear dc.db-blobs after landing in the workspace', async () => {
+  const { core, adapter, rpc } = await setup({ messages: [incoming(501, '看这个')] })
+  const blobDir = path.join(adapter.dataDir, 'rpc', 'b0eba31d-f0b8-4b82-be57-9d427aa57883', 'dc.db-blobs')
+  fs.mkdirSync(blobDir, { recursive: true })
+  const blob = path.join(blobDir, 'picture.bin')
+  fs.writeFileSync(blob, 'picture')
+  const originalCall = rpc.call.bind(rpc)
+  rpc.call = async (method, params = []) => {
+    if (method === 'get_message_files' && params[1] === 501) return [{ file: blob, fileName: 'picture.bin' }]
+    if (method === 'download_full') return null
+    return originalCall(method, params)
+  }
+  await adapter.start()
+  try {
+    await waitFor(() => Boolean(core.conversation('delta-chat', '42')))
+    const conv = core.conversation('delta-chat', '42')
+    await waitFor(() => fs.existsSync(path.join(
+      core.personDir(conv.personId), 'workspace', 'inbox', 'picture.bin',
+    )))
+    assert.match(conv.history.find((item) => item.role === 'friend')?.text || '', /picture\.bin/)
+    assert.equal(fs.existsSync(blob), false, 'the Delta download blob must be removed after copying')
+    assert.equal(fs.existsSync(path.join(adapter.dataDir, 'inbox', '501-picture.bin')), false, 'the adapter inbox copy is removed after landing')
+  } finally {
+    await adapter.stop()
+    await core.stop()
+  }
+})
+
 test('own messages and info messages are ignored', async () => {
   const self = incoming(201, 'my own')
   self.sender = { id: 1, address: 'bot@x', displayName: 'me' }
