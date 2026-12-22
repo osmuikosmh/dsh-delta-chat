@@ -755,18 +755,22 @@ export class DshImAdapter {
       const limits = media?.config?.media
       const previous = Number(limits?.maxBytes)
       const raised = Number.isFinite(previous) && previous > 0 && previous < MAX_INBOUND_MEDIA_BYTES
+      let limitRaised = false
       if (raised) {
         try {
           limits.maxBytes = MAX_INBOUND_MEDIA_BYTES
-        } catch {
-          return media.readFile(chatKey, ref)
+          limitRaised = Number(limits.maxBytes) >= MAX_INBOUND_MEDIA_BYTES
+        } catch {}
+        if (limitRaised) {
+          try { media.fetcher = undefined } catch {}
         }
       }
       try {
         return await media.readFile(chatKey, ref)
       } finally {
-        if (raised) {
+        if (limitRaised) {
           try { limits.maxBytes = previous } catch {}
+          try { media.fetcher = undefined } catch {}
         }
       }
     })

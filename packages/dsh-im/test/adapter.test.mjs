@@ -448,9 +448,11 @@ test('large inbound videos temporarily raise the DSH IM media limit', async () =
   const video = new Uint8Array(32).fill(7)
   im.media = {
     config: { media: { maxBytes: 4 } },
+    fetcher: { maxBytes: 4 },
     async readFile(chat, id) {
-      limitsSeen.push(this.config.media.maxBytes)
-      if (video.byteLength > this.config.media.maxBytes) return { ref: id, skipped: 'too-large' }
+      this.fetcher ??= { maxBytes: this.config.media.maxBytes }
+      limitsSeen.push({ config: this.config.media.maxBytes, fetcher: this.fetcher.maxBytes })
+      if (video.byteLength > this.fetcher.maxBytes) return { ref: id, skipped: 'too-large' }
       return { data: video, mime: 'video/mp4' }
     },
   }
@@ -477,8 +479,10 @@ test('large inbound videos temporarily raise the DSH IM media limit', async () =
   const conversation = core.conversation('dsh-im', 'qq:100|c1')
   await drain(engine, conversation.key)
   assert.equal(limitsSeen.length, 1)
-  assert.ok(limitsSeen[0] > video.byteLength, 'media limit raised while reading')
+  assert.ok(limitsSeen[0].config > video.byteLength, 'media limit raised while reading')
+  assert.ok(limitsSeen[0].fetcher > video.byteLength, 'cached fetcher rebuilt with the raised limit')
   assert.equal(im.media.config.media.maxBytes, 4, 'media limit restored after the read')
+  assert.equal(im.media.fetcher, undefined, 'cached fetcher invalidated after the read')
   assert.equal(conversation.history[0].text, '[视频]')
   assert.equal(conversation.history[0].attachments[0].name, 'clip.mp4')
   assert.equal(fs.readFileSync(conversation.history[0].attachments[0].path).length, video.byteLength)
