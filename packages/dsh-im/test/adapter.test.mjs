@@ -437,6 +437,55 @@ test('media-only DSH IM messages download attachments into the Ouk workspace', a
   await core.stop()
 })
 
+test('large inbound videos temporarily raise the DSH IM media limit', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-large-media-')
+  const core = new OukCore(quiet)
+  await core.start()
+  await core.saveSettings({ groupWaitSeconds: 0 })
+  const sent = []
+  const im = fakeIm({ sent })
+  const limitsSeen = []
+  const video = new Uint8Array(32).fill(7)
+  im.media = {
+    config: { media: { maxBytes: 4 } },
+    async readFile(chat, id) {
+      limitsSeen.push(this.config.media.maxBytes)
+      if (video.byteLength > this.config.media.maxBytes) return { ref: id, skipped: 'too-large' }
+      return { data: video, mime: 'video/mp4' }
+    },
+  }
+  const ctx = fakeCtx(im)
+  const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
+  await core.attachAdapter(adapter)
+  const engine = new Engine(core, { brain: async () => null, gapMs: 0, logger: quiet.logger })
+  engine.start()
+  const event = eventOf({
+    message: {
+      key: 'qq:100|m-video',
+      seq: 21,
+      text: '',
+      content: {
+        type: 'message',
+        attrs: {},
+        children: [{ type: 'video', attrs: { src: 'https://example.com/clip.mp4', name: 'clip.mp4' }, children: [] }],
+      },
+      mentions: { self: false, all: false, users: [] },
+    },
+  })
+  const result = await ctx.emit(event)
+  assert.equal(result.outcome.kind, 'handled')
+  const conversation = core.conversation('dsh-im', 'qq:100|c1')
+  await drain(engine, conversation.key)
+  assert.equal(limitsSeen.length, 1)
+  assert.ok(limitsSeen[0] > video.byteLength, 'media limit raised while reading')
+  assert.equal(im.media.config.media.maxBytes, 4, 'media limit restored after the read')
+  assert.equal(conversation.history[0].text, '[视频]')
+  assert.equal(conversation.history[0].attachments[0].name, 'clip.mp4')
+  assert.equal(fs.readFileSync(conversation.history[0].attachments[0].path).length, video.byteLength)
+  await engine.stop()
+  await core.stop()
+})
+
 test('sendFile publishes media fragments with captions and data URLs', async () => {
   process.env.DSH_HOME = tempDir('ouk-dsh-im-file-')
   const core = new OukCore(quiet)

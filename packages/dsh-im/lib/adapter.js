@@ -7,6 +7,7 @@ const MEMBER_TTL = 5 * 60_000
 const MISSING_MEMBER_TTL = 60_000
 const GROUP_NAME_TTL = 10 * 60_000
 const GROUP_NAME_RETRY_TTL = 60_000
+const MAX_INBOUND_MEDIA_BYTES = 50 * 1024 * 1024
 
 function cleanError(error) {
   return String(error?.message || error || '').replace(/\s+/g, ' ').slice(0, 300)
@@ -444,6 +445,7 @@ export class DshImAdapter {
     this.memberCache = new Map()
     this.groupNameCache = new Map()
     this.replyContexts = new Map()
+    this.mediaReadQueue = Promise.resolve()
   }
 
   async callRpc(method, params = [], context = {}) {
@@ -748,6 +750,30 @@ export class DshImAdapter {
     return { referrer: context.referrer }
   }
 
+  #readMedia(media, chatKey, ref) {
+    const run = this.mediaReadQueue.then(async () => {
+      const limits = media?.config?.media
+      const previous = Number(limits?.maxBytes)
+      const raised = Number.isFinite(previous) && previous > 0 && previous < MAX_INBOUND_MEDIA_BYTES
+      if (raised) {
+        try {
+          limits.maxBytes = MAX_INBOUND_MEDIA_BYTES
+        } catch {
+          return media.readFile(chatKey, ref)
+        }
+      }
+      try {
+        return await media.readFile(chatKey, ref)
+      } finally {
+        if (raised) {
+          try { limits.maxBytes = previous } catch {}
+        }
+      }
+    })
+    this.mediaReadQueue = run.catch(() => {})
+    return run
+  }
+
   async #downloadAttachments(event) {
     const message = event?.message || {}
     const nodes = mediaNodesOf(message)
@@ -769,7 +795,7 @@ export class DshImAdapter {
     const attachments = []
     for (const node of nodes) {
       try {
-        const item = await media.readFile(chatKey, `#${seq}.${node.index}`)
+        const item = await this.#readMedia(media, chatKey, `#${seq}.${node.index}`)
         if (!item || item.skipped || !item.data || !item.data.byteLength) {
           this.core.audit?.('adapter.dsh_im.attachment_skipped', {
             chatId: chatKey,

@@ -826,7 +826,7 @@ test('addressed messages still go through the judge; false name matches are veto
   await core.stop()
 })
 
-test('group judge approval waits after filtering and later arrivals skip the judge', async () => {
+test('group judge approval waits after filtering and later arrivals must pass the judge again', async () => {
   const { core, conversation, group } = await groupSetup('group-judge-approve-')
   group.groupPolicy = { keywords: [] }
   conversation.groupThoughtSeq = 0
@@ -836,10 +836,15 @@ test('group judge approval waits after filtering and later arrivals skip the jud
   await core.attachAdapter(adapter)
   const seen = []
   const judged = []
+  const screened = []
   const engine = new Engine(core, {
     brain: async (message, context) => {
       seen.push({ trigger: context.trigger, batch: (context.batch || []).map((item) => item.text) })
       return null
+    },
+    screen: async ({ pending }) => {
+      screened.push(pending.map((item) => item.text))
+      return { allow: true, reason: '可能是找 AI' }
     },
     judge: async ({ pending }) => {
       judged.push(pending.map((item) => item.text))
@@ -863,15 +868,69 @@ test('group judge approval waits after filtering and later arrivals skip the jud
     message: { id: 'a2', text: '我想去爬山', at: Date.now(), addressed: false },
   })
   await drain(engine, first.conversationKey, { timeoutMs: 3000 })
-  assert.deepEqual(judged, [['有人知道周末去哪玩吗']])
+  assert.deepEqual(screened, [
+    ['有人知道周末去哪玩吗'],
+    ['我想去爬山'],
+  ])
+  assert.deepEqual(judged, [
+    ['有人知道周末去哪玩吗'],
+    ['有人知道周末去哪玩吗', '我想去爬山'],
+  ])
   assert.equal(seen.length, 1)
   assert.equal(seen[0].trigger, 'message')
   assert.deepEqual(seen[0].batch, ['有人知道周末去哪玩吗', '我想去爬山'])
   assert.equal(conversation.groupThoughtSeq, 2)
   assert.equal(conversation.groupJudgeSeq, 2)
-  assert.equal(group.groupPolicy.stats.judgeCalls, 1)
-  assert.equal(group.groupPolicy.stats.judgeWakes, 1)
+  assert.equal(group.groupPolicy.stats.judgeCalls, 2)
+  assert.equal(group.groupPolicy.stats.judgeWakes, 2)
   assert.equal(group.groupPolicy.stats.judgeSkips, 0)
+  await engine.stop()
+  await core.stop()
+})
+
+test('a rejected wait-window interjection keeps the already approved batch', async () => {
+  const { core, conversation, group } = await groupSetup('group-wait-reject-')
+  group.groupPolicy = { keywords: [] }
+  conversation.groupThoughtSeq = 0
+  conversation.groupJudgeSeq = 0
+  await core.saveSettings({ groupWaitSeconds: 1 })
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  const seen = []
+  let judgeCalls = 0
+  const engine = new Engine(core, {
+    brain: async (message, context) => {
+      seen.push((context.batch || []).map((item) => item.text))
+      return null
+    },
+    judge: async () => {
+      judgeCalls += 1
+      return judgeCalls === 1
+        ? { wake: true, reason: '第一批已经通过' }
+        : { wake: false, reason: '插话只是闲聊' }
+    },
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  const first = core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-a', address: 'a@x', name: '小明' },
+    message: { id: 'r1', text: '机器人，这个问题只问我', at: Date.now(), addressed: true },
+  })
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  core.receiveMessage({
+    adapterId: 'loopback',
+    chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-a', address: 'a@x', name: '小明' },
+    message: { id: 'r2', text: '晚饭吃什么', at: Date.now(), addressed: false },
+  })
+  await drain(engine, first.conversationKey, { timeoutMs: 3000 })
+  assert.equal(judgeCalls, 2)
+  assert.deepEqual(seen, [['机器人，这个问题只问我']])
+  assert.equal(conversation.groupThoughtSeq, 2)
+  assert.equal(conversation.groupJudgeSeq, 2)
   await engine.stop()
   await core.stop()
 })

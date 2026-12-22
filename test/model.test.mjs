@@ -59,7 +59,7 @@ test('agent preset choices follow the DSH registry and the setting persists', as
   await core.start()
   assert.deepEqual(await core.agentPresetChoices(), {
     available: true,
-    options: [{ id: 'standard', name: 'Standard' }, { id: 'minimal', name: 'minimal' }],
+    options: [{ id: 'standard', name: 'Standard' }, { id: 'minimal', name: '极简模式' }],
   })
   await core.saveSettings({ agentPreset: 'standard' })
   assert.equal(core.setting('agentPreset'), 'standard')
