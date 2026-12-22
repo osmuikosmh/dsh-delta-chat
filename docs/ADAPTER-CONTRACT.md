@@ -51,6 +51,7 @@
   async send({chatId}, {text, replyTo}),
   async sendFile({chatId}, {path, caption}),
   async typing({chatId}, on) / markRead({chatId}, ids) / deleteMessages({chatId}, ids),
+  async recallMessages({chatId}, ids), // 可选；撤回/为所有人删除机器人自己发出的消息；未实现时内核退回 deleteMessages
   rpcCall(method, params) / rpcHelp / rpcWrites[]  // capabilities.rpc
 }
 ```

@@ -171,6 +171,20 @@ test('Delta attachments clear dc.db-blobs after landing in the workspace', async
   }
 })
 
+test('recallMessages asks Delta to delete for everyone', async () => {
+  const { core, adapter, rpc } = await setup({ messages: [] })
+  await adapter.start()
+  try {
+    const result = await adapter.recallMessages({ chatId: 42 }, ['7', '8'])
+    assert.equal(result.deleted, 2)
+    const call = rpc.calls.find(([method]) => method === 'delete_messages_for_all')
+    assert.deepEqual(call[1], [1, [7, 8]])
+  } finally {
+    await adapter.stop()
+    await core.stop()
+  }
+})
+
 test('own messages and info messages are ignored', async () => {
   const self = incoming(201, 'my own')
   self.sender = { id: 1, address: 'bot@x', displayName: 'me' }

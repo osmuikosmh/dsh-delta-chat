@@ -362,6 +362,13 @@ export class DeltaChatAdapter {
     return { deleted: messageIds.length }
   }
 
+  async recallMessages(_ref, messageIds = []) {
+    if (!this.accountId || !messageIds.length) return { deleted: 0 }
+    await this.rpc.call('delete_messages_for_all', [this.accountId, messageIds.map(Number)], { timeoutMs: 30_000 })
+    this.core.audit('adapter.delta.recall', { count: messageIds.length })
+    return { deleted: messageIds.length }
+  }
+
   async moveMessages(_ref, messageIds = [], toChatId) {
     if (!this.accountId || !messageIds.length) return { moved: 0 }
     await this.rpc.call('move_messages', [this.accountId, messageIds.map(Number), Number(toChatId)], { timeoutMs: 30_000 })

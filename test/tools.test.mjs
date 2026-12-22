@@ -112,6 +112,37 @@ test('ouk_say honors silence and marker lines instead of sending them', async ()
   await core.stop()
 })
 
+test('ouk_unsend recalls only the assistant own recent messages', async () => {
+  const { core, adapter, conversation, ctx, exec } = await setup()
+  const unsend = ctx.toolsMap.get('ouk_unsend')
+  await core.outbound.say(conversation, ['第一句', '第二句', '第三句'])
+  conversation.history.push({ role: 'friend', text: '别人插话', messageId: 'friend-1', seq: 99 })
+
+  assert.equal((await unsend.execute({ ago: 1 }, exec)).ok, true)
+  assert.deepEqual(adapter.recalled[0], { chatId: 't1', ids: ['m2'] })
+  assert.equal(conversation.history.some((item) => item.text === '第二句'), false)
+  assert.equal(conversation.history.some((item) => item.text === '第三句'), true)
+
+  assert.equal((await unsend.execute({}, exec)).ok, true)
+  assert.deepEqual(adapter.recalled[1], { chatId: 't1', ids: ['m3'] })
+
+  await core.outbound.say(conversation, ['第四句'])
+  const targeted = await unsend.execute({ messageId: 'm4' }, exec)
+  assert.equal(targeted.ok, true)
+  assert.equal(conversation.history.some((item) => item.text === '第四句'), false)
+  assert.equal(conversation.history.some((item) => item.text === '别人插话'), true)
+
+  const before = adapter.recalled.length
+  const denied = await unsend.execute({ messageId: 'friend-1' }, exec)
+  assert.equal(denied.ok, false)
+  assert.equal(adapter.recalled.length, before)
+  assert.equal(conversation.history.some((item) => item.text === '别人插话'), true)
+
+  assert.equal((await unsend.execute({ count: 20 }, exec)).ok, true)
+  assert.equal(conversation.history.some((item) => item.role === 'me' && item.text === '第一句'), false)
+  await core.stop()
+})
+
 test('ouk_end_turn concludes the running chat turn cleanly', async () => {
   const { core, ctx, exec } = await setup()
   const { AgentBridge } = await import('../lib/agent-bridge.js')

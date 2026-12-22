@@ -8,6 +8,7 @@ export function loopbackAdapter({ id = 'loopback', displayName = 'Loopback', cap
   const typingCalls = []
   const readCalls = []
   const files = []
+  const recalled = []
   let counter = 0
   return {
     id,
@@ -18,6 +19,7 @@ export function loopbackAdapter({ id = 'loopback', displayName = 'Loopback', cap
     typingCalls,
     readCalls,
     files,
+    recalled,
     async start() {},
     async stop() {},
     async send(ref, msg) {
@@ -29,6 +31,10 @@ export function loopbackAdapter({ id = 'loopback', displayName = 'Loopback', cap
       const messageId = `f${++counter}`
       files.push({ chatId: ref.chatId, ...file, messageId })
       return { messageId }
+    },
+    async recallMessages(ref, messageIds = []) {
+      recalled.push({ chatId: ref.chatId, ids: [...messageIds] })
+      return { deleted: messageIds.length, errors: [] }
     },
     async typing(ref, on) {
       typingCalls.push([ref.chatId, Boolean(on)])

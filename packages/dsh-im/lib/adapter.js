@@ -946,6 +946,10 @@ export class DshImAdapter {
     return { deleted: deleted.length, errors }
   }
 
+  async recallMessages(ref, messageIds = []) {
+    return this.deleteMessages(ref, messageIds)
+  }
+
   async groupAction(chatId, action, args = {}) {
     const { bot, address } = await this.#qqGroupContext(chatId)
     const base = `/v2/groups/${encodeURIComponent(address.id)}`
