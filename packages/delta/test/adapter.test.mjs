@@ -61,6 +61,11 @@ class FakeRpc extends EventEmitter {
       }
       case 'markseen_msgs': return null
       case 'send_chat_typing': return null
+      case 'get_message': {
+        const id = params[1]
+        return this.messages.find((item) => item.id === id) || null
+      }
+      case 'download_full_message': return null
       case 'get_message_files': return []
       case 'get_contacts': return this.contacts
       case 'delete_contact': {
@@ -144,15 +149,19 @@ test('inbound Delta message reaches the core and the reply is sent', async () =>
 })
 
 test('Delta attachments clear dc.db-blobs after landing in the workspace', async () => {
-  const { core, adapter, rpc } = await setup({ messages: [incoming(501, '看这个')] })
+  const fileMessage = { ...incoming(501, '看这个'), fileName: 'picture.bin' }
+  const { core, adapter, rpc } = await setup({ messages: [fileMessage] })
   const blobDir = path.join(adapter.dataDir, 'rpc', 'b0eba31d-f0b8-4b82-be57-9d427aa57883', 'dc.db-blobs')
   fs.mkdirSync(blobDir, { recursive: true })
   const blob = path.join(blobDir, 'picture.bin')
   fs.writeFileSync(blob, 'picture')
   const originalCall = rpc.call.bind(rpc)
   rpc.call = async (method, params = []) => {
-    if (method === 'get_message_files' && params[1] === 501) return [{ file: blob, fileName: 'picture.bin' }]
-    if (method === 'download_full') return null
+    if (method === 'download_full_message' && params[1] === 501) {
+      rpc.calls.push([method, params])
+      return null
+    }
+    if (method === 'get_message' && params[1] === 501) return { ...fileMessage, file: blob, fileName: 'picture.bin' }
     return originalCall(method, params)
   }
   await adapter.start()
@@ -162,9 +171,41 @@ test('Delta attachments clear dc.db-blobs after landing in the workspace', async
     await waitFor(() => fs.existsSync(path.join(
       core.personDir(conv.personId), 'workspace', 'inbox', 'picture.bin',
     )))
-    assert.match(conv.history.find((item) => item.role === 'friend')?.text || '', /picture\.bin/)
+    await waitFor(() => /picture\.bin/.test(conv.history.find((item) => item.role === 'friend')?.text || ''))
+    assert.ok(rpc.calls.some(([method]) => method === 'download_full_message'), 'downloads the full message before reading its file')
     assert.equal(fs.existsSync(blob), false, 'the Delta download blob must be removed after copying')
     assert.equal(fs.existsSync(path.join(adapter.dataDir, 'inbox', '501-picture.bin')), false, 'the adapter inbox copy is removed after landing')
+  } finally {
+    await adapter.stop()
+    await core.stop()
+  }
+})
+
+test('group attachments also land in the sender workspace inbox', async () => {
+  const fileMessage = { ...incoming(502, '看这个'), fileName: 'group.bin' }
+  const { core, adapter, rpc } = await setup({ messages: [fileMessage], group: true })
+  const blobDir = path.join(adapter.dataDir, 'rpc', 'b0eba31d-f0b8-4b82-be57-9d427aa57883', 'dc.db-blobs')
+  fs.mkdirSync(blobDir, { recursive: true })
+  const blob = path.join(blobDir, 'group.bin')
+  fs.writeFileSync(blob, 'group-picture')
+  const originalCall = rpc.call.bind(rpc)
+  rpc.call = async (method, params = []) => {
+    if (method === 'download_full_message' && params[1] === 502) return null
+    if (method === 'get_message' && params[1] === 502) return { ...fileMessage, file: blob, fileName: 'group.bin' }
+    return originalCall(method, params)
+  }
+  await adapter.start()
+  try {
+    await waitFor(() => core.conversation('delta-chat', '42')?.history?.some((item) => item.role === 'friend' && item.personId))
+    const conv = core.conversation('delta-chat', '42')
+    const entry = conv.history.find((item) => item.role === 'friend')
+    assert.ok(entry?.personId)
+    await waitFor(() => fs.existsSync(path.join(
+      core.personDir(entry.personId), 'workspace', 'inbox', 'group.bin',
+    )))
+    assert.ok(fs.existsSync(path.join(
+      core.personDir(conv.personId), 'workspace', 'inbox', 'group.bin',
+    )), 'the group workspace keeps a readable copy for the group agent')
   } finally {
     await adapter.stop()
     await core.stop()

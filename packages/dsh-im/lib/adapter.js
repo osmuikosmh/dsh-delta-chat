@@ -415,7 +415,7 @@ export class DshImAdapter {
       '- Text and media attachments (pictures, files, voice and video when the platform supports sending them) are carried by this bridge; typing indicators, read receipts and contacts are unavailable.',
       '- In group chats, write a real mention as [@<personId>] using the id shown in [Members]; the bridge resolves it to a platform mention. Do not write raw @names or invent ids.',
       '- ouk_rpc reaches this transport directly: status, chat, members, native history and message reads are open to everyone; raw sends are owner-only. Send rich DSH IM elements (including buttons when the platform enables them) as JSON fragments.',
-      '- In QQ groups you can use ouk_message_recall to recall messages and ouk_group_admin for join requests, member mutes and removing members; the QQ bot must be a group admin and the platform must grant those capabilities.',
+      '- In groups you can try ouk_message_recall for your own messages and, with permission, ouk_unsend from="others"/"any" or ouk_message_recall messageId to moderate someone else\'s message; use ouk_group_admin for join requests, member mutes and removing members. The bot must have the platform role and capability; QQ only lets a bot recall its own messages, while group admin actions such as mutes and removals are supported by QQ when the bot is an admin.',
       '- Your replies are sent back through the same DSH IM chat.',
     ].join('\n')
     this.rpcHelp = [

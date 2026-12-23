@@ -8,6 +8,7 @@ import { tempDir } from '../../../test/tmp.mjs'
 const { OukCore } = await import('../../../lib/core.js')
 const { Engine } = await import('../../../lib/engine.js')
 const { DshImAdapter, toOukEvent } = await import('../lib/adapter.js')
+const { createDshImTools } = await import('../lib/tools.js')
 const { apply, name } = await import('../index.js')
 const { drain } = await import('../../../test/adapters/loopback.mjs')
 
@@ -856,7 +857,7 @@ test('QQ group admin calls the official v2 join, mute and remove endpoints', asy
   await core.stop()
 })
 
-test('DSH IM tools resolve the current chat and reject non-owner calls', async () => {
+test('DSH IM tools resolve the current chat and let the platform gate permissions', async () => {
   const deleted = []
   const actions = []
   const conversation = {
@@ -891,11 +892,11 @@ test('DSH IM tools resolve the current chat and reject non-owner calls', async (
   assert.equal(actions[0].chatId, 'qq:100|g1')
 
   core.isOwnerExecution = () => false
-  assert.equal((await recall.execute({ count: 1 }, exec)).ok, false)
-  assert.equal((await admin.execute({ action: 'join_requests' }, exec)).ok, false)
+  assert.equal((await recall.execute({ count: 1 }, exec)).ok, true)
+  assert.equal((await admin.execute({ action: 'join_requests' }, exec)).ok, true)
 })
 
-test('the DSH IM plugin registers its owner-only QQ tools', () => {
+test('the DSH IM plugin registers its QQ tools', () => {
   const registered = []
   const core = {
     audit() {},
@@ -1152,5 +1153,44 @@ test('DSH IM RPC reads the current chat and sends raw button fragments', async (
   assert.equal(core.person(member.personId).isBot, true)
   im.members = async () => { throw new Error('no permission to perform this request') }
   await assert.rejects(() => adapter.rpcCall('members', [], context), /11253/)
+  await core.stop()
+})
+
+test('DSH IM recall and group admin tools are not owner-gated and accept member names', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-tools-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const groupChat = 'qq:100|group:g-tools'
+  const group = core.ensureGroup({ adapterId: 'dsh-im', chatId: groupChat, name: '工具群' })
+  const conversation = core.ensureConversation({ adapterId: 'dsh-im', chatId: groupChat, personId: group.id, name: '工具群' })
+  core.syncGroupMembers(group, {
+    adapterId: 'dsh-im',
+    members: [
+      { id: 'openid-XiaoHong', name: '小红', address: 'openid-xiaohong' },
+      { id: 'openid-XiaoMing', name: '小明', address: 'openid-xiaoming' },
+    ],
+  })
+  conversation.history.push({ role: 'me', text: '我说的', messageId: 'm-1', seq: 1 })
+  conversation.history.push({ role: 'friend', name: '小红', text: '她说的', messageId: 'f-1', seq: 2 })
+  const calls = []
+  const transport = {
+    async recallMessages(chat, ids) {
+      calls.push({ kind: 'recall', chat, ids })
+      return { deleted: ids.length, errors: [] }
+    },
+    async groupAction(chat, action, args) {
+      calls.push({ kind: 'admin', chat, action, args })
+      return { ok: true }
+    },
+  }
+  const tools = Object.fromEntries(createDshImTools({ adapter: transport, core }).map((tool) => [tool.name, tool]))
+  const recall = await tools.ouk_message_recall.execute({ chatId: groupChat, from: 'others' }, {})
+  assert.equal(recall.ok, true)
+  assert.deepEqual(calls[0], { kind: 'recall', chat: { chatId: groupChat }, ids: ['f-1'] })
+  assert.equal(conversation.history.some((entry) => entry.messageId === 'f-1'), false)
+  const kick = await tools.ouk_group_admin.execute({ chatId: groupChat, action: 'kick', member: '小红' }, {})
+  assert.equal(kick.ok, true)
+  assert.equal(calls[1].kind, 'admin')
+  assert.deepEqual(calls[1].args.memberOpenIds, ['openid-XiaoHong'])
   await core.stop()
 })

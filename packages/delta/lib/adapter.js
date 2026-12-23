@@ -518,7 +518,7 @@ export class DeltaChatAdapter {
     }
 
     const isGroup = fullChat?.chatType === 'Group' || (Array.isArray(fullChat?.contactIds) && fullChat.contactIds.length > 1)
-    const attachments = await this.#receiveAttachments(messageId, sender)
+    const attachments = await this.#receiveAttachments(messageId, sender, message)
     const text = this.#describe(message, attachments)
     if (!text) return null
     const quote = this.#quoteOf(message)
@@ -661,34 +661,33 @@ export class DeltaChatAdapter {
     return Array.isArray(raw) ? raw.filter((id) => typeof id === 'number') : []
   }
 
-  async #receiveAttachments(messageId, address) {
+  async #receiveAttachments(messageId, address, message = null) {
     // The core lands attachments into the sender's workspace; here we only
     // download to a temp dir inside the adapter's own data directory.
     const dir = path.join(this.dataDir, 'inbox')
     await fsp.mkdir(dir, { recursive: true })
-    let files = []
-    try { files = await this.rpc.call('get_message_files', [this.accountId, messageId], { timeoutMs: 60_000 }) } catch { files = [] }
+    if (!message?.fileName && !message?.file) return []
     const landed = []
     const blobs = new Set()
     const rpcDir = path.resolve(this.dataDir, 'rpc')
-    for (const file of Array.isArray(files) ? files : []) {
-      const name = path.basename(String(file?.fileName || file?.file || `file-${messageId}`))
+    let current = message
+    try {
+      await this.rpc.call('download_full_message', [this.accountId, messageId], { timeoutMs: 120_000 })
+      const refreshed = await this.rpc.call('get_message', [this.accountId, messageId], { timeoutMs: 20_000 })
+      if (refreshed && typeof refreshed === 'object') current = refreshed
+      const source = String(current?.file || '')
+      const name = path.basename(String(current?.fileName || (source ? path.basename(source) : '') || `file-${messageId}`))
       const target = path.join(dir, `${messageId}-${name}`)
-      try {
-        await this.rpc.call('download_full', [this.accountId, messageId], { timeoutMs: 120_000 })
-        const source = String(file?.file || '')
-        if (source && fs.existsSync(source)) await fsp.copyFile(source, target)
-        else if (fs.existsSync(target)) { /* already downloaded */ }
-        if (fs.existsSync(target)) {
-          landed.push({ path: target, name, size: fs.statSync(target).size, removeAfterLand: true })
-          const sourcePath = source ? path.resolve(source) : ''
-          if (sourcePath && sourcePath.startsWith(rpcDir + path.sep) && path.basename(path.dirname(sourcePath)) === 'dc.db-blobs') {
-            blobs.add(sourcePath)
-          }
+      if (source && fs.existsSync(source)) await fsp.copyFile(source, target)
+      if (fs.existsSync(target)) {
+        landed.push({ path: target, name, size: fs.statSync(target).size, removeAfterLand: true })
+        const sourcePath = source ? path.resolve(source) : ''
+        if (sourcePath && sourcePath.startsWith(rpcDir + path.sep) && path.basename(path.dirname(sourcePath)) === 'dc.db-blobs') {
+          blobs.add(sourcePath)
         }
-      } catch (error) {
-        this.core.audit('adapter.delta.attachment_failed', { messageId, name, error: cleanError(error) })
       }
+    } catch (error) {
+      this.core.audit('adapter.delta.attachment_failed', { messageId, error: cleanError(error) })
     }
     for (const source of blobs) {
       await fsp.unlink(source).catch(() => {})

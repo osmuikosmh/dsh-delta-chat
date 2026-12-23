@@ -20,10 +20,6 @@ function targetChatId(core, args, exec) {
   return ''
 }
 
-function isOwner(core, exec) {
-  return Boolean(core.isOwnerExecution?.(exec))
-}
-
 function formatResult(result) {
   if (typeof result === 'string') return result
   try {
@@ -37,8 +33,31 @@ function memberIds(args) {
   const values = []
   if (Array.isArray(args.memberOpenIds)) values.push(...args.memberOpenIds)
   if (Array.isArray(args.members)) values.push(...args.members)
-  if (args.memberOpenId) values.push(args.memberOpenId)
+  for (const key of ['memberOpenId', 'member']) {
+    if (args[key]) values.push(args[key])
+  }
   return [...new Set(values.map((value) => String(value || '').trim()).filter(Boolean))]
+}
+
+function resolveMemberOpenIds(core, chatId, values) {
+  let members = []
+  try {
+    const conversation = chatId ? core.conversation('dsh-im', chatId) : null
+    const group = conversation?.personId ? core.person(conversation.personId) : null
+    members = Array.isArray(group?.members) ? group.members : []
+  } catch {}
+  return values.map((value) => {
+    const wanted = String(value || '').trim().toLowerCase()
+    const named = (member) => {
+      let person = null
+      try { person = member?.personId ? core.person(member.personId) : null } catch {}
+      return [member?.externalId, member?.personId, member?.address, member?.name, person?.name]
+    }
+    const exact = members.find((member) => named(member).some((part) => String(part || '').trim().toLowerCase() === wanted))
+    const partial = exact || members.find((member) => named(member).some((part) => part && String(part).toLowerCase().includes(wanted)))
+    const member = partial
+    return member ? String(member.externalId || member.address || member.personId || value) : String(value)
+  }).filter(Boolean)
 }
 
 export function createDshImTools({ adapter, core }) {
@@ -46,11 +65,14 @@ export function createDshImTools({ adapter, core }) {
 
   const recall = {
     name: 'ouk_message_recall',
-    description: '撤回 DSH IM 会话里已经发出的消息。默认撤回当前会话最近一条自己发出的消息；也可以传 messageId。QQ 官方机器人通常只能撤回自己 2 分钟内的消息，需要平台开启撤回能力。',
+    description: '撤回 DSH IM 会话里的消息。默认撤回当前会话最近一条自己发出的消息；from="others" 可选择别人消息，name 可按发送者过滤，messageId 可指定任意消息。撤回别人的消息需要当前机器人有平台权限（例如 QQ 群管理员），平台不支持或拒绝时会返回错误。',
     parameters: {
       type: 'object',
       properties: {
-        count: { type: 'integer', minimum: 1, maximum: 20, description: '没有 messageId 时要撤回最近几条自己发出的消息，默认 1' },
+        count: { type: 'integer', minimum: 1, maximum: 20, description: '没有 messageId 时要撤回最近几条匹配的消息，默认 1' },
+        ago: { type: 'integer', minimum: 0, maximum: 20, description: '先从最近匹配的消息里跳过几条，默认 0' },
+        from: { type: 'string', enum: ['me', 'others', 'any'], description: '选择谁的消息，默认 me；有权限时可用 others/any 管理群聊' },
+        name: { type: 'string', description: '可选发送者名字，匹配别人消息时使用' },
         messageId: { type: 'string', description: '要撤回的消息 ID（Ouk 历史里的 messageId 或平台消息 ID）' },
         chatId: { type: 'string', description: 'DSH IM 会话 key；默认当前会话' },
       },
@@ -58,7 +80,6 @@ export function createDshImTools({ adapter, core }) {
     },
     output: { schema: OUTPUT_SCHEMA, render },
     async execute(args = {}, exec) {
-      if (!isOwner(core, exec)) return { ok: false, text: '只有主人可以撤回消息。' }
       let chatId = targetChatId(core, args, exec)
       let ids = []
       if (args.messageId) {
@@ -72,17 +93,30 @@ export function createDshImTools({ adapter, core }) {
         }
       } else {
         const conversation = chatId ? core.conversation('dsh-im', chatId) : null
+        const from = ['me', 'others', 'any'].includes(args.from) ? args.from : 'me'
+        const wantedName = String(args.name || '').trim().toLowerCase()
+        let pool = (conversation?.history || []).filter((entry) => entry.messageId)
+        if (from === 'me') pool = pool.filter((entry) => entry.role === 'me')
+        else if (from === 'others') pool = pool.filter((entry) => entry.role !== 'me')
+        if (wantedName) pool = pool.filter((entry) => entry.role !== 'me' && String(entry.name || '').trim().toLowerCase() === wantedName)
         const count = Math.min(20, Math.max(1, Number(args.count) || 1))
-        ids = (conversation?.history || [])
-          .filter((entry) => entry.role === 'me' && entry.messageId)
-          .slice(-count)
-          .map((entry) => String(entry.messageId))
+        const ago = Math.min(20, Math.max(0, Math.floor(Number(args.ago) || 0)))
+        ids = pool.slice(0, Math.max(0, pool.length - ago)).slice(-count).map((entry) => String(entry.messageId))
       }
       if (!chatId) return { ok: false, text: '不知道撤回哪个 DSH IM 会话里的消息' }
       if (!ids.length) return { ok: false, text: '这个会话里没有找到可撤回的消息 ID' }
       try {
-        const result = await act().deleteMessages({ chatId }, ids)
+        const transport = act()
+        const recallFn = typeof transport.recallMessages === 'function' ? transport.recallMessages.bind(transport) : transport.deleteMessages.bind(transport)
+        const result = await recallFn({ chatId }, ids)
         const failed = result.errors || []
+        const failedIds = new Set(failed.map((item) => String(item.messageId)))
+        const removed = new Set(ids.filter((id) => !failedIds.has(id)))
+        const conversation = core.conversation('dsh-im', chatId)
+        if (conversation && removed.size) {
+          conversation.history = (conversation.history || []).filter((entry) => !removed.has(String(entry.messageId)))
+          await core.save?.()
+        }
         const text = `已撤回 ${result.deleted || 0} 条${failed.length ? `，失败 ${failed.length} 条：${failed.map((item) => `${item.messageId}: ${item.error}`).join('；')}` : ''}`
         return { ok: failed.length === 0, text }
       } catch (error) {
@@ -103,6 +137,8 @@ export function createDshImTools({ adapter, core }) {
         },
         memberOpenId: { type: 'string', description: '单个群成员 openid（审批/禁言/移除）' },
         memberOpenIds: { type: 'array', items: { type: 'string' }, description: '多个群成员 openid（禁言/移除，单次最多 20 个）' },
+        member: { type: 'string', description: '群成员名字、personId 或 openid；比 openid 更好记' },
+        members: { type: 'array', items: { type: 'string' }, description: '多个群成员名字、personId 或 openid' },
         joinRequestId: { type: 'string', description: '入群申请 ID，审批时回传' },
         reason: { type: 'string', description: '拒绝入群的理由' },
         blacklist: { type: 'boolean', description: '拒绝入群时是否同时加入群黑名单' },
@@ -118,14 +154,22 @@ export function createDshImTools({ adapter, core }) {
     },
     output: { schema: OUTPUT_SCHEMA, render },
     async execute(args = {}, exec) {
-      if (!isOwner(core, exec)) return { ok: false, text: '只有主人可以管理 QQ 群。' }
       const chatId = targetChatId(core, args, exec)
       if (!chatId) return { ok: false, text: '不知道管理哪个 DSH IM 群聊' }
-      if ((args.action === 'approve_join' || args.action === 'decline_join' || args.action === 'mute' || args.action === 'unmute' || args.action === 'kick') && !memberIds(args).length) {
-        return { ok: false, text: '要给群成员 openid（memberOpenId 或 memberOpenIds）' }
+      const requested = memberIds(args)
+      const openIds = resolveMemberOpenIds(core, chatId, requested)
+      if ((args.action === 'approve_join' || args.action === 'decline_join' || args.action === 'mute' || args.action === 'unmute' || args.action === 'kick') && !openIds.length) {
+        return { ok: false, text: '要给群成员（member/members 或 openid）' }
       }
+      const callArgs = { ...args }
+      if (openIds.length) {
+        callArgs.memberOpenId = openIds[0]
+        callArgs.memberOpenIds = openIds
+      }
+      delete callArgs.member
+      delete callArgs.members
       try {
-        const result = await act().groupAction(chatId, String(args.action || ''), args)
+        const result = await act().groupAction(chatId, String(args.action || ''), callArgs)
         return { ok: true, text: formatResult(result) }
       } catch (error) {
         return { ok: false, text: String(error?.message || error) }

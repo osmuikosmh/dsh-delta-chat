@@ -927,3 +927,26 @@ test('group chats are exposed on the user page with editable group memory', asyn
   assert.equal(fs.existsSync(core.personDir(group.id)), false)
   await core.stop()
 })
+
+test('person tags API stores short labels and rejects punctuation', async () => {
+  const home = tempDir('ouk-api-tags-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  const handler = web.handler('/dsh-ouk/api')
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'tag@b', name: 'T' })
+  const post = (body) => request(handler, { method: 'POST', body })
+
+  const saved = await post({ action: 'savePersonTags', personId: person.personId, tags: ['学生', '喜欢猫', '学生'] })
+  assert.equal(saved.code, 200)
+  assert.deepEqual(core.person(person.personId).tags, ['学生', '喜欢猫'])
+  const state = await request(handler)
+  assert.deepEqual(state.body.people.find((item) => item.id === person.personId).tags, ['学生', '喜欢猫'])
+
+  const bad = await post({ action: 'savePersonTags', personId: person.personId, tags: ['喜欢,猫'] })
+  assert.equal(bad.code, 400)
+  assert.deepEqual(core.person(person.personId).tags, ['学生', '喜欢猫'])
+  await core.stop()
+})

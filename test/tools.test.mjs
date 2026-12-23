@@ -112,7 +112,7 @@ test('ouk_say honors silence and marker lines instead of sending them', async ()
   await core.stop()
 })
 
-test('ouk_unsend recalls only the assistant own recent messages', async () => {
+test('ouk_unsend recalls own messages and other messages when permitted', async () => {
   const { core, adapter, conversation, ctx, exec } = await setup()
   const unsend = ctx.toolsMap.get('ouk_unsend')
   await core.outbound.say(conversation, ['第一句', '第二句', '第三句'])
@@ -133,10 +133,14 @@ test('ouk_unsend recalls only the assistant own recent messages', async () => {
   assert.equal(conversation.history.some((item) => item.text === '别人插话'), true)
 
   const before = adapter.recalled.length
-  const denied = await unsend.execute({ messageId: 'friend-1' }, exec)
-  assert.equal(denied.ok, false)
-  assert.equal(adapter.recalled.length, before)
-  assert.equal(conversation.history.some((item) => item.text === '别人插话'), true)
+  const moderated = await unsend.execute({ messageId: 'friend-1' }, exec)
+  assert.equal(moderated.ok, true)
+  assert.equal(adapter.recalled.length, before + 1)
+  assert.equal(conversation.history.some((item) => item.text === '别人插话'), false)
+
+  conversation.history.push({ role: 'friend', name: '甲', text: '甲插话', messageId: 'friend-2', seq: 100 })
+  assert.equal((await unsend.execute({ from: 'others', name: '甲' }, exec)).ok, true)
+  assert.equal(conversation.history.some((item) => item.text === '甲插话'), false)
 
   assert.equal((await unsend.execute({ count: 20 }, exec)).ok, true)
   assert.equal(conversation.history.some((item) => item.role === 'me' && item.text === '第一句'), false)
@@ -269,4 +273,27 @@ test('transcripts show a quote and the files that came with a message', async ()
   assert.match(text, /quoting 我: 昨天的图/)
   assert.match(text, /files: cat\.jpg/)
   assert.match(text, /工具机器人 \[bot\]: 我可以查天气/)
+})
+
+test('ouk_tag stores short labels and rejects punctuation', async () => {
+  const { core, conversation, ctx, exec } = await setup()
+  const tag = ctx.toolsMap.get('ouk_tag')
+  const resolved = core.resolvePerson({ adapterId: 'loopback', address: 'tag@x', name: '小明' })
+  conversation.personId = resolved.personId
+  const person = core.person(resolved.personId)
+  const added = await tag.execute({ action: 'add', tags: ['学生', '喜欢猫'] }, exec)
+  assert.equal(added.ok, true)
+  assert.deepEqual(person.tags, ['学生', '喜欢猫'])
+  const { buildPromptMemory } = await import('../lib/memory-ops.js')
+  assert.match(buildPromptMemory({ person }).text, /\[Tags\] 学生, 喜欢猫/)
+  await tag.execute({ action: 'remove', tag: '学生' }, exec)
+  assert.deepEqual(person.tags, ['喜欢猫'])
+  const bad = await tag.execute({ action: 'add', tag: '喜欢,猫' }, exec)
+  assert.equal(bad.ok, false)
+  assert.deepEqual(person.tags, ['喜欢猫'])
+  const tooLong = await tag.execute({ action: 'add', tag: 'x'.repeat(17) }, exec)
+  assert.equal(tooLong.ok, false)
+  const listed = await tag.execute({ action: 'list' }, exec)
+  assert.match(listed.text, /喜欢猫/)
+  await core.stop()
 })

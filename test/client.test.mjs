@@ -226,8 +226,8 @@ test('the core page offers DSH agent presets like the IM connector', () => {
   assert.match(source, /runAction\("saveConfig", \{ values: \{ agentPreset: value \|\| "" \} \}\)/)
   assert.match(source, /TEXTS\.agentPresetHint/)
   assert.match(source, /TEXTS\.agentPresetUnavailable/)
-  assert.match(source, /portal: false/)
-  assert.doesNotMatch(source, /portal: true/)
+  assert.match(source, /portal: true/)
+  assert.doesNotMatch(source, /portal: false/)
 })
 
 test('memory tab shows merged source users and labels each source transcript', () => {
