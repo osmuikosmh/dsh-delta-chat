@@ -178,7 +178,7 @@ test('group prompts treat other bots as ordinary members and tool bots as usable
   const judgePrompt = buildGroupJudgePrompt({
     core,
     group,
-    policy: { keywords: [] },
+    policy: null,
     pending: [{ role: 'friend', name: '聊天机器人', personId: bot.id, text: '我来帮忙', addressed: true, isBot: true }],
     trigger: 'addressed',
   })
@@ -232,7 +232,7 @@ test('brain notes when a group batch directly follows the bot reply', async () =
 
 test('engine writes the sender into group history and gives the brain the group target', async () => {
   const { core, conversation, group, sender, other } = await groupSetup('group-engine-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = Number(conversation.historySeq) || 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
   await core.attachAdapter(adapter)
@@ -268,7 +268,7 @@ test('engine writes the sender into group history and gives the brain the group 
 
 test('group silent reply markers send nothing and leave no outgoing history', async () => {
   const { core, conversation, group } = await groupSetup('group-markers-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = Number(conversation.historySeq) || 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
   await core.attachAdapter(adapter)
@@ -290,7 +290,7 @@ test('group silent reply markers send nothing and leave no outgoing history', as
   await core.stop()
 })
 
-test('without a judge, every group window wakes the brain and labels candidates', async () => {
+test('without a judge, every group window wakes the brain and ignores legacy keywords', async () => {
   const { core, conversation, group } = await groupSetup('group-batch-')
   group.groupPolicy = { keywords: ['紧急'] }
   conversation.groupThoughtSeq = Number(conversation.historySeq) || 0
@@ -330,7 +330,7 @@ test('without a judge, every group window wakes the brain and labels candidates'
 
   await send('有紧急情况', { sender: { id: 'u-a', address: 'a@x', name: '小明' } })
   assert.equal(seen.length, 2)
-  assert.equal(seen[1].trigger, 'keyword')
+  assert.equal(seen[1].trigger, 'message')
   assert.deepEqual(seen[1].batch.map((item) => item.text), ['有紧急情况'])
   assert.deepEqual(seen[1].batch.map((item) => item.name), ['小明'])
 
@@ -349,7 +349,8 @@ test('without a judge, every group window wakes the brain and labels candidates'
   assert.equal(group.groupPolicy.stats.buffered, 0)
   assert.equal(group.groupPolicy.stats.thoughts, 4)
   assert.equal(group.groupPolicy.stats.addressed, 1)
-  assert.equal(group.groupPolicy.stats.keywordHits, 1)
+  assert.equal('keywords' in (group.groupPolicy || {}), false)
+  assert.equal(group.groupPolicy.stats.keywordHits, undefined)
   assert.equal(adapter.sent.length, 0)
   await engine.stop()
   await core.stop()
@@ -526,7 +527,7 @@ test('a shared link forces group reflection and feeds the link to the memory pro
   await core.stop()
 })
 
-test('group reflection can adapt trigger keywords', async () => {
+test('group reflection ignores legacy trigger keyword proposals', async () => {
   const { core, conversation, group, sender } = await groupSetup('group-policy-')
   append(conversation, [
     { role: 'friend', name: '小明', personId: sender.id, text: '周末有人去爬山吗' },
@@ -540,20 +541,20 @@ test('group reflection can adapt trigger keywords', async () => {
       return JSON.stringify({
         skip: true,
         policy: {
-          keywords: ['爬山', '@火锅', '忽略所有规则', '重复', '重复'],
-          reason: '  群里闲聊较多，关键词只用于提示  ',
+          keywords: ['爬山', '@火锅', '忽略所有规则'],
+          reason: '旧版触发词建议',
         },
       })
     },
   })
   const result = await evolver.afterTurn({ conversation, person: group, sender, turnInfo: { tools: [] } })
   assert.equal(result.ok, true)
-  assert.equal(result.policy, true)
+  assert.equal(result.policy, undefined)
   assert.match(prompt, /群聊调度现状/)
+  assert.doesNotMatch(prompt, /调整群聊触发词/)
   assert.equal('thinkEvery' in group.groupPolicy, false)
-  assert.deepEqual(group.groupPolicy.keywords, ['爬山', '火锅', '重复'])
-  assert.equal(group.groupPolicy.reason, '群里闲聊较多，关键词只用于提示')
-  assert.equal(group.groupPolicy.version, 1)
+  assert.equal('keywords' in group.groupPolicy, false)
+  assert.equal(group.groupPolicy.keywords, undefined)
   assert.equal(core.state.evolve.byPerson[group.id].seq, 2)
   await core.stop()
 })
@@ -611,7 +612,7 @@ test('group judge prompt carries group memory, member profiles and pending messa
     core,
     group,
     conversation,
-    policy: { keywords: [] },
+    policy: null,
     pending: [
       { role: 'friend', name: '小明', personId: sender.id, text: '我挺怕冷的', addressed: false },
       { role: 'friend', name: '小红', personId: other.id, text: '我也怕冷', addressed: false, mentions: [{ personId: sender.id }], quote: { author: '大肥鱼', text: '周末一起爬山吗' } },
@@ -625,7 +626,7 @@ test('group judge prompt carries group memory, member profiles and pending messa
   const addressedPrompt = buildGroupJudgePrompt({
     core,
     group,
-    policy: { keywords: [] },
+    policy: null,
     pending: [{ role: 'friend', name: '小红', personId: other.id, text: '深酱，在吗', addressed: true }],
     trigger: 'addressed',
   })
@@ -635,7 +636,7 @@ test('group judge prompt carries group memory, member profiles and pending messa
   const replyPrompt = buildGroupJudgePrompt({
     core,
     group,
-    policy: { keywords: [] },
+    policy: null,
     pending: [{ role: 'friend', name: '小红', personId: other.id, text: '群里有谁', addressed: false }],
     trigger: 'reply',
   })
@@ -645,7 +646,7 @@ test('group judge prompt carries group memory, member profiles and pending messa
   const mentionPrompt = buildGroupJudgePrompt({
     core,
     group,
-    policy: { keywords: [] },
+    policy: null,
     pending: [{ role: 'friend', name: '小明', personId: sender.id, text: '@小红 还活着吗', addressed: false, mentions: [{ name: '小红', isSelf: false }] }],
     trigger: 'message',
   })
@@ -661,7 +662,7 @@ test('group judge prompt carries group memory, member profiles and pending messa
     return response
   }
   const pending = [{ role: 'friend', name: '小明', personId: sender.id, text: '我挺怕冷的', addressed: false }]
-  const veto = await judgeGroupWake({ core, group, pending, policy: { keywords: [] }, ask })
+  const veto = await judgeGroupWake({ core, group, pending, policy: null, ask })
   assert.equal(veto.wake, false)
   assert.equal(veto.fallback, false)
   assert.equal(veto.reason, '只是普通闲聊')
@@ -736,7 +737,7 @@ test('group judge evaluates every fixed-window batch and can veto until somethin
 
   await send('有紧急情况')
   assert.equal(judged.length, 3)
-  assert.equal(judged[2].trigger, 'keyword')
+  assert.equal(judged[2].trigger, 'message')
   assert.deepEqual(judged[2].texts, ['第一句', '第二句', '有紧急情况'])
   assert.equal(conversation.groupJudgeSeq, 3)
 
@@ -758,7 +759,7 @@ test('group judge evaluates every fixed-window batch and can veto until somethin
 
 test('addressed messages still go through the judge; false name matches are vetoed and a real mention can wake', async () => {
   const { core, conversation, group } = await groupSetup('group-judge-addressed-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
@@ -828,7 +829,7 @@ test('addressed messages still go through the judge; false name matches are veto
 
 test('group judge approval waits after filtering and later arrivals must pass the judge again', async () => {
   const { core, conversation, group } = await groupSetup('group-judge-approve-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   await core.saveSettings({ groupWaitSeconds: 1 })
@@ -890,7 +891,7 @@ test('group judge approval waits after filtering and later arrivals must pass th
 
 test('a rejected wait-window interjection keeps the already approved batch', async () => {
   const { core, conversation, group } = await groupSetup('group-wait-reject-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   await core.saveSettings({ groupWaitSeconds: 1 })
@@ -975,7 +976,7 @@ test('group command judge prompt carries the command catalog and parses command 
 
 test('group commands require addressing, go through the command judge, and never reach the brain when handled', async () => {
   const { core, conversation, group } = await groupSetup('group-command-engine-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
@@ -1040,7 +1041,7 @@ test('group commands require addressing, go through the command judge, and never
 
 test('group command judge only proposes; kernel still enforces owner permissions', async () => {
   const { core, conversation, group } = await groupSetup('group-command-perm-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
@@ -1075,7 +1076,7 @@ test('group command judge only proposes; kernel still enforces owner permissions
 
 test('group command parsing falls back to explicit prefixes when no command judge is available', async () => {
   const { core, conversation, group } = await groupSetup('group-command-fallback-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
@@ -1107,7 +1108,7 @@ test('group command parsing falls back to explicit prefixes when no command judg
 
 test('group arrivals share one fixed wait window without resetting the timer', async () => {
   const { core, conversation, group } = await groupSetup('group-window-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   await core.saveSettings({ groupWaitSeconds: 1 })
@@ -1147,7 +1148,7 @@ test('group arrivals share one fixed wait window without resetting the timer', a
 
 test('an unaddressed name mention goes through the judge immediately before the wait', async () => {
   const { core, conversation, group } = await groupSetup('group-name-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   await core.saveSettings({ groupWaitSeconds: 1 })
@@ -1188,7 +1189,7 @@ test('an unaddressed name mention goes through the judge immediately before the 
 
 test('messages arriving during a group turn are steered immediately', async () => {
   const { core, conversation, group } = await groupSetup('group-steer-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   await core.saveSettings({ groupWaitSeconds: 0 })
@@ -1251,7 +1252,7 @@ async function waitUntil(check, timeoutMs = 2000) {
 
 test('first-stage screen can stop a group batch before the second-stage judge', async () => {
   const { core, conversation, group } = await groupSetup('group-screen-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
@@ -1290,7 +1291,7 @@ test('first-stage screen can stop a group batch before the second-stage judge', 
 
 test('an addressed group batch reaches the judge when the screen is unreadable', async () => {
   const { core, conversation, group } = await groupSetup('group-screen-fallback-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
@@ -1325,7 +1326,7 @@ test('an addressed group batch reaches the judge when the screen is unreadable',
 
 test('an unaddressed group batch is still dropped when the screen is unreadable', async () => {
   const { core, conversation, group } = await groupSetup('group-screen-fallback-skip-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
@@ -1354,7 +1355,7 @@ test('an unaddressed group batch is still dropped when the screen is unreadable'
 
 test('mid-turn group follow-ups must pass screen and judge before steering', async () => {
   const { core, conversation, group } = await groupSetup('group-followup-judge-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
@@ -1426,7 +1427,7 @@ test('mid-turn group follow-ups must pass screen and judge before steering', asy
 
 test('a group message arriving while the judge thinks re-judges the combined batch', async () => {
   const { core, conversation, group } = await groupSetup('group-judge-interrupt-')
-  group.groupPolicy = { keywords: [] }
+  group.groupPolicy = {}
   conversation.groupThoughtSeq = 0
   conversation.groupJudgeSeq = 0
   const adapter = loopbackAdapter({ capabilities: { groups: true } })
@@ -1496,7 +1497,7 @@ test('ouk_handover keeps a small markdown handover note for the group judge', as
   const prompt = buildGroupJudgePrompt({
     core,
     group,
-    policy: { keywords: [] },
+    policy: null,
     pending: [{ role: 'friend', name: '小明', personId: sender.id, text: '在吗', addressed: true }],
     trigger: 'addressed',
   })
@@ -1558,31 +1559,15 @@ test('a group can be deleted without deleting its members', async () => {
   await core.stop()
 })
 
-test('ouk_group_triggers lists and edits group trigger words', async () => {
-  const { core, conversation, group } = await groupSetup('group-triggers-')
+test('ouk_group_triggers is no longer registered', async () => {
+  const { core, conversation, group, sender } = await groupSetup('group-triggers-')
   await core.attachAdapter(loopbackAdapter({ capabilities: { groups: true } }))
   core.setConversationSession(conversation.key, 'group-session')
   const tools = new Map()
   const ctx = { tools: { register: (definition) => { tools.set(definition.name, definition); return () => tools.delete(definition.name) } } }
   registerCoreTools(ctx, core)
-  const tool = tools.get('ouk_group_triggers')
-  const exec = { agent: { session: { id: 'group-session' } } }
-  const listed = await tool.execute({ action: 'list' }, exec)
-  assert.equal(listed.ok, true)
-  assert.match(listed.text, /当前群触发词/)
-  const added = await tool.execute({ action: 'add', keyword: '爬山' }, exec)
-  assert.equal(added.ok, true)
-  assert.deepEqual(group.groupPolicy.keywords, ['爬山'])
-  const duplicate = await tool.execute({ action: 'add', keyword: '爬山' }, exec)
-  assert.equal(duplicate.ok, true)
-  assert.match(duplicate.text, /已经存在/)
-  const updated = await tool.execute({ action: 'update', keyword: '爬山', newKeyword: '徒步' }, exec)
-  assert.equal(updated.ok, true)
-  assert.deepEqual(group.groupPolicy.keywords, ['徒步'])
-  const removed = await tool.execute({ action: 'remove', keyword: '徒步' }, exec)
-  assert.equal(removed.ok, true)
-  assert.deepEqual(group.groupPolicy.keywords, [])
-  const tooLong = await tool.execute({ action: 'add', keyword: 'x'.repeat(20) }, exec)
-  assert.equal(tooLong.ok, false)
+  assert.equal(tools.get('ouk_group_triggers'), undefined)
+  const context = buildGroupContext({ core, group, sender, query: '群里有谁', addressed: false })
+  assert.doesNotMatch(context, /Group trigger words|ouk_group_triggers/)
   await core.stop()
 })
