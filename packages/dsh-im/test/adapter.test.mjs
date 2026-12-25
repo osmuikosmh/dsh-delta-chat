@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -8,6 +9,7 @@ import { tempDir } from '../../../test/tmp.mjs'
 const { OukCore } = await import('../../../lib/core.js')
 const { Engine } = await import('../../../lib/engine.js')
 const { DshImAdapter, toOukEvent } = await import('../lib/adapter.js')
+const { IMAGE_UPLOAD_TARGET_BYTES } = await import('../lib/image-fit.js')
 const { createDshImTools } = await import('../lib/tools.js')
 const { apply, name } = await import('../index.js')
 const { drain } = await import('../../../test/adapters/loopback.mjs')
@@ -518,6 +520,43 @@ test('sendFile publishes media fragments with captions and data URLs', async () 
   await adapter.sendFile({ chatId: 'qq:100|c1' }, { path: image })
   assert.equal(sent[1].content.children[0].type, 'img')
   assert.equal(sent[1].content.children[0].attrs.alt, 'photo.png')
+  await core.stop()
+})
+
+test('sendFile shrinks oversized images before publishing them', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-fit-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const sent = []
+  const im = fakeIm({ sent })
+  const ctx = fakeCtx(im)
+  let called = null
+  const adapter = new DshImAdapter({
+    core,
+    ctx,
+    logger: quiet.logger,
+    imageShrinker: async (file, { outDir, targetBytes }) => {
+      called = { file, outDir, targetBytes }
+      await fsp.mkdir(outDir, { recursive: true })
+      const output = path.join(outDir, 'big.jpg')
+      await fsp.writeFile(output, Buffer.from([0xff, 0xd8, 0xff, 0xd9]))
+      return { path: output, name: 'big.jpg', mime: 'image/jpeg', bytes: 4 }
+    },
+  })
+  await core.attachAdapter(adapter)
+  const image = path.join(tempDir('ouk-dsh-im-big-'), 'big.png')
+  fs.writeFileSync(image, Buffer.alloc(IMAGE_UPLOAD_TARGET_BYTES + 1))
+  await adapter.sendFile({ chatId: 'qq:100|c1' }, { path: image, caption: '夜车' })
+  assert.equal(called.file, image)
+  assert.equal(called.targetBytes, IMAGE_UPLOAD_TARGET_BYTES)
+  assert.ok(called.outDir.startsWith(path.join(core.root, 'tmp')))
+  const message = sent[0].content
+  assert.equal(message.children[0].attrs.content, '夜车')
+  assert.equal(message.children[1].type, 'img')
+  assert.equal(message.children[1].attrs.alt, 'big.jpg')
+  assert.match(message.children[1].attrs.src, /^data:image\/jpeg;base64,/)
+  assert.equal(fs.existsSync(called.outDir), true)
+  assert.deepEqual(await fsp.readdir(called.outDir), [])
   await core.stop()
 })
 

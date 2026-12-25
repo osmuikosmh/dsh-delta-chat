@@ -3,6 +3,8 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import { IMAGE_UPLOAD_TARGET_BYTES, shrinkImage, shouldShrinkImage } from './image-fit.js'
+
 const MEMBER_TTL = 5 * 60_000
 const MISSING_MEMBER_TTL = 60_000
 const GROUP_NAME_TTL = 10 * 60_000
@@ -401,11 +403,12 @@ export function toOukEvent(event, members = [], options = {}) {
  * connected platforms), while Ouk remains the owner of people and memory.
  */
 export class DshImAdapter {
-  constructor({ core, ctx, config = {}, logger } = {}) {
+  constructor({ core, ctx, config = {}, logger, imageShrinker = shrinkImage } = {}) {
     this.core = core
     this.ctx = ctx
     this.config = config
     this.logger = logger
+    this.imageShrinker = imageShrinker
     this.id = 'dsh-im'
     this.displayName = 'DSH IM'
     this.capabilities = { files: true, mentions: true, typing: false, readReceipts: false, groups: true, contacts: false, rpc: true, reactions: false }
@@ -1116,33 +1119,62 @@ export class DshImAdapter {
     if (!im || typeof im.send !== 'function') throw new Error('DSH IM 服务不可用')
     const target = String(file || '')
     if (!target) throw new Error('没有要发送的文件路径')
-    const bytes = await fsp.readFile(target)
-    const name = path.basename(target)
-    const extension = path.extname(name).slice(1).toLowerCase()
-    const mime = MIME_BY_EXTENSION[extension] || 'application/octet-stream'
-    const src = `data:${mime};base64,${bytes.toString('base64')}`
-    let bot = null
-    try { bot = typeof im.bot === 'function' ? im.bot(chatId) : null } catch {}
-    const media = mediaElementFor(name, src, bytes.length)
-    const note = String(caption ?? '').trim()
-    const directory = this.#mentionDirectory(chatId)
-    let children = []
-    if (note) {
-      const content = mentionFragment(note, directory)
-      if (typeof content === 'string') {
-        children.push({ type: 'text', attrs: { content }, children: [] })
-      } else {
-        children.push(...content)
-      }
+    const originalName = path.basename(target)
+    let pathToSend = target
+    let name = originalName
+    let bytes = await fsp.readFile(target)
+    let extension = path.extname(name).slice(1).toLowerCase()
+    let mime = MIME_BY_EXTENSION[extension] || 'application/octet-stream'
+    const originalSize = bytes.length
+    let temporary = null
+    if (shouldShrinkImage({ mime, bytes: bytes.length })) {
+      const outDir = path.join(this.core.root || path.join(os.tmpdir(), 'ouk'), 'tmp', 'dsh-im-out')
+      const shrunk = await this.imageShrinker(pathToSend, { outDir, targetBytes: IMAGE_UPLOAD_TARGET_BYTES })
+      temporary = shrunk.path
+      pathToSend = shrunk.path
+      name = shrunk.name || `${path.parse(originalName).name}.jpg`
+      bytes = await fsp.readFile(pathToSend)
+      mime = shrunk.mime || 'image/jpeg'
+      this.core.audit?.('adapter.dsh_im.image_shrunk', {
+        chatId,
+        name: originalName,
+        before: originalSize,
+        after: bytes.length,
+      })
     }
-    const content = { type: 'message', attrs: {}, children: [...children, media] }
-    const fallbackNote = plainMentionText(note, directory)
-    const fallback = { type: 'message', attrs: {}, children: fallbackNote
-      ? [{ type: 'text', attrs: { content: fallbackNote }, children: [] }, media]
-      : [media] }
-    const options = replyTo ? { quote: replyTo } : this.#passiveReply(chatId, bot)
-    const result = await this.#sendWithMention(im, chatId, bot, content, fallback, options, containsMention(content))
-    this.core.audit?.('adapter.dsh_im.file', { chatId, name, size: bytes.length, mime })
-    return this.#sendResult(chatId, result)
+    try {
+      const src = `data:${mime};base64,${bytes.toString('base64')}`
+      let bot = null
+      try { bot = typeof im.bot === 'function' ? im.bot(chatId) : null } catch {}
+      const media = mediaElementFor(name, src, bytes.length)
+      const note = String(caption ?? '').trim()
+      const directory = this.#mentionDirectory(chatId)
+      let children = []
+      if (note) {
+        const content = mentionFragment(note, directory)
+        if (typeof content === 'string') {
+          children.push({ type: 'text', attrs: { content }, children: [] })
+        } else {
+          children.push(...content)
+        }
+      }
+      const content = { type: 'message', attrs: {}, children: [...children, media] }
+      const fallbackNote = plainMentionText(note, directory)
+      const fallback = { type: 'message', attrs: {}, children: fallbackNote
+        ? [{ type: 'text', attrs: { content: fallbackNote }, children: [] }, media]
+        : [media] }
+      const options = replyTo ? { quote: replyTo } : this.#passiveReply(chatId, bot)
+      const result = await this.#sendWithMention(im, chatId, bot, content, fallback, options, containsMention(content))
+      this.core.audit?.('adapter.dsh_im.file', {
+        chatId,
+        name,
+        size: bytes.length,
+        mime,
+        ...(temporary ? { originalName, originalSize } : {}),
+      })
+      return this.#sendResult(chatId, result)
+    } finally {
+      if (temporary) await fsp.rm(temporary, { force: true }).catch(() => {})
+    }
   }
 }
