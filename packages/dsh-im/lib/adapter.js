@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { IMAGE_UPLOAD_TARGET_BYTES, shrinkImage, shouldShrinkImage } from './image-fit.js'
+import { hasUnavailableQqCard, qqCardBlock, unavailableCardNote } from './qq-card.js'
 
 const MEMBER_TTL = 5 * 60_000
 const MISSING_MEMBER_TTL = 60_000
@@ -336,6 +337,9 @@ export function toOukEvent(event, members = [], options = {}) {
   if (selfMention) text = replaceMention(text, selfMention, event)
   text = decodeFaceTags(text, { hasImage: media.some((node) => node.kind === 'image') })
   if (!text.trim() && media.length) text = mediaSummary(media)
+  const cards = qqCardBlock(message)
+  if (cards) text = text.trim() ? `${text}\n\n${cards}` : cards
+  else if (hasUnavailableQqCard(message, text)) text = `${text}\n\n${unavailableCardNote()}`
   const rawQuote = message.quote && typeof message.quote === 'object' ? message.quote : null
   const quoteSender = rawQuote?.sender && typeof rawQuote.sender === 'object' ? rawQuote.sender : null
   const quotedSelf = Boolean(quoteSender && isSelfUser(quoteSender, event))
@@ -416,6 +420,7 @@ export class DshImAdapter {
       '- Messages arrive through DSH IM bots and channels (for example QQ or Lark). The platform of the current chat is named in the conversation header; each chat has a stable chat key.',
       '- Group chats carry whether you were addressed directly (including an @ or a reply quoting your own message); unaddressed messages are still delivered as context.',
       '- Text and media attachments (pictures, files, voice and video when the platform supports sending them) are carried by this bridge; typing indicators, read receipts and contacts are unavailable.',
+      '- QQ structured cards appear as [QQ 卡片] followed by <qq-card> XML with the fields the platform provided; if only a placeholder arrived, the card body is unavailable and must not be guessed.',
       '- In group chats, write a real mention as [@<personId>] using the id shown in [Members]; the bridge resolves it to a platform mention. Do not write raw @names or invent ids.',
       '- ouk_rpc reaches this transport directly: status, chat, members, native history and message reads are open to everyone; raw sends are owner-only. Send rich DSH IM elements (including buttons when the platform enables them) as JSON fragments.',
       '- In groups you can try ouk_message_recall for your own messages and, with permission, ouk_unsend from="others"/"any" or ouk_message_recall messageId to moderate someone else\'s message; use ouk_group_admin for join requests, member mutes and removing members. The bot must have the platform role and capability; QQ only lets a bot recall its own messages, while group admin actions such as mutes and removals are supported by QQ when the bot is an admin.',
