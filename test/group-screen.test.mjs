@@ -5,6 +5,7 @@ import test from 'node:test'
 import { tempDir } from './tmp.mjs'
 
 const { buildGroupScreenPrompt, judgeGroupScreen, GROUP_SCREEN_SYSTEM } = await import('../lib/group-screen.js')
+const { GROUP_JUDGE_SYSTEM } = await import('../lib/group-judge.js')
 
 const group = {
   id: 'g1',
@@ -31,11 +32,19 @@ test('first-stage screen prompt and allow decision', async () => {
   assert.equal(result.allow, true)
   assert.equal(result.fallback, false)
   assert.match(seen.prompt, /辱骂和脏话/)
-  assert.match(seen.prompt, /恶意刷屏/)
+  assert.match(seen.prompt, /针对 AI 的刷屏\/卡死企图/)
+  assert.match(seen.prompt, /不要因为 AI 之后可能群发或 @ 很多人而拒绝/)
   assert.match(seen.prompt, /大肥鱼，你在吗/)
   assert.equal(seen.options.purpose, 'ouk-group-screen')
   assert.ok(seen.options.signal instanceof AbortSignal)
   assert.equal(seen.options.maxTokens, 600)
+})
+
+test('group filters only reject incoming harassment, not what the AI may send', () => {
+  assert.match(GROUP_SCREEN_SYSTEM, /进来的消息是否给机器人造成骚扰或卡壳/)
+  assert.match(GROUP_SCREEN_SYSTEM, /用户要求 AI 去 @ 很多人、群发消息或执行外发任务/)
+  assert.match(GROUP_SCREEN_SYSTEM, /不要以“AI 会去骚扰别人”为理由拒绝/)
+  assert.match(GROUP_JUDGE_SYSTEM, /不要因为用户要求 AI 批量 @ 别人、群发消息、连续发送/)
 })
 
 test('first-stage screen rejects chatter, malformed answers and errors', async () => {
