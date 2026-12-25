@@ -37,6 +37,13 @@ Chat adapter. The 1.x monolith only exists in git history — do not reintroduce
   `~/.dsh/ouk/avatar.png`; adapters may implement `syncAvatar(file)` to apply it.
   The kernel checks its SHA256 on every settings save and calls `syncAvatar` when
   the file changed (including after `ouk_self` writes it).
+- **Fresh-install adapter switches:** on a brand-new Ouk data directory the two
+  bundled adapters (`delta-chat` and `dsh-im`) start **disabled**. They register
+  their factories and stay visible in Settings → 适配器, but are not instantiated
+  or started until the user enables them (`core.setAdapterEnabled(id, true)` or
+  the toggle). Do not assume an adapter is running just because its plugin
+  loaded, and enable it before debugging transport startup or tools. Existing
+  `state.json` files keep their saved on/off choice.
 - User deletion is always confirmed twice in the kernel. Adapters may implement
   optional `deleteUser({personId, name, identities, fingerprints})` to remove
   the contacts belonging to their own transport; return `{deleted, missing,

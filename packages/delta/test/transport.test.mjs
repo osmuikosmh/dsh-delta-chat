@@ -13,6 +13,7 @@ async function makeAdapter(calls = {}) {
   process.env.DSH_HOME = home
   const core = new OukCore({ logger: { warn() {} } })
   await core.start()
+  await core.setAdapterEnabled('delta-chat', true)
   const transports = [{ addr: 'me@relay-a.org' }, { addr: 'me@relay-b.org' }]
   const rpc = {
     transports,

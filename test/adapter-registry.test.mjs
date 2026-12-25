@@ -39,6 +39,35 @@ test('a transport registers a factory and the core owns the lifecycle', async ()
   await core.stop()
 })
 
+test('bundled adapters start disabled on a fresh install', async () => {
+  process.env.DSH_HOME = tempDir('ouk-fresh-adapters-')
+  const core = new OukCore({ logger: { warn() {} } })
+  const created = []
+  for (const id of ['delta-chat', 'dsh-im']) {
+    core.registerAdapter(id, async () => {
+      const adapter = loopbackAdapter({ id })
+      created.push(id)
+      return adapter
+    })
+  }
+  await core.start()
+  assert.equal(core.isAdapterEnabled('delta-chat'), false)
+  assert.equal(core.isAdapterEnabled('dsh-im'), false)
+  assert.equal(core.isAdapterEnabled('loopback'), true)
+  assert.equal(created.length, 0, 'a fresh install does not start the bundled adapters')
+  assert.equal(core.adapters.has('delta-chat'), false)
+  await core.setAdapterEnabled('dsh-im', true)
+  assert.equal(core.adapters.get('dsh-im')?.state, 'up')
+  assert.deepEqual(created, ['dsh-im'])
+  await core.stop()
+
+  const reopened = new OukCore({ logger: { warn() {} } })
+  await reopened.start()
+  assert.equal(reopened.isAdapterEnabled('delta-chat'), false)
+  assert.equal(reopened.isAdapterEnabled('dsh-im'), true, 'an explicit choice survives restart')
+  await reopened.stop()
+})
+
 test('registering after the core is up starts the transport immediately', async () => {
   process.env.DSH_HOME = tempDir('ouk-registry-')
   const core = new OukCore({ logger: { warn() {} } })

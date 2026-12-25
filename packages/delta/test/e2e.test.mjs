@@ -68,6 +68,7 @@ test('a Delta Chat message flows through the adapter, the core and back out', as
   process.env.DSH_HOME = home
   const core = new OukCore({ logger: { warn() {} } })
   await core.start()
+  await core.setAdapterEnabled('delta-chat', true)
   const rpc = fakeRpc()
   const adapter = new DeltaChatAdapter({ core, dataDir: path.join(home, 'delta'), logger: { warn() {} }, createRpc: () => rpc })
   adapter.config = { pollIntervalMs: 50 }

@@ -192,6 +192,7 @@ test('cached group members pick up new bot members from later mentions', async (
   process.env.DSH_HOME = tempDir('ouk-dsh-im-bot-members-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   let memberCalls = 0
   const im = {
     async send() { return { status: 'confirmed', message: { key: 'sent:1' } } },
@@ -298,6 +299,7 @@ test('a QQ full-mode mention of the bot is addressed and does not create a self 
   process.env.DSH_HOME = tempDir('ouk-dsh-im-self-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   await core.saveSettings({ displayName: 'raycube' })
   const sent = []
   const im = fakeIm({ members: [], sent })
@@ -353,6 +355,7 @@ test('direct DSH IM message reaches Ouk core and the model reply is sent through
   process.env.DSH_HOME = tempDir('ouk-dsh-im-home-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   await core.saveSettings({ groupWaitSeconds: 0 })
   const sent = []
   const im = fakeIm({ sent })
@@ -400,6 +403,7 @@ test('media-only DSH IM messages download attachments into the Ouk workspace', a
   process.env.DSH_HOME = tempDir('ouk-dsh-im-media-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   await core.saveSettings({ groupWaitSeconds: 0 })
   const sent = []
   const im = fakeIm({ sent })
@@ -444,6 +448,7 @@ test('large inbound videos temporarily raise the DSH IM media limit', async () =
   process.env.DSH_HOME = tempDir('ouk-dsh-im-large-media-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   await core.saveSettings({ groupWaitSeconds: 0 })
   const sent = []
   const im = fakeIm({ sent })
@@ -497,6 +502,7 @@ test('sendFile publishes media fragments with captions and data URLs', async () 
   process.env.DSH_HOME = tempDir('ouk-dsh-im-file-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   const sent = []
   const im = fakeIm({ sent })
   const ctx = fakeCtx(im)
@@ -527,6 +533,7 @@ test('sendFile shrinks oversized images before publishing them', async () => {
   process.env.DSH_HOME = tempDir('ouk-dsh-im-fit-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   const sent = []
   const im = fakeIm({ sent })
   const ctx = fakeCtx(im)
@@ -564,6 +571,7 @@ test('group messages deliver members, mention linkage and unaddressed context', 
   process.env.DSH_HOME = tempDir('ouk-dsh-im-group-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   const im = fakeIm({
     members: [
       { id: 'bot-self', name: 'Bot' },
@@ -609,6 +617,7 @@ test('inbound group mentions are stored as kernel person placeholders', async ()
   process.env.DSH_HOME = tempDir('ouk-dsh-im-mention-text-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   await core.saveSettings({ groupWaitSeconds: 0 })
   const im = fakeIm({
     members: [
@@ -653,6 +662,7 @@ test('group messages resolve the real QQ group name instead of the internal grou
   process.env.DSH_HOME = tempDir('ouk-dsh-im-group-name-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   const requests = []
   const im = fakeIm({ members: [{ id: 'u1', name: '小明' }] })
   im.chat = () => ({ ref: { id: 'group:g1', type: 'group' } })
@@ -714,6 +724,7 @@ test('self messages, DSH-dispatched chats and empty text stay out of Ouk', async
   process.env.DSH_HOME = tempDir('ouk-dsh-im-skip-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   const ctx = fakeCtx(fakeIm())
   const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
   await core.attachAdapter(adapter)
@@ -737,6 +748,7 @@ test('missing DSH IM service leaves the adapter waiting and send reports it', as
   process.env.DSH_HOME = tempDir('ouk-dsh-im-waiting-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   const ctx = fakeCtx(null)
   const adapter = new DshImAdapter({ core, ctx, logger: quiet.logger })
   await core.attachAdapter(adapter)
@@ -750,6 +762,7 @@ test('a DSH IM service that loads after Ouk flips the card to ready', async () =
   process.env.DSH_HOME = tempDir('ouk-dsh-im-late-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   let im = null
   const listeners = []
   const ctx = {
@@ -816,6 +829,7 @@ test('QQ recall uses deleteMessage with the group openid and reports platform fa
   process.env.DSH_HOME = tempDir('ouk-dsh-im-recall-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   const calls = []
   const bot = {
     platform: 'qq',
@@ -851,6 +865,7 @@ test('QQ group admin calls the official v2 join, mute and remove endpoints', asy
   process.env.DSH_HOME = tempDir('ouk-dsh-im-admin-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   const calls = []
   const bot = {
     platform: 'qq',
@@ -961,6 +976,7 @@ test('QQ group replies use the inbound event referrer as passive context', async
   process.env.DSH_HOME = tempDir('ouk-dsh-im-group-reply-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   await core.saveSettings({ groupWaitSeconds: 0, groupSteerWaitSeconds: 0 })
   const sent = []
   const im = fakeIm({ sent })
@@ -1021,6 +1037,7 @@ test('group member pages are followed and fresh group nicknames win', async () =
   process.env.DSH_HOME = tempDir('ouk-dsh-im-member-pages-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   const calls = []
   const im = {
     async send() { return { status: 'confirmed', message: { key: 'sent:1' } } },
@@ -1074,6 +1091,7 @@ test('QQ mention placeholders with kernel person ids resolve to platform users',
   process.env.DSH_HOME = tempDir('ouk-dsh-im-person-mention-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   const event = eventOf({
     message: {
       key: 'qq:100|m20',
@@ -1136,6 +1154,7 @@ test('DSH IM RPC reads the current chat and sends raw button fragments', async (
   process.env.DSH_HOME = tempDir('ouk-dsh-im-rpc-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   const sent = []
   const im = fakeIm({
     sent,
@@ -1199,6 +1218,7 @@ test('DSH IM recall and group admin tools are not owner-gated and accept member 
   process.env.DSH_HOME = tempDir('ouk-dsh-im-tools-')
   const core = new OukCore(quiet)
   await core.start()
+  await core.setAdapterEnabled('dsh-im', true)
   const groupChat = 'qq:100|group:g-tools'
   const group = core.ensureGroup({ adapterId: 'dsh-im', chatId: groupChat, name: '工具群' })
   const conversation = core.ensureConversation({ adapterId: 'dsh-im', chatId: groupChat, personId: group.id, name: '工具群' })

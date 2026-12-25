@@ -127,7 +127,7 @@ detach 自动卸载。工具里拿当前会话用 `resolveRef(adapter, args, exe
 - 滚动容器设 `scrollbar-gutter: stable`（宿主容器），别给 `html`/`body` 加常驻滚动条；
 - 不要按“变量名切片”批量替换代码块——上次这么干把 `peopleTab/time/adaptersTab` 一起删了，三个 Tab 全白。
 
-客户端目前没有渲染测试（node 里没有宿主），改完必须人工在浏览器里过一遍六个 Tab。
+客户端目前没有渲染测试（node 里没有宿主），改完必须人工在浏览器里过一遍七个 Tab。
 
 ## 8. 调试
 

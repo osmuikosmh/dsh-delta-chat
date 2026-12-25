@@ -93,6 +93,7 @@ test('proactive wakes use the adapter the user last used', async () => {
   conversation.personId = person.personId
   conversation.lastIncomingAt = 100
   const qq = loopbackAdapter({ id: 'dsh-im', displayName: 'QQ' })
+  await core.setAdapterEnabled('dsh-im', true)
   await core.attachAdapter(qq)
   const qqConversation = core.ensureConversation({ adapterId: 'dsh-im', chatId: 'qq:1', name: '小明', personId: person.personId })
   qqConversation.lastIncomingAt = 200

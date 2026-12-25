@@ -57,7 +57,7 @@ node --test test packages/delta/test
 
 | 检查 | 期望 |
 | --- | --- |
-| 设置页卡片 | 只有 `Ouk core`，六个 Tab 都在 |
+| 设置页卡片 | 只有 `Ouk core`，七个 Tab 都在（含「回收站」） |
 | 「适配器」Tab | 有 `delta-chat`，状态「运行中」、地址正确 |
 | 「用户」Tab | 主人只有一个，旧地址都在 identities 里 |
 | 「记忆」Tab | 每个会话的历史条数、长期记忆、心情与 1.x 一致 |
@@ -73,6 +73,6 @@ node --test test packages/delta/test
 
 ## 5. 已知取舍
 
-- 1.x 的 `delta_chat_start/stop` 映射成内核总开关（`ouk_start` / `ouk_stop`）；适配器启停走设置页开关。
+- 1.x 的 `delta_chat_start/stop` 映射成内核总开关（`ouk_start` / `ouk_stop`）；适配器启停走设置页开关。全新安装时，Delta Chat 和 DSH IM 两个自带适配器默认关闭，需要在设置页「适配器」Tab 手动打开；已有安装保留原先的开关状态。
 - 好友的 shell 与文件访问被限制在自己的工作区；`/etc`、`/sdcard`、`~/.dsh` 等路径在判断模型之前就被拒绝。
 - 会话标题为 `[对话] <最新一句>`，工作区标题为 `OC · 名字(适配器 · 会话ID)`（适配器以最后使用的为准）。
