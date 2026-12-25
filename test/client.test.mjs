@@ -188,7 +188,7 @@ test('unsaved settings drafts survive background refreshes until save', () => {
 test('the people tab requires a second click and offers adapter-only or full deletion', () => {
   const source = fs.readFileSync(file, 'utf8')
   assert.match(source, /const \[deleteConfirm, setDeleteConfirm\] = useState\(null\)/)
-  assert.match(source, /const removePerson = async \(person, scope\) =>/)
+  assert.match(source, /const removePerson = async \(person, scope, extra = null\) =>/)
   assert.match(source, /call\("deletePerson", \{ personId: person\.id, scope, confirm: true \}\)/)
   assert.match(source, /deleteAdapterOnly: "仅删适配器联系人"/)
   assert.match(source, /deleteBoth: "适配器 \+ 内核都删"/)
@@ -197,6 +197,14 @@ test('the people tab requires a second click and offers adapter-only or full del
   assert.match(source, /TEXTS\.deleteAdapterOnly/)
   assert.match(source, /TEXTS\.deleteBoth/)
   assert.match(source, /role: "status"/)
+  assert.match(source, /TEXTS\.deleteMergedOne/)
+  assert.match(source, /TEXTS\.deleteMergedGroup/)
+  assert.match(source, /mergeScope: "group"/)
+  assert.match(source, /splitPeople/)
+  assert.match(source, /TEXTS\.splitConfirm/)
+  assert.match(source, /testId: "core-trash"/)
+  assert.match(source, /TEXTS\.trashRestore/)
+  assert.match(source, /TEXTS\.trashPurge/)
 })
 
 test('the people tab shows kernel user ids and validates id merges', () => {
