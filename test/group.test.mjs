@@ -685,6 +685,32 @@ test('group judge prompt carries group memory, member profiles and pending messa
   await core.stop()
 })
 
+test('group judge sees the whole quoted chat record', async () => {
+  const { core, conversation, group } = await groupSetup('group-quote-')
+  const chatRecord = [
+  '[群聊的聊天记录]',
+  `甲: ${'这是一段很长的前文内容，用来说明引用聊天记录不应该只显示开头的一小段。'.repeat(3)}`,
+  '乙: 中间还有一句补充说明',
+  '乙: 最后的关键一句不能被截断',
+].join('\n')
+  const prompt = buildGroupJudgePrompt({
+    core,
+    group,
+    conversation,
+    policy: null,
+    pending: [{
+      role: 'friend',
+      name: '甲',
+      text: '@bot 事实上',
+      addressed: true,
+      quote: { author: '甲', text: chatRecord },
+    }],
+  })
+  assert.match(prompt, /引用 甲/)
+  assert.match(prompt, /最后的关键一句不能被截断/)
+  await core.stop()
+})
+
 test('group judge evaluates every fixed-window batch and can veto until something worth waking arrives', async () => {
   const { core, conversation, group } = await groupSetup('group-judge-veto-')
   group.groupPolicy = { keywords: ['紧急'] }

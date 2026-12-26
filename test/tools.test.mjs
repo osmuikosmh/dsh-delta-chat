@@ -263,14 +263,22 @@ test('ouk_rpc is described by the adapter and lets a friend read but not write',
 
 test('transcripts show a quote and the files that came with a message', async () => {
   const { formatTranscript } = await import('../lib/persona.js')
+  const chatRecord = [
+  '[群聊的聊天记录]',
+  `甲: ${'这是一段很长的前文内容，用来说明引用聊天记录不应该只显示开头的一小段。'.repeat(3)}`,
+  '乙: 中间还有一句补充说明',
+  '乙: 最后的关键一句不能被截断',
+].join('\n')
   const chat = {
     history: [
       { role: 'friend', ts: 1700000000, name: '小明', text: '看这个', quote: { text: '昨天的图', author: '我' }, attachments: [{ path: '/w/inbox/cat.jpg', name: 'cat.jpg' }] },
       { role: 'friend', ts: 1700000001, name: '工具机器人', isBot: true, text: '我可以查天气' },
+      { role: 'friend', ts: 1700000002, name: '小明', text: '看聊天记录', quote: { author: '甲', text: chatRecord } },
     ],
   }
   const text = formatTranscript(chat)
   assert.match(text, /quoting 我: 昨天的图/)
+  assert.match(text, /最后的关键一句不能被截断/)
   assert.match(text, /files: cat\.jpg/)
   assert.match(text, /工具机器人 \[bot\]: 我可以查天气/)
 })

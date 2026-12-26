@@ -18,6 +18,23 @@ test('friend prompt names the transport it is actually on', () => {
   assert.doesNotMatch(prompt, DELTA_WORDS)
 })
 
+test('friend prompt keeps a long quoted chat record readable', () => {
+  const chat = { name: '周末群', memory: '', isGroup: true, history: [], mood: '', senderName: '甲' }
+  const chatRecord = [
+  '[群聊的聊天记录]',
+  `甲: ${'这是一段很长的前文内容，用来说明引用聊天记录不应该只显示开头的一小段。'.repeat(3)}`,
+  '乙: 中间还有一句补充说明',
+  '乙: 最后的关键一句不能被截断',
+].join('\n')
+  const prompt = friendPrompt({
+    chat,
+    items: [{ name: '甲', text: '@bot 事实上', addressed: true, quote: { author: '甲', text: chatRecord } }],
+  })
+  assert.match(prompt, /quoting 甲: \[群聊的聊天记录\]/)
+  assert.match(prompt, /最后的关键一句不能被截断/)
+  assert.match(prompt, /甲: 这是一段很长的前文内容/)
+})
+
 test('core exposes the adapter label and no delta words leak into its status', async () => {
   const home = tempDir('ouk-neutral-')
   process.env.DSH_HOME = home

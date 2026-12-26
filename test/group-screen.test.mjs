@@ -146,6 +146,24 @@ test('first-stage screen prompt marks other bots as ordinary members', () => {
   assert.match(prompt, /其他机器人也是群成员，不要仅因发送者是机器人就拒绝/)
 })
 
+test('first-stage screen sees the whole quoted chat record', () => {
+  const chatRecord = [
+  '[群聊的聊天记录]',
+  `甲: ${'这是一段很长的前文内容，用来说明引用聊天记录不应该只显示开头的一小段。'.repeat(3)}`,
+  '乙: 中间还有一句补充说明',
+  '乙: 最后的关键一句不能被截断',
+].join('\n')
+  const prompt = buildGroupScreenPrompt({
+    core,
+    group,
+    pending: [{ seq: 2, name: '甲', text: '@bot 事实上', quote: { author: '甲', text: chatRecord } }],
+    trigger: 'addressed',
+    conversation,
+  })
+  assert.match(prompt, /引用 甲/)
+  assert.match(prompt, /最后的关键一句不能被截断/)
+})
+
 test('first-stage screen prompt includes follow-up context and data warning', () => {
   const prompt = buildGroupScreenPrompt({
     core,
