@@ -13,7 +13,8 @@
       "default": "./lib/client.js"
     },
     "./packages/delta": "./packages/delta/index.js",
-    "./packages/dsh-im": "./packages/dsh-im/index.js"
+    "./packages/dsh-im": "./packages/dsh-im/index.js",
+    "./packages/tui": "./packages/tui/index.js"
   },
   "files": [
     "index.js",
@@ -23,6 +24,7 @@
     "skills",
     "packages/delta",
     "packages/dsh-im",
+    "packages/tui",
     "docs",
     "README.md",
     "LICENSE"

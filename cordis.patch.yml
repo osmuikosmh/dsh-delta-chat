@@ -17,3 +17,7 @@
     - id: dsh-ouk-dsh-im
       name: dsh-ouk-core/packages/dsh-im
       inject: [oukCore]
+
+    - id: dsh-ouk-tui
+      name: dsh-ouk-core/packages/tui
+      inject: [oukCore, tuiScenes, commands]

@@ -131,6 +131,12 @@ data directory).
   `dsh.client` in `package.json`; bundle id must equal package name).
   Persisted-class toggles, `useNarrow()` for phones, `themeHost()` portals for
   dialogs.
+- TUI settings: dsh-tui does not load the Web client. Ouk's `packages/tui`
+  bundle row (inject `oukCore`, `tuiScenes`, `commands`) registers the
+  `/ouk` scene from `lib/tui.js`; it waits harmlessly when TUI services are
+  absent. Use the injected `React`/`ui` props in the scene component, and
+  keep scene registration in a real plugin row with those services in
+  `inject` (nested `ctx.inject` contexts may not retain TUI activation).
 
 ## Pipeline in one line
 

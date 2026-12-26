@@ -61,6 +61,8 @@ Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹
     lib/friend-sandbox.js 共享工具箱的只读/可执行路径策略（命令检查与路径检查）
     lib/api.js     设置页后端 /dsh-ouk/api
     lib/client.js  设置页（Tab 外壳 + 适配器子槽）
+    lib/tui.js     dsh-tui 设置场景与插件注册（/ouk）
+  packages/tui/    dsh-ouk-tui           等待 TUI 服务的插件行，注册 /ouk 场景
   packages/delta/  dsh-ouk-delta-chat    随包自带的 Delta Chat 适配器
     lib/adapter.js 账号、RPC 进程、轮询、附件、relay、联系人、群成员、reaction
     lib/tools.js   传输专有工具（relay/contacts/send_file/delete/chatlist/members/react）
@@ -162,6 +164,10 @@ adapter #loop（get_next_msgs）
 
 客户端细节：下拉用宿主 `Menu` 组件；滚动容器设 `scrollbar-gutter: stable` 防止切 Tab 抖动；
 离场快照取页面真实背景色，避免深色模式闪暗。
+
+### TUI 设置场景（dsh-tui）
+
+TUI profile 不加载 Web 客户端，因此 Ouk bundle 另带一个 `packages/tui` 插件行（`dsh-ouk-tui`），等待 `tuiScenes`/`commands` 服务后通过 `lib/tui.js` 注册 `ouk-settings` 场景和 `/ouk` 命令。场景覆盖适配器开关、内核总开关、基础/记忆/进化/Agent/重试设置和高级模型字段（文本/数字/布尔）；在 TUI 中使用 `↑/↓` 选择、`←/→` 切换分类、Enter 修改或切换、`s` 开关内核、`q`/Esc 退出。该插件行在 Web profile 中保持等待，不影响 Web 设置页。TUI 与 Web profile 共用 `~/.dsh/ouk/` 数据，避免同时启动两个 Ouk host。
 
 ## 9. 兼容与命名
 
