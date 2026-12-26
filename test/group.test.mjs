@@ -1250,6 +1250,55 @@ async function waitUntil(check, timeoutMs = 2000) {
   }
 }
 
+test('a spam burst is held until it goes quiet and then wakes the brain', async () => {
+  const { core, conversation, group } = await groupSetup('group-spam-')
+  await core.saveSettings({ groupWaitSeconds: 1 })
+  conversation.history = []
+  conversation.historySeq = 0
+  conversation.groupThoughtSeq = 0
+  conversation.groupJudgeSeq = 0
+  group.groupPolicy = {}
+  const adapter = loopbackAdapter({ capabilities: { groups: true } })
+  await core.attachAdapter(adapter)
+  const screenCalls = []
+  const judgeCalls = []
+  const seen = []
+  const engine = new Engine(core, {
+    brain: async (_message, context) => { seen.push(context); return null },
+    screen: async ({ pending }) => {
+      screenCalls.push(pending.map((item) => item.text))
+      return { allow: false, spam: true, reason: '连续刷屏' }
+    },
+    judge: async ({ pending }) => { judgeCalls.push(pending.length); return { wake: true } },
+    gapMs: 0,
+    logger: quiet.logger,
+  })
+  engine.start()
+  const send = (id, text) => core.receiveMessage({
+    adapterId: 'loopback', chat: { id: 'g1', name: '周末群', isGroup: true, members },
+    sender: { id: 'u-b', address: 'b@x', name: '小红' },
+    message: { id, text, at: Date.now(), addressed: true },
+  })
+  send('spam-1', '刷屏一')
+  await waitUntil(() => screenCalls.length === 1 && engine.groupBusy(conversation.key))
+  assert.equal(judgeCalls.length, 0)
+  assert.equal(seen.length, 0)
+  const secondAt = Date.now()
+  send('spam-2', '刷屏二')
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  assert.equal(screenCalls.length, 1, 'later messages restart the quiet timer without re-screening')
+  assert.equal(seen.length, 0)
+  await waitUntil(() => seen.length === 1, 4000)
+  await drain(engine, conversation.key)
+  assert.ok(Date.now() - secondAt >= 800, 'the burst waits for a quiet period after the last message')
+  assert.equal(judgeCalls.length, 0, 'a spam burst wakes the brain without the second judge')
+  assert.equal(seen[0].trigger, 'spam')
+  assert.deepEqual(seen[0].batch.map((item) => item.text), ['刷屏一', '刷屏二'])
+  assert.equal(conversation.groupThoughtSeq, 2)
+  await engine.stop()
+  await core.stop()
+})
+
 test('first-stage screen can stop a group batch before the second-stage judge', async () => {
   const { core, conversation, group } = await groupSetup('group-screen-')
   group.groupPolicy = {}

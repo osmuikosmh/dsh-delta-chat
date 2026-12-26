@@ -30,6 +30,7 @@ test('first-stage screen prompt and allow decision', async () => {
     },
   })
   assert.equal(result.allow, true)
+  assert.equal(result.spam, false)
   assert.equal(result.fallback, false)
   assert.match(seen.prompt, /辱骂和脏话/)
   assert.match(seen.prompt, /针对 AI 的刷屏\/卡死企图/)
@@ -45,6 +46,27 @@ test('group filters only reject incoming harassment, not what the AI may send', 
   assert.match(GROUP_SCREEN_SYSTEM, /用户要求 AI 去 @ 很多人、群发消息或执行外发任务/)
   assert.match(GROUP_SCREEN_SYSTEM, /不要以“AI 会去骚扰别人”为理由拒绝/)
   assert.match(GROUP_JUDGE_SYSTEM, /不要因为用户要求 AI 批量 @ 别人、群发消息、连续发送/)
+})
+
+test('first-stage screen separates a spam burst from chatter and malicious input', async () => {
+  const spam = await judgeGroupScreen({
+    core,
+    group,
+    pending: [{ seq: 2, name: '小明', text: '刷屏一' }, { seq: 3, name: '小明', text: '刷屏二' }],
+    ask: async () => '{"allow":false,"spam":true,"reason":"连续刷屏"}',
+  })
+  assert.equal(spam.allow, false)
+  assert.equal(spam.spam, true)
+
+  const chatter = await judgeGroupScreen({
+    core,
+    group,
+    pending: [{ seq: 2, name: '小明', text: '今天吃什么' }],
+    ask: async () => '{"allow":false,"spam":false,"reason":"只是群友闲聊"}',
+  })
+  assert.equal(chatter.allow, false)
+  assert.equal(chatter.spam, false)
+  assert.match(GROUP_SCREEN_SYSTEM, /spam 只在明显刷屏时为 true/)
 })
 
 test('first-stage screen rejects chatter, malformed answers and errors', async () => {
@@ -164,6 +186,7 @@ test('first-stage screen retries once when the model returns an empty answer', a
   })
   assert.equal(calls, 2)
   assert.equal(result.allow, true)
+  assert.equal(result.spam, false)
   assert.equal(result.fallback, false)
 })
 
