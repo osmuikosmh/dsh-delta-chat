@@ -148,6 +148,11 @@ data directory).
   `settings.json`. Cleared/unset fields reset to the schema fallback;
   `enabled` must call `core.setEnabled()`, not only `saveSettings()`. Ouk
   bundle needs the `@deepseek-ai/schemastery` dependency for this row.
+- TUI plugin admission: the package root `dsh-plugin.json` must follow
+  @dsh-std/manifest 0.15 for dsh-tui `/plugin list` not to show "no TUI
+  contribution declared". Ouk declares no standard TUI backend/command
+  contributions (`contributes.commands: []`); its TUI features are Cordis
+  bundle rows, so keep the manifest honest and in sync with package version.
 
 ## Pipeline in one line
 

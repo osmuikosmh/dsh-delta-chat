@@ -1,0 +1,25 @@
+{
+  "$schema": "urn:dsh-std:manifest:0.15",
+  "manifestVersion": "0.15",
+  "id": "dsh-ouk-core",
+  "name": "dsh-ouk-core",
+  "version": "2.0.0",
+  "facets": {
+    "host": {
+      "entry": "./index.js",
+      "apiVersion": "v1alpha1"
+    }
+  },
+  "requires": {
+    "contracts": []
+  },
+  "permissions": [],
+  "contributes": {
+    "commands": []
+  },
+  "subscriptions": [],
+  "license": "MIT",
+  "source": {
+    "repository": "https://github.com/osmuikosmh/dsh-delta-chat"
+  }
+}
