@@ -62,10 +62,8 @@ Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹
     lib/api.js     设置页后端 /dsh-ouk/api
     lib/client.js  设置页（Tab 外壳 + 适配器子槽）
     lib/tui.js     dsh-tui 设置场景与插件注册（/ouk）
-    lib/tui-settings.js dsh-tui 内置设置页的 Ouk 字段映射与配置同步
   dsh-plugin.json  dsh-tui 插件准入声明（@dsh-std/manifest 0.15）
   packages/tui/    dsh-ouk-tui           等待 TUI 服务的插件行，注册 /ouk 场景
-  packages/tui-settings/ 等待 TUI 设置页服务，注册 Ouk core 标签页及其分类二级菜单
   packages/delta/  dsh-ouk-delta-chat    随包自带的 Delta Chat 适配器
     lib/adapter.js 账号、RPC 进程、轮询、附件、relay、联系人、群成员、reaction
     lib/tools.js   传输专有工具（relay/contacts/send_file/delete/chatlist/members/react）
@@ -170,9 +168,9 @@ adapter #loop（get_next_msgs）
 
 ### TUI 设置场景（dsh-tui）
 
-TUI profile 不加载 Web 客户端，因此 Ouk bundle 另带一个 `packages/tui` 插件行（`dsh-ouk-tui`），等待 `tuiScenes`/`commands` 服务后通过 `lib/tui.js` 注册 `ouk-settings` 场景和 `/ouk` 命令。场景覆盖适配器开关、内核总开关、基础/记忆/进化/Agent/重试设置和高级模型字段；权限与模型相关字段是可选列表，模型 token 为 `provider::model`。在 TUI 中使用 `↑/↓` 选择、`←/→` 或 Tab 切换分类、Enter 修改或切换选项、`s` 开关内核、`q`/Esc 退出。该插件行在 Web profile 中保持等待，不影响 Web 设置页。包根 `dsh-plugin.json` 声明 dsh-tui `/plugin` 所需的 @dsh-std/manifest 0.15 信息（`dsh-ouk-core`、host facet `v1alpha1`），不声明标准后端或命令贡献；TUI 功能仍由 `dsh-ouk-tui` 和 `packages/tui-settings` 的插件行提供。TUI 与 Web profile 共用 `~/.dsh/ouk/` 数据，避免同时启动两个 Ouk host。
+TUI profile 不加载 Web 客户端，因此 Ouk bundle 另带一个 `packages/tui` 插件行（`dsh-ouk-tui`），等待 `tuiScenes`/`commands` 服务后通过 `lib/tui.js` 注册 `ouk-settings` 场景和 `/ouk` 命令。场景覆盖适配器开关、内核总开关、基础/记忆/进化/Agent/重试设置和高级模型字段；权限与模型相关字段是可选列表，模型 token 为 `provider::model`。在 TUI 中使用 `↑/↓` 选择、`←/→` 或 Tab 切换分类、Enter 修改或切换选项、`s` 开关内核、`q`/Esc 退出。该插件行在 Web profile 中保持等待，不影响 Web 设置页。包根 `dsh-plugin.json` 声明 dsh-tui `/plugin` 所需的 @dsh-std/manifest 0.15 信息（`dsh-ouk-core`、host facet `v1alpha1`），不声明标准后端或命令贡献；TUI 功能由 `dsh-ouk-tui` 插件行提供；Ouk 不注册 TUI 内置 `/settings` 页面，设置统一走 `/ouk`。TUI 与 Web profile 共用 `~/.dsh/ouk/` 数据，避免同时启动两个 Ouk host。
 
-Ouk 通过 `packages/tui-settings` 的单个插件行 `dsh-ouk-settings` 接入 TUI 内置 `/settings`（inject `oukCore`、`tuiSettingsSections`）：该行导出 schemastery `Config`，把所有可选 Ouk 设置字段声明为 `.volatile()` 的 DSH settings namespace，并注册一个 `page: { id: 'ouk-core', title: 'Ouk core' }` 设置页和 `groups` 二级菜单（基础/记忆/进化/Agent/重试/模型）。TUI 原生 `/settings` 只支持“顶层 Tab → 分组菜单 → 字段”两层，因此不再拆成多个顶层 Ouk Tab，也不能在“核心”下面再嵌套“基础”。字段 `format()` 直接读取 `core.setting(key)` 显示 Ouk 的实时值，因此 DSH 的配置层不会在启动时掩盖旧设置；插件监听 `loader/volatile-update`，只把启动后变化的字段写回 `core.saveSettings()`（`enabled` 走 `core.setEnabled()`），被清空的字段回到 Ouk 默认值。`friendPermissions` 以及模型、思考等级、Agent 预设字段使用 `kind:'select'`；模型选择的 token `provider::model` 在写回时拆成 provider/model 两个 Ouk 字段。模型选项在 Ouk `core.loaded` 后异步读取 `core.modelCatalog()`/`core.agentPresetChoices()`，拿到选项后重新注册 section。插件用 `ctx.settings.configure({ auto: false })` 关闭自动生成页面；在 Web profile 中等待 TUI 服务而不激活。它依赖 `@deepseek-ai/schemastery`。
+TUI 内置 `/settings` 不注册 Ouk 页面。原生设置只支持“顶层 Tab → 分组菜单 → 字段”，不能提供跳转动作或承载用户/提示词/适配器/回收站等动态管理页面；Ouk 在 TUI 中统一通过 `/ouk` 命令打开 `lib/tui.js` 的全屏设置场景，设置场景保留分类 Tab 和选择控件，模型选项在 `core.loaded` 后从模型目录刷新。
 
 ## 9. 兼容与命名
 
