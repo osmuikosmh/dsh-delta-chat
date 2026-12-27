@@ -288,6 +288,8 @@ test('permission selectors use the DSH catalog and include owner permissions', (
   assert.match(source, /field\.key === "friendPermissions" \|\| field\.key === "ownerPermissions"/)
   assert.match(source, /item\.badge/, 'Auto review needs its EXP badge')
   assert.match(source, /"auto":/, 'Auto review needs an icon entry')
+  assert.match(source, /return h\(Dropdown, \{\s*testId: "permission"/, 'the picker must use the host Dropdown/Menu instead of a hand-built absolute menu')
+  assert.doesNotMatch(source, /ouk-perm-menu/, 'the settings page transform clips hand-built menus')
 })
 
 test('core settings are grouped into collapsible cards collapsed by default', () => {
