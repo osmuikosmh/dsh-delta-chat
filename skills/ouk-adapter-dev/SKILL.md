@@ -133,31 +133,31 @@ data directory).
   dialogs.
 - TUI settings: dsh-tui does not load the Web client. Ouk's `packages/tui`
   bundle row (inject `oukCore`, `tuiScenes`, `commands`) registers the
-  `/ouk` scene from `lib/tui.js`; six `packages/tui-settings` rows (inject
-  `oukCore`, `tuiSettingsSections`) register the Ouk category tabs inside
-  TUI's built-in `/settings`. Both wait harmlessly when TUI services are
-  absent. Use the injected `React`/`ui` props in the scene component, and
+  `/ouk` scene from `lib/tui.js`; one `packages/tui-settings` row (inject
+  `oukCore`, `tuiSettingsSections`) registers the `Ouk core` page with
+  category groups inside TUI's built-in `/settings`. Both wait harmlessly
+  when TUI services are absent. Use the injected `React`/`ui` props in the scene component, and
   keep registrations in real plugin rows with those services in `inject`
   (nested `ctx.inject` contexts may not retain TUI activation).
-- TUI built-in settings are backed by DSH settings namespaces: six bundle
-  rows (`dsh-ouk-settings`, `dsh-ouk-memory`, `dsh-ouk-evolve`,
-  `dsh-ouk-agent`, `dsh-ouk-retry`, `dsh-ouk-model`) each export the same
-  schemastery `Config` and use static `page`/`namespace` config fields.
-  TUI creates one top-level settings Tab per section `page.id`; it has no
-  nested Tab, and registering multiple sections under one namespace throws.
-  Each `tuiSettingsSections` field reads live Ouk values via `format()`
-  (field `path` is the Ouk setting key). Selector fields need
-  `kind: 'select'` plus option objects `{ value, label, descriptions }`
-  (`friendPermissions`; model/effort/preset fields in the model page).
-  Model selects use the combined token `provider::model`; the bridge splits
-  it back into the provider/model Ouk settings. The model page reloads its
-  options after `core.loaded` (wait for that, not the initial core object)
-  and re-registers its section. Listen to `loader/volatile-update` and only
-  apply fields changed after startup: writing initial DSH config on boot
-  would let an old DSH override roll back `settings.json`. Cleared/unset
-  fields reset to the schema fallback; `enabled` must call
-  `core.setEnabled()`, not only `saveSettings()`. Ouk bundle needs the
-  `@deepseek-ai/schemastery` dependency for these rows.
+- TUI built-in settings are backed by a DSH settings namespace: the
+  `dsh-ouk-settings` row exports a schemastery `Config` with optional
+  `.volatile()` fields, and its `tuiSettingsSections` fields read live Ouk
+  values via `format()` (field `path` is the Ouk setting key). TUI native
+  `/settings` supports only two menu levels: one top-level Tab (`page.id:
+  'ouk-core'`, title `Ouk core`) and one `groups` navigation level. Do not
+  try to nest groups; a group only opens its fields. The Ouk category
+  groups (基础/记忆/进化/Agent/重试/模型) are that second level. Selector
+  fields need `kind: 'select'` plus option objects
+  `{ value, label, descriptions }` (`friendPermissions`; model/effort/preset
+  fields in the model group). Model selects use the combined token
+  `provider::model`; the bridge splits it back into the provider/model Ouk
+  settings. The model options reload after `core.loaded` (wait for that, not
+  the initial core object) and the section is re-registered. Listen to
+  `loader/volatile-update` and only apply fields changed after startup:
+  writing initial DSH config on boot would let an old DSH override roll back
+  `settings.json`. Cleared/unset fields reset to the schema fallback;
+  `enabled` must call `core.setEnabled()`, not only `saveSettings()`. Ouk
+  bundle needs the `@deepseek-ai/schemastery` dependency for this row.
 - TUI plugin admission: the package root `dsh-plugin.json` must follow
   @dsh-std/manifest 0.15 for dsh-tui `/plugin list` not to show "no TUI
   contribution declared". Ouk declares no standard TUI backend/command
