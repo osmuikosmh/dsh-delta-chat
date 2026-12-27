@@ -133,10 +133,21 @@ data directory).
   dialogs.
 - TUI settings: dsh-tui does not load the Web client. Ouk's `packages/tui`
   bundle row (inject `oukCore`, `tuiScenes`, `commands`) registers the
-  `/ouk` scene from `lib/tui.js`; it waits harmlessly when TUI services are
-  absent. Use the injected `React`/`ui` props in the scene component, and
-  keep scene registration in a real plugin row with those services in
-  `inject` (nested `ctx.inject` contexts may not retain TUI activation).
+  `/ouk` scene from `lib/tui.js`; `packages/tui-settings` (inject `oukCore`,
+  `tuiSettingsSections`) registers the Ouk tab inside TUI's built-in
+  `/settings`. Both wait harmlessly when TUI services are absent. Use the
+  injected `React`/`ui` props in the scene component, and keep registrations
+  in real plugin rows with those services in `inject` (nested `ctx.inject`
+  contexts may not retain TUI activation).
+- TUI built-in settings are backed by a DSH settings namespace: the
+  `dsh-ouk-settings` row exports a schemastery `Config` with optional
+  `.volatile()` fields, and its `tuiSettingsSections` fields read live Ouk
+  values via `format()` (field `path` is the Ouk setting key). Listen to
+  `loader/volatile-update` and only apply fields changed after startup:
+  writing initial DSH config on boot would let an old DSH override roll back
+  `settings.json`. Cleared/unset fields reset to the schema fallback;
+  `enabled` must call `core.setEnabled()`, not only `saveSettings()`. Ouk
+  bundle needs the `@deepseek-ai/schemastery` dependency for this row.
 
 ## Pipeline in one line
 

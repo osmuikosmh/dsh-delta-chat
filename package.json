@@ -14,7 +14,8 @@
     },
     "./packages/delta": "./packages/delta/index.js",
     "./packages/dsh-im": "./packages/dsh-im/index.js",
-    "./packages/tui": "./packages/tui/index.js"
+    "./packages/tui": "./packages/tui/index.js",
+    "./packages/tui-settings": "./packages/tui-settings/index.js"
   },
   "files": [
     "index.js",
@@ -25,6 +26,7 @@
     "packages/delta",
     "packages/dsh-im",
     "packages/tui",
+    "packages/tui-settings",
     "docs",
     "README.md",
     "LICENSE"
@@ -47,5 +49,8 @@
     "test": "node --test test packages/delta/test packages/dsh-im/test"
   },
   "license": "MIT",
-  "private": false
+  "private": false,
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.20.1"
+  }
 }

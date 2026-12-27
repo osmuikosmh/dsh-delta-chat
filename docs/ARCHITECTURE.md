@@ -62,7 +62,9 @@ Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹
     lib/api.js     设置页后端 /dsh-ouk/api
     lib/client.js  设置页（Tab 外壳 + 适配器子槽）
     lib/tui.js     dsh-tui 设置场景与插件注册（/ouk）
+    lib/tui-settings.js dsh-tui 内置设置页的 Ouk 字段映射与配置同步
   packages/tui/    dsh-ouk-tui           等待 TUI 服务的插件行，注册 /ouk 场景
+  packages/tui-settings/ dsh-ouk-settings 等待 TUI 设置页服务的插件行，注册 Ouk 设置页
   packages/delta/  dsh-ouk-delta-chat    随包自带的 Delta Chat 适配器
     lib/adapter.js 账号、RPC 进程、轮询、附件、relay、联系人、群成员、reaction
     lib/tools.js   传输专有工具（relay/contacts/send_file/delete/chatlist/members/react）
@@ -168,6 +170,8 @@ adapter #loop（get_next_msgs）
 ### TUI 设置场景（dsh-tui）
 
 TUI profile 不加载 Web 客户端，因此 Ouk bundle 另带一个 `packages/tui` 插件行（`dsh-ouk-tui`），等待 `tuiScenes`/`commands` 服务后通过 `lib/tui.js` 注册 `ouk-settings` 场景和 `/ouk` 命令。场景覆盖适配器开关、内核总开关、基础/记忆/进化/Agent/重试设置和高级模型字段（文本/数字/布尔）；在 TUI 中使用 `↑/↓` 选择、`←/→` 切换分类、Enter 修改或切换、`s` 开关内核、`q`/Esc 退出。该插件行在 Web profile 中保持等待，不影响 Web 设置页。TUI 与 Web profile 共用 `~/.dsh/ouk/` 数据，避免同时启动两个 Ouk host。
+
+Ouk 同时通过 `packages/tui-settings` 插件行（`dsh-ouk-settings`，inject `oukCore`、`tuiSettingsSections`）接入 TUI 内置 `/settings`：该行导出 schemastery `Config`，把所有可选 Ouk 设置字段声明为 `.volatile()` 的 DSH settings namespace，并向 `tuiSettingsSections` 注册 `page: { id: 'ouk', title: 'Ouk' }` 的 `Ouk kernel settings` section，字段按基础/记忆/进化/Agent/重试/模型分组。字段 `format()` 直接读取 `core.setting(key)` 显示 Ouk 的实时值，因此 DSH 的配置层不会在启动时覆盖旧设置；插件监听 `loader/volatile-update`，只把启动后变化的字段写回 `core.saveSettings()`（`enabled` 走 `core.setEnabled()`），被清空的字段回到 Ouk 默认值。该行用 `ctx.settings.configure({ auto: false })` 关闭自动生成页面；在 TUI 中由 `/settings` 的 Ouk 标签页呈现，在 Web profile 中等待 TUI 服务而不激活。它依赖 `@deepseek-ai/schemastery`。
 
 ## 9. 兼容与命名
 

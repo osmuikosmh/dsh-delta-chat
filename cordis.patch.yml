@@ -1,7 +1,7 @@
-# One bundle, three components: the kernel plus the Delta Chat and DSH IM
-# transports it ships with. Adapters are loaded straight from this package's
-# directory, so a single install works even when linked packages do not get
-# dependencies.
+# One bundle: the kernel, the Delta Chat and DSH IM transports, the TUI
+# settings scene and the TUI built-in settings-page bridge. Adapters are
+# loaded straight from this package's directory, so a single install works
+# even when linked packages do not get dependencies.
 - insert:
     - id: dsh-ouk-core
       name: dsh-ouk-core
@@ -21,3 +21,7 @@
     - id: dsh-ouk-tui
       name: dsh-ouk-core/packages/tui
       inject: [oukCore, tuiScenes, commands]
+
+    - id: dsh-ouk-settings
+      name: dsh-ouk-core/packages/tui-settings
+      inject: [oukCore, tuiSettingsSections]

@@ -23,7 +23,7 @@ pnpm dsh plugin add /path/to/dsh_ext
 
 重启 DSH 后，设置页里出现 `Ouk core` 卡片（核心 / 用户 / 提示词 / 记忆 / 时间 / 适配器 / 回收站 七个 Tab），`适配器` Tab 里是自带的 Delta Chat 和 DSH IM；全新安装时这两个自带适配器的开关默认关闭，需要手动打开。DSH IM 尚未安装/启用时，DSH IM 适配器显示“等待 DSH IM 服务”，不会影响 Ouk 和 Delta Chat。
 
-如果使用 `dsh-tui`：把同一个 `dsh-ouk-core` bundle 装进 TUI profile 后，在 TUI 里输入 `/ouk` 打开 Ouk 内核设置全屏场景，可切换内核/适配器开关并修改基础、记忆、进化、Agent、重试和高级模型设置；Web 设置页（`dsh.client`）不会在 TUI 中加载。TUI 与 Web profile 共用 `~/.dsh/ouk/` 数据，请避免两个 profile 同时运行 Ouk host（否则适配器可能重复连接）。
+如果使用 `dsh-tui`：把同一个 `dsh-ouk-core` bundle 装进 TUI profile 后，在 TUI 里输入 `/ouk` 打开 Ouk 内核设置全屏场景，可切换内核/适配器开关并修改基础、记忆、进化、Agent、重试和高级模型设置；这些设置也会作为 `/settings` 设置页里的 Ouk 标签页出现，并与 `settings.json` 同步。Web 设置页（`dsh.client`）不会在 TUI 中加载。TUI 与 Web profile 共用 `~/.dsh/ouk/` 数据，请避免两个 profile 同时运行 Ouk host（否则适配器可能重复连接）。
 
 第一次启动时如果发现旧的 `~/.dsh/delta-chat/`（1.x 单体插件的数据），会**复制**到 `~/.dsh/ouk/`（源目录不动）。可以先看迁移计划：`ouk_migrate`（默认 dryRun）。
 
@@ -45,13 +45,14 @@ AI 可以用核心工具 `ouk_unsend` 撤回消息：默认撤回当前会话最
 
 | 路径 | 内容 |
 |---|---|
-| `index.js`、`cordis.patch.yml` | 内核插件入口与 bundle 补丁（同时插入内核、Delta Chat、DSH IM 适配器和 TUI 设置场景） |
+| `index.js`、`cordis.patch.yml` | 内核插件入口与 bundle 补丁（同时插入内核、Delta Chat、DSH IM 适配器、TUI 设置场景和 TUI 内置设置页映射） |
 | `lib/` | 内核：`core.js`（状态/适配器/设置/审计）、`engine.js`（回合流水线）、`brain.js`（子智能体）、`persona.js`（提示词）、`judge.js`（好友写入审核）、`api.js`（设置页后端）、`client.js`（设置页 UI） |
 | `test/` | 内核测试（`node --test test`） |
 | `skills/ouk-adapter-dev/` | 适配器开发 skill 的源文件（设置页「核心」里点「安装 skill」会复制到 `~/.dsh/skills/`） |
 | `prompts/` | 默认的 `persona.md` 与 `limits.md`（首次启动复制到用户数据目录） |
 | `docs/` | 架构、适配器契约、开发、发布 |
 | `packages/tui/` | dsh-tui 插件行（等待 `tuiScenes`/`commands`，注册 `/ouk` 设置场景） |
+| `packages/tui-settings/` | dsh-tui 内置 `/settings` 的 Ouk 设置页映射（DSH settings namespace ↔ Ouk `settings.json`） |
 | `packages/delta/` | 自带的 Delta Chat 适配器（账号、收发、附件、中转站、RPC） |
 | `packages/dsh-im/` | 自带的 DSH IM 桥接适配器（`im/message` 进水、`ctx.im.send` 出水；QQ 等平台由 DSH IM 提供） |
 
