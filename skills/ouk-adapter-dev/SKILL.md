@@ -132,7 +132,7 @@ data directory).
   Persisted-class toggles, `useNarrow()` for phones, `themeHost()` portals for
   dialogs.
 - TUI settings: dsh-tui does not load the Web client. Ouk's `packages/tui`
-  bundle row (inject `oukCore`, `tuiScenes`, `commands`) registers the
+  bundle row (inject `oukCore`, `tuiScenes`, `commands`, `tuiDialogs`) registers the
   `/ouk` scene from `lib/tui.js`. Ouk intentionally does not register a page
   in TUI's built-in `/settings`; native settings only supports page → group
   → fields and cannot redirect or host dynamic pages, so `/ouk` is the
@@ -140,9 +140,13 @@ data directory).
   prompts, memory, time, adapters and trash; core opens the kernel switch and
   settings categories as a second-level menu. Prompts are editable, adapters
   toggleable and trash entries restorable; people/memory/time are overview
-  views. Keep registrations in real plugin rows with those services in
-  `inject` (nested `ctx.inject` contexts may not retain TUI activation). Use
-  the injected `React`/`ui` props in the scene component.
+  views. Tab/Shift+Tab switch top tabs; left/right adjust the focused
+  option; `m` opens the dsh-tui select dialog for select fields. Short
+  text/number settings use `ctx.tuiDialogs.input`; prompt editing uses an
+  in-scene bordered editor window with a cursor because dialog input is
+  capped at 500 cells. Keep registrations in real plugin rows with those
+  services in `inject` (nested `ctx.inject` contexts may not retain TUI
+  activation). Use the injected `React`/`ui` props in the scene component.
 - TUI plugin admission: the package root `dsh-plugin.json` must follow
   @dsh-std/manifest 0.15 for dsh-tui `/plugin list` not to show "no TUI
   contribution declared". Ouk declares no standard TUI backend/command

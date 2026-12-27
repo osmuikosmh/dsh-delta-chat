@@ -20,4 +20,4 @@
 
     - id: dsh-ouk-tui
       name: dsh-ouk-core/packages/tui
-      inject: [oukCore, tuiScenes, commands]
+      inject: [oukCore, tuiScenes, commands, tuiDialogs]

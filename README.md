@@ -23,7 +23,7 @@ pnpm dsh plugin add /path/to/dsh_ext
 
 重启 DSH 后，设置页里出现 `Ouk core` 卡片（核心 / 用户 / 提示词 / 记忆 / 时间 / 适配器 / 回收站 七个 Tab），`适配器` Tab 里是自带的 Delta Chat 和 DSH IM；全新安装时这两个自带适配器的开关默认关闭，需要手动打开。DSH IM 尚未安装/启用时，DSH IM 适配器显示“等待 DSH IM 服务”，不会影响 Ouk 和 Delta Chat。
 
-如果使用 `dsh-tui`：把同一个 `dsh-ouk-core` bundle 装进 TUI profile 后，在 TUI 里输入 `/ouk` 打开 Ouk 全屏场景；顶层 Tab 与 Web 一致，为 核心 / 用户 / 提示词 / 记忆 / 时间 / 适配器 / 回收站。核心 Tab 内再进入内核总开关和 基础 / 记忆参数 / 自我进化参数 / 子智能体 / 适配器重试 / 模型（高级）二级菜单。提示词可编辑，适配器可开关，回收站条目可恢复；用户、记忆和时间为概览视图。Web 设置页（`dsh.client`）不会在 TUI 中加载，Ouk 也不会注册到 TUI 内置 `/settings`。包根 `dsh-plugin.json` 是 dsh-tui `/plugin` 使用的 0.15 准入声明；Ouk 的 TUI 场景由 bundle 插件行注册。TUI 与 Web profile 共用 `~/.dsh/ouk/` 数据，请避免两个 profile 同时运行 Ouk host（否则适配器可能重复连接）。
+如果使用 `dsh-tui`：把同一个 `dsh-ouk-core` bundle 装进 TUI profile 后，在 TUI 里输入 `/ouk` 打开 Ouk 全屏场景；顶层 Tab 与 Web 一致，为 核心 / 用户 / 提示词 / 记忆 / 时间 / 适配器 / 回收站。核心 Tab 内再进入内核总开关和 基础 / 记忆参数 / 自我进化参数 / 子智能体 / 适配器重试 / 模型（高级）二级菜单。Tab/Shift+Tab 切换顶层 Tab，左右键调整当前选项，m 打开 dsh-tui 选项菜单；普通文本/数字在 dsh-tui 编辑对话框中修改，提示词在带光标和翻页的编辑窗口中修改。提示词可编辑，适配器可开关，回收站条目可恢复；用户、记忆和时间为概览视图。Web 设置页（`dsh.client`）不会在 TUI 中加载，Ouk 也不会注册到 TUI 内置 `/settings`。包根 `dsh-plugin.json` 是 dsh-tui `/plugin` 使用的 0.15 准入声明；Ouk 的 TUI 场景由 bundle 插件行注册。TUI 与 Web profile 共用 `~/.dsh/ouk/` 数据，请避免两个 profile 同时运行 Ouk host（否则适配器可能重复连接）。
 
 第一次启动时如果发现旧的 `~/.dsh/delta-chat/`（1.x 单体插件的数据），会**复制**到 `~/.dsh/ouk/`（源目录不动）。可以先看迁移计划：`ouk_migrate`（默认 dryRun）。
 
@@ -51,7 +51,7 @@ AI 可以用核心工具 `ouk_unsend` 撤回消息：默认撤回当前会话最
 | `skills/ouk-adapter-dev/` | 适配器开发 skill 的源文件（设置页「核心」里点「安装 skill」会复制到 `~/.dsh/skills/`） |
 | `prompts/` | 默认的 `persona.md` 与 `limits.md`（首次启动复制到用户数据目录） |
 | `docs/` | 架构、适配器契约、开发、发布 |
-| `packages/tui/` | dsh-tui 插件行（等待 `tuiScenes`/`commands`，注册 `/ouk` 设置场景） |
+| `packages/tui/` | dsh-tui 插件行（等待 `tuiScenes`/`commands`/`tuiDialogs`，注册 `/ouk` 设置场景） |
 | `packages/delta/` | 自带的 Delta Chat 适配器（账号、收发、附件、中转站、RPC） |
 | `packages/dsh-im/` | 自带的 DSH IM 桥接适配器（`im/message` 进水、`ctx.im.send` 出水；QQ 等平台由 DSH IM 提供） |
 

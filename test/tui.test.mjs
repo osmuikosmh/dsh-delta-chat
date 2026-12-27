@@ -202,15 +202,16 @@ test('registerTui registers a scene and opens it from /ouk', () => {
 test('the TUI plugin is a bundle row that waits for TUI services', async () => {
   const plugin = await import('../packages/tui/index.js')
   assert.equal(plugin.name, 'dsh-ouk-tui')
-  assert.deepEqual(plugin.inject, ['oukCore', 'tuiScenes', 'commands'])
+  assert.deepEqual(plugin.inject, ['oukCore', 'tuiScenes', 'commands', 'tuiDialogs'])
 })
 
-function makeHarness(core) {
+function makeHarness(core, dialogsService) {
   let scene
   let command
   const tuiCtx = {
     tuiScenes: { register(descriptor) { scene = descriptor; return () => {} }, open() { return true } },
     commands: { register(definition) { command = definition; return () => {} } },
+    tuiDialogs: dialogsService,
     effect() {},
   }
   registerTui(tuiCtx, core)
@@ -385,17 +386,105 @@ test('tui scene edits prompts and shows trash entries', async () => {
   assert.match(rendered, /\[提示词\]/)
   assert.match(rendered, /人格与说话方式/)
   harness.press('', { return: true })
-  harness.press('x')
+  rendered = harness.text()
+  assert.match(rendered, /编辑提示词 · 人格与说话方式/)
+  harness.press('', { home: true })
+  harness.press('新')
+  harness.press('', { end: true })
   harness.press('', { return: true })
   harness.press('s', { ctrl: true })
   await flush()
   harness.text()
   assert.equal(writes.length, 1)
   assert.equal(writes[0][0], 'persona')
-  assert.ok(writes[0][1].endsWith('x\n'))
+  assert.equal(writes[0][1], '新旧人设\n')
 
   for (let i = 0; i < 4; i++) harness.press('', { tab: true })
   rendered = harness.text()
   assert.match(rendered, /\[回收站\]/)
   assert.match(rendered, /旧日程/)
+})
+
+test('tui scene uses Tab/Shift+Tab for tabs and arrows for setting values', async () => {
+  const values = { friendPermissions: 'workspace-write', displayName: '测试' }
+  const saves = []
+  const core = {
+    enabled: true,
+    adapters: new Map(),
+    adapterFactories: new Map(),
+    isAdapterEnabled: () => false,
+    setting: (key) => values[key],
+    saveSettings: async (patch) => { saves.push(patch); Object.assign(values, patch) },
+    status: () => ({ people: 1, groups: 0, conversations: 1 }),
+    onChange: () => () => {},
+    readPrompt: async () => '',
+  }
+  const harness = makeHarness(core)
+  harness.text()
+  await flush()
+  harness.text()
+  for (let i = 0; i < 4; i++) harness.press('', { downArrow: true })
+  harness.press('', { return: true })
+  let rendered = harness.text()
+  assert.match(rendered, /好友会话权限/)
+  harness.press('', { rightArrow: true })
+  await flush()
+  rendered = harness.text()
+  assert.match(rendered, /\[核心\]/)
+  assert.ok(saves.some((patch) => patch.friendPermissions === 'danger-full-access'))
+
+  harness.press('', { tab: true })
+  rendered = harness.text()
+  assert.match(rendered, /\[用户\]/)
+  harness.press('', { tab: true, shift: true })
+  rendered = harness.text()
+  assert.match(rendered, /\[核心\]/)
+})
+
+test('tui scene uses m for the dialog menu and an input dialog for text settings', async () => {
+  const values = { friendPermissions: 'workspace-write', displayName: '测试' }
+  const saves = []
+  let selectRequest
+  let inputRequest
+  const dialogs = {
+    select: async (request) => { selectRequest = request; return 'option-0' },
+    input: async (request) => { inputRequest = request; return '新名字' },
+  }
+  const core = {
+    enabled: true,
+    adapters: new Map(),
+    adapterFactories: new Map(),
+    isAdapterEnabled: () => false,
+    setting: (key) => values[key],
+    saveSettings: async (patch) => { saves.push(patch); Object.assign(values, patch) },
+    status: () => ({ people: 1, groups: 0, conversations: 1 }),
+    onChange: () => () => {},
+    readPrompt: async () => '',
+  }
+  const harness = makeHarness(core, dialogs)
+  harness.text()
+  await flush()
+  harness.text()
+  for (let i = 0; i < 4; i++) harness.press('', { downArrow: true })
+  harness.press('', { return: true })
+  harness.text()
+  harness.press('m')
+  await flush()
+  harness.text()
+  assert.ok(selectRequest)
+  assert.match(selectRequest.title, /好友会话权限/)
+  assert.ok(selectRequest.options.length >= 3)
+  assert.ok(selectRequest.options.every((option) => /^option-\d+$/.test(option.id)))
+  assert.ok(saves.some((patch) => patch.friendPermissions === 'read-only'))
+
+  harness.press('', { escape: true })
+  harness.press('', { downArrow: true })
+  harness.press('', { return: true })
+  harness.text()
+  harness.press('', { return: true })
+  await flush()
+  harness.text()
+  assert.ok(inputRequest)
+  assert.match(inputRequest.title, /编辑 名字/)
+  assert.ok(saves.some((patch) => patch.displayName === '新名字'))
 })

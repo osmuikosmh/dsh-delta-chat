@@ -63,7 +63,7 @@ Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹
     lib/client.js  设置页（Tab 外壳 + 适配器子槽）
     lib/tui.js     dsh-tui 设置场景与插件注册（/ouk）
   dsh-plugin.json  dsh-tui 插件准入声明（@dsh-std/manifest 0.15）
-  packages/tui/    dsh-ouk-tui           等待 TUI 服务的插件行，注册 /ouk 场景
+  packages/tui/    dsh-ouk-tui           等待 TUI 服务与对话框的插件行，注册 /ouk 场景
   packages/delta/  dsh-ouk-delta-chat    随包自带的 Delta Chat 适配器
     lib/adapter.js 账号、RPC 进程、轮询、附件、relay、联系人、群成员、reaction
     lib/tools.js   传输专有工具（relay/contacts/send_file/delete/chatlist/members/react）
@@ -168,7 +168,7 @@ adapter #loop（get_next_msgs）
 
 ### TUI 设置场景（dsh-tui）
 
-TUI profile 不加载 Web 客户端，因此 Ouk bundle 另带一个 `packages/tui` 插件行（`dsh-ouk-tui`），等待 `tuiScenes`/`commands` 服务后通过 `lib/tui.js` 注册 `ouk-settings` 场景和 `/ouk` 命令。场景顶层 Tab 与 Web 一致：核心、用户、提示词、记忆、时间、适配器、回收站。核心 Tab 进入内核总开关及基础/记忆参数/自我进化参数/子智能体/适配器重试/模型（高级）二级菜单；权限与模型相关字段是可选列表，模型 token 为 `provider::model`。提示词可编辑，适配器可开关，回收站条目可恢复；用户、记忆和时间为概览视图。在 TUI 中使用 `↑/↓` 选择、`←/→` 或 Tab 切换顶层 Tab、Enter 打开/修改、Esc 从二级菜单返回、`s` 开关内核、`q` 退出。该插件行在 Web profile 中保持等待，不影响 Web 设置页。包根 `dsh-plugin.json` 声明 dsh-tui `/plugin` 所需的 @dsh-std/manifest 0.15 信息（`dsh-ouk-core`、host facet `v1alpha1`），不声明标准后端或命令贡献；TUI 功能由 `dsh-ouk-tui` 插件行提供；Ouk 不注册 TUI 内置 `/settings` 页面，设置统一走 `/ouk`。TUI 与 Web profile 共用 `~/.dsh/ouk/` 数据，避免同时启动两个 Ouk host。
+TUI profile 不加载 Web 客户端，因此 Ouk bundle 另带一个 `packages/tui` 插件行（`dsh-ouk-tui`），等待 `tuiScenes`/`commands`/`tuiDialogs` 服务后通过 `lib/tui.js` 注册 `ouk-settings` 场景和 `/ouk` 命令。场景顶层 Tab 与 Web 一致：核心、用户、提示词、记忆、时间、适配器、回收站。核心 Tab 进入内核总开关及基础/记忆参数/自我进化参数/子智能体/适配器重试/模型（高级）二级菜单；权限与模型相关字段是可选列表，模型 token 为 `provider::model`。提示词在带边框、光标和翻页的编辑窗口中编辑；普通文本/数字字段使用 dsh-tui 的 `tuiDialogs.input`，选项字段按 `m` 打开 `tuiDialogs.select`。适配器可开关，回收站条目可恢复；用户、记忆和时间为概览视图。在 TUI 中使用 `↑/↓` 选择、`Tab`/`Shift+Tab` 切换顶层 Tab、`←/→` 调整当前选项、Enter 打开/修改、Esc 返回、`s` 开关内核、`q` 退出。该插件行在 Web profile 中保持等待，不影响 Web 设置页。包根 `dsh-plugin.json` 声明 dsh-tui `/plugin` 所需的 @dsh-std/manifest 0.15 信息（`dsh-ouk-core`、host facet `v1alpha1`），不声明标准后端或命令贡献；TUI 功能由 `dsh-ouk-tui` 插件行提供；Ouk 不注册 TUI 内置 `/settings` 页面，设置统一走 `/ouk`。TUI 与 Web profile 共用 `~/.dsh/ouk/` 数据，避免同时启动两个 Ouk host。
 
 TUI 内置 `/settings` 不注册 Ouk 页面。原生设置只支持“顶层 Tab → 分组菜单 → 字段”，不能提供跳转动作或承载用户/提示词/适配器/回收站等动态管理页面；Ouk 在 TUI 中统一通过 `/ouk` 命令打开 `lib/tui.js` 的全屏设置场景，场景顶层 Tab 与 Web 页面一致，核心设置再作为二级菜单，模型选项在 `core.loaded` 后从模型目录刷新。
 
