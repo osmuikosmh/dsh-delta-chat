@@ -23,7 +23,7 @@ pnpm dsh plugin add /path/to/dsh_ext
 
 重启 DSH 后，设置页里出现 `Ouk core` 卡片（核心 / 用户 / 提示词 / 记忆 / 时间 / 适配器 / 回收站 七个 Tab），`适配器` Tab 里是自带的 Delta Chat 和 DSH IM；全新安装时这两个自带适配器的开关默认关闭，需要手动打开。DSH IM 尚未安装/启用时，DSH IM 适配器显示“等待 DSH IM 服务”，不会影响 Ouk 和 Delta Chat。
 
-如果使用 `dsh-tui`：把同一个 `dsh-ouk-core` bundle 装进 TUI profile 后，在 TUI 里输入 `/ouk` 打开 Ouk 内核设置全屏场景，可切换内核/适配器开关并修改基础、记忆、进化、Agent、重试和高级模型设置。Web 设置页（`dsh.client`）不会在 TUI 中加载，Ouk 也不会注册到 TUI 内置 `/settings`。包根 `dsh-plugin.json` 是 dsh-tui `/plugin` 使用的 0.15 准入声明；Ouk 的 TUI 场景由 bundle 插件行注册。TUI 与 Web profile 共用 `~/.dsh/ouk/` 数据，请避免两个 profile 同时运行 Ouk host（否则适配器可能重复连接）。
+如果使用 `dsh-tui`：把同一个 `dsh-ouk-core` bundle 装进 TUI profile 后，在 TUI 里输入 `/ouk` 打开 Ouk 全屏场景；顶层 Tab 与 Web 一致，为 核心 / 用户 / 提示词 / 记忆 / 时间 / 适配器 / 回收站。核心 Tab 内再进入内核总开关和 基础 / 记忆参数 / 自我进化参数 / 子智能体 / 适配器重试 / 模型（高级）二级菜单。提示词可编辑，适配器可开关，回收站条目可恢复；用户、记忆和时间为概览视图。Web 设置页（`dsh.client`）不会在 TUI 中加载，Ouk 也不会注册到 TUI 内置 `/settings`。包根 `dsh-plugin.json` 是 dsh-tui `/plugin` 使用的 0.15 准入声明；Ouk 的 TUI 场景由 bundle 插件行注册。TUI 与 Web profile 共用 `~/.dsh/ouk/` 数据，请避免两个 profile 同时运行 Ouk host（否则适配器可能重复连接）。
 
 第一次启动时如果发现旧的 `~/.dsh/delta-chat/`（1.x 单体插件的数据），会**复制**到 `~/.dsh/ouk/`（源目录不动）。可以先看迁移计划：`ouk_migrate`（默认 dryRun）。
 

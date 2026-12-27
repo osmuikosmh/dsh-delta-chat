@@ -136,9 +136,13 @@ data directory).
   `/ouk` scene from `lib/tui.js`. Ouk intentionally does not register a page
   in TUI's built-in `/settings`; native settings only supports page → group
   → fields and cannot redirect or host dynamic pages, so `/ouk` is the
-  single TUI settings UI. Keep registrations in real plugin rows with those
-  services in `inject` (nested `ctx.inject` contexts may not retain TUI
-  activation). Use the injected `React`/`ui` props in the scene component.
+  single TUI settings UI. `/ouk` top-level tabs mirror Web: core, people,
+  prompts, memory, time, adapters and trash; core opens the kernel switch and
+  settings categories as a second-level menu. Prompts are editable, adapters
+  toggleable and trash entries restorable; people/memory/time are overview
+  views. Keep registrations in real plugin rows with those services in
+  `inject` (nested `ctx.inject` contexts may not retain TUI activation). Use
+  the injected `React`/`ui` props in the scene component.
 - TUI plugin admission: the package root `dsh-plugin.json` must follow
   @dsh-std/manifest 0.15 for dsh-tui `/plugin list` not to show "no TUI
   contribution declared". Ouk declares no standard TUI backend/command

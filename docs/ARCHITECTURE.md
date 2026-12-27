@@ -168,9 +168,9 @@ adapter #loop（get_next_msgs）
 
 ### TUI 设置场景（dsh-tui）
 
-TUI profile 不加载 Web 客户端，因此 Ouk bundle 另带一个 `packages/tui` 插件行（`dsh-ouk-tui`），等待 `tuiScenes`/`commands` 服务后通过 `lib/tui.js` 注册 `ouk-settings` 场景和 `/ouk` 命令。场景覆盖适配器开关、内核总开关、基础/记忆/进化/Agent/重试设置和高级模型字段；权限与模型相关字段是可选列表，模型 token 为 `provider::model`。在 TUI 中使用 `↑/↓` 选择、`←/→` 或 Tab 切换分类、Enter 修改或切换选项、`s` 开关内核、`q`/Esc 退出。该插件行在 Web profile 中保持等待，不影响 Web 设置页。包根 `dsh-plugin.json` 声明 dsh-tui `/plugin` 所需的 @dsh-std/manifest 0.15 信息（`dsh-ouk-core`、host facet `v1alpha1`），不声明标准后端或命令贡献；TUI 功能由 `dsh-ouk-tui` 插件行提供；Ouk 不注册 TUI 内置 `/settings` 页面，设置统一走 `/ouk`。TUI 与 Web profile 共用 `~/.dsh/ouk/` 数据，避免同时启动两个 Ouk host。
+TUI profile 不加载 Web 客户端，因此 Ouk bundle 另带一个 `packages/tui` 插件行（`dsh-ouk-tui`），等待 `tuiScenes`/`commands` 服务后通过 `lib/tui.js` 注册 `ouk-settings` 场景和 `/ouk` 命令。场景顶层 Tab 与 Web 一致：核心、用户、提示词、记忆、时间、适配器、回收站。核心 Tab 进入内核总开关及基础/记忆参数/自我进化参数/子智能体/适配器重试/模型（高级）二级菜单；权限与模型相关字段是可选列表，模型 token 为 `provider::model`。提示词可编辑，适配器可开关，回收站条目可恢复；用户、记忆和时间为概览视图。在 TUI 中使用 `↑/↓` 选择、`←/→` 或 Tab 切换顶层 Tab、Enter 打开/修改、Esc 从二级菜单返回、`s` 开关内核、`q` 退出。该插件行在 Web profile 中保持等待，不影响 Web 设置页。包根 `dsh-plugin.json` 声明 dsh-tui `/plugin` 所需的 @dsh-std/manifest 0.15 信息（`dsh-ouk-core`、host facet `v1alpha1`），不声明标准后端或命令贡献；TUI 功能由 `dsh-ouk-tui` 插件行提供；Ouk 不注册 TUI 内置 `/settings` 页面，设置统一走 `/ouk`。TUI 与 Web profile 共用 `~/.dsh/ouk/` 数据，避免同时启动两个 Ouk host。
 
-TUI 内置 `/settings` 不注册 Ouk 页面。原生设置只支持“顶层 Tab → 分组菜单 → 字段”，不能提供跳转动作或承载用户/提示词/适配器/回收站等动态管理页面；Ouk 在 TUI 中统一通过 `/ouk` 命令打开 `lib/tui.js` 的全屏设置场景，设置场景保留分类 Tab 和选择控件，模型选项在 `core.loaded` 后从模型目录刷新。
+TUI 内置 `/settings` 不注册 Ouk 页面。原生设置只支持“顶层 Tab → 分组菜单 → 字段”，不能提供跳转动作或承载用户/提示词/适配器/回收站等动态管理页面；Ouk 在 TUI 中统一通过 `/ouk` 命令打开 `lib/tui.js` 的全屏设置场景，场景顶层 Tab 与 Web 页面一致，核心设置再作为二级菜单，模型选项在 `core.loaded` 后从模型目录刷新。
 
 ## 9. 兼容与命名
 

@@ -1,12 +1,44 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-const { registerTui, tuiCategories, tuiItems, TUI_COMMAND, TUI_SCENE_ID } = await import('../lib/tui.js')
+const {
+  registerTui,
+  tuiCategories,
+  tuiCoreMenuItems,
+  tuiItems,
+  tuiMemoryItems,
+  tuiPeopleItems,
+  tuiPromptItems,
+  tuiScheduleItems,
+  tuiTrashItems,
+  TUI_COMMAND,
+  TUI_SCENE_ID,
+} = await import('../lib/tui.js')
 
-test('tui categories expose adapters, core groups and advanced model settings', () => {
-  const categories = tuiCategories()
-  assert.deepEqual(categories.map((item) => item.id), ['adapters', 'basic', 'memory', 'evolve', 'agent', 'retry', 'model'])
-  assert.ok(categories.some((item) => item.id === 'model'))
+test('tui top-level tabs match the Web settings tabs', () => {
+  assert.deepEqual(tuiCategories().map((item) => [item.id, item.label]), [
+    ['core', '核心'],
+    ['people', '用户'],
+    ['prompts', '提示词'],
+    ['memory', '记忆'],
+    ['time', '时间'],
+    ['adapters', '适配器'],
+    ['trash', '回收站'],
+  ])
+})
+
+test('core menu exposes the kernel switch and each settings category', () => {
+  const items = tuiCoreMenuItems({ enabled: true })
+  assert.deepEqual(items.map((item) => [item.kind, item.id]), [
+    ['kernel', 'kernel'],
+    ['menu', 'basic'],
+    ['menu', 'memory'],
+    ['menu', 'evolve'],
+    ['menu', 'agent'],
+    ['menu', 'retry'],
+    ['menu', 'model'],
+  ])
+  assert.equal(items[0].value, true)
 })
 
 test('tui setting items mirror core settings without internal keys', () => {
@@ -43,6 +75,77 @@ test('tui setting items mirror core settings without internal keys', () => {
   assert.equal(model.some((item) => item.key === 'chatProvider'), false)
   assert.equal(model.some((item) => item.key === 'avatarHash'), false)
   assert.equal(tuiItems(core, 'adapters').length, 0)
+})
+
+test('tui overview items mirror people, prompts, memory, schedules and trash', () => {
+  const now = Date.now()
+  const state = {
+    people: {
+      owner: {
+        id: 'owner',
+        name: '主人甲',
+        isOwner: true,
+        identities: [{ address: 'a@example' }],
+        memories: { items: [{ text: '喜欢猫' }] },
+        longMemory: 'abc',
+      },
+      friend: {
+        id: 'friend',
+        name: '朋友乙',
+        identities: [{ address: 'b@example' }],
+        memories: { items: [] },
+      },
+      group: {
+        id: 'group',
+        name: '群聊丙',
+        kind: 'group',
+        members: [{}, {}],
+        memories: { items: [] },
+      },
+    },
+    conversations: {
+      c1: { personId: 'owner', history: [{}, {}] },
+      c2: { personId: 'group', history: [{}] },
+    },
+    knowledge: { items: [{ text: '全局知识' }] },
+    schedules: [
+      { id: 's1', at: now + 60_000, text: '喝水', conversationKey: 'c1', chatId: 'chat-1' },
+    ],
+    trash: [
+      { id: 't1', kind: 'person', label: '旧用户', deletedAt: now, payload: {} },
+    ],
+  }
+  const core = { state, setting: (key) => (key === 'trashRetentionDays' ? 7 : undefined) }
+  const people = tuiPeopleItems(core)
+  assert.equal(people[0].id, 'owner')
+  assert.equal(people[0].isOwner, true)
+  assert.equal(people[0].memoryCount, 1)
+  assert.equal(people[0].historyCount, 2)
+  assert.equal(people[0].addresses[0], 'a@example')
+  const group = people.find((item) => item.id === 'group')
+  assert.equal(group.kind, 'group')
+  assert.equal(group.members, 2)
+  assert.equal(group.historyCount, 1)
+
+  const memory = tuiMemoryItems(core)
+  assert.equal(memory[0].id, 'global')
+  assert.equal(memory[0].memoryCount, 1)
+  assert.ok(memory.some((item) => item.id === 'owner' && item.longMemoryChars === 3))
+
+  const prompts = tuiPromptItems({ persona: '人设内容', limits: '' })
+  assert.deepEqual(prompts.map((item) => item.id), ['persona', 'limits'])
+  assert.equal(prompts[0].value, '人设内容')
+
+  const schedules = tuiScheduleItems(core)
+  assert.equal(schedules.length, 1)
+  assert.equal(schedules[0].name, 'chat-1')
+  assert.equal(schedules[0].text, '喝水')
+
+  const trash = tuiTrashItems(core)
+  assert.equal(trash.length, 1)
+  assert.equal(trash[0].trashKind, 'person')
+  assert.equal(trash[0].label, '旧用户')
+  assert.equal(typeof trash[0].daysLeft, 'number')
 })
 
 test('tui adapter items include live adapters and registered factories', () => {
@@ -102,16 +205,7 @@ test('the TUI plugin is a bundle row that waits for TUI services', async () => {
   assert.deepEqual(plugin.inject, ['oukCore', 'tuiScenes', 'commands'])
 })
 
-test('tui scene renders without host React and exposes adapter rows', () => {
-  const core = {
-    enabled: true,
-    adapters: new Map([['delta-chat', { state: 'running', error: '' }]]),
-    adapterFactories: new Map([['delta-chat', () => {}], ['dsh-im', () => {}]]),
-    isAdapterEnabled: (id) => id === 'delta-chat',
-    setting: (key) => ({ displayName: '测试' }[key]),
-    status: () => ({ people: 1, groups: 0, conversations: 2 }),
-    onChange: () => () => {},
-  }
+function makeHarness(core) {
   let scene
   let command
   const tuiCtx = {
@@ -140,24 +234,64 @@ test('tui scene renders without host React and exposes adapter rows', () => {
     useTerminalSize: () => ({ columns: 100, rows: 30 }),
     useInput(handler) { input = handler },
   }
-  const tree = scene.component({ React, ui, close() {} })
-  for (const fn of effects) fn()
-  const text = []
-  const walk = (node) => {
-    if (node == null) return
-    if (typeof node === 'string' || typeof node === 'number') { text.push(String(node)); return }
-    if (Array.isArray(node)) { node.forEach(walk); return }
-    if (node.children) node.children.forEach(walk)
+  const render = () => {
+    hook = 0
+    input = undefined
+    effects.length = 0
+    const tree = scene.component({ React, ui, close() {} })
+    for (const fn of effects) fn()
+    const text = []
+    const walk = (node) => {
+      if (node == null) return
+      if (typeof node === 'string' || typeof node === 'number') { text.push(String(node)); return }
+      if (Array.isArray(node)) { node.forEach(walk); return }
+      if (node.children) node.children.forEach(walk)
+    }
+    walk(tree)
+    return text.join('\n')
   }
-  walk(tree)
-  const rendered = text.join('\n')
-  assert.match(rendered, /Ouk 内核设置/)
+  return {
+    render,
+    text() { return render() },
+    press(char = '', key = {}) {
+      render()
+      assert.equal(typeof input, 'function')
+      input(char, key)
+    },
+  }
+}
+
+const flush = () => new Promise((resolve) => setImmediate(resolve))
+
+test('tui scene renders core menu and switches to Web-style tabs', async () => {
+  const core = {
+    enabled: true,
+    adapters: new Map([['delta-chat', { state: 'running', error: '' }]]),
+    adapterFactories: new Map([['delta-chat', () => {}], ['dsh-im', () => {}]]),
+    isAdapterEnabled: (id) => id === 'delta-chat',
+    setting: (key) => ({ displayName: '测试' }[key]),
+    status: () => ({ people: 1, groups: 0, conversations: 2 }),
+    onChange: () => () => {},
+    readPrompt: async () => '',
+  }
+  const harness = makeHarness(core)
+  let rendered = harness.text()
+  assert.match(rendered, /Ouk core/)
+  assert.match(rendered, /\[核心\]/)
+  assert.match(rendered, /用户/)
+  assert.match(rendered, /提示词/)
+  assert.match(rendered, /基础/)
+  await flush()
+  for (let i = 0; i < 5; i++) {
+    harness.press('', { tab: true })
+  }
+  rendered = harness.text()
+  assert.match(rendered, /\[适配器\]/)
   assert.match(rendered, /delta-chat/)
   assert.match(rendered, /dsh-im/)
-  assert.equal(typeof input, 'function')
 })
 
-test('tui scene cycles select options without entering text edit', async () => {
+test('tui scene opens core categories and edits select fields without text input', async () => {
   const values = {
     displayName: '测试',
     friendPermissions: 'workspace-write',
@@ -178,6 +312,7 @@ test('tui scene cycles select options without entering text edit', async () => {
     },
     status: () => ({ people: 1, groups: 0, conversations: 1 }),
     onChange: () => () => {},
+    readPrompt: async () => '',
     modelCatalog: async () => ({
       groups: [{
         id: 'deepseek',
@@ -191,60 +326,76 @@ test('tui scene cycles select options without entering text edit', async () => {
     }),
     agentPresetChoices: async () => ({ available: true, options: [] }),
   }
-  let scene
-  const tuiCtx = {
-    tuiScenes: { register(descriptor) { scene = descriptor; return () => {} }, open() { return true } },
-    commands: { register() { return () => {} } },
-    effect() {},
-  }
-  registerTui(tuiCtx, core)
-  let hook = 0
-  let input
-  const states = []
-  const effects = []
-  const React = {
-    createElement: (type, props, ...children) => ({ type, props, children }),
-    useState(initial) {
-      const index = hook++
-      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial
-      return [states[index], (value) => { states[index] = typeof value === 'function' ? value(states[index]) : value }]
-    },
-    useEffect(fn) { effects.push(fn) },
-  }
-  const ui = {
-    Box: 'Box',
-    Text: 'Text',
-    useTerminalSize: () => ({ columns: 100, rows: 30 }),
-    useInput(handler) { input = handler },
-  }
-  const render = () => {
-    hook = 0
-    input = undefined
-    effects.length = 0
-    scene.component({ React, ui, close() {} })
-    for (const fn of effects) fn()
-  }
-  const flush = () => new Promise((resolve) => setImmediate(resolve))
-  render()
+  const harness = makeHarness(core)
+  harness.text()
   await flush()
-  render()
-  for (let i = 0; i < 4; i++) {
-    render()
-    input('', { tab: true })
-  }
-  render()
-  input('', { return: true })
+  harness.text()
+  for (let i = 0; i < 4; i++) harness.press('', { downArrow: true })
+  harness.press('', { return: true })
+  harness.text()
+  harness.press('', { return: true })
   await flush()
-  await flush()
+  harness.text()
   assert.ok(saves.some((patch) => patch.friendPermissions === 'danger-full-access'))
-  assert.equal(states[3], null, 'a select must not enter text editing')
-  render()
-  input('', { tab: true })
-  render()
-  input('', { tab: true })
-  render()
-  input('', { return: true })
+  assert.equal(harness.text().includes('▏'), false, 'a select must not enter text editing')
+  harness.press('', { escape: true })
+  for (let i = 0; i < 6; i++) harness.press('', { downArrow: true })
+  harness.press('', { return: true })
+  harness.text()
+  harness.press('', { return: true })
   await flush()
-  await flush()
+  harness.text()
   assert.ok(saves.some((patch) => patch.chatProvider === 'openai' && patch.chatModel === 'gpt'))
+})
+
+test('tui scene edits prompts and shows trash entries', async () => {
+  const now = Date.now()
+  const prompts = { persona: '旧人设', limits: '旧限制' }
+  const writes = []
+  const state = {
+    people: {},
+    conversations: {},
+    schedules: [],
+    trash: [
+      { id: 't1', kind: 'schedule', label: '旧日程', deletedAt: now, payload: { entry: {} } },
+    ],
+  }
+  const core = {
+    enabled: true,
+    adapters: new Map(),
+    adapterFactories: new Map(),
+    isAdapterEnabled: () => false,
+    setting: (key) => (key === 'trashRetentionDays' ? 7 : undefined),
+    status: () => ({ people: 0, groups: 0, conversations: 0 }),
+    onChange: () => () => {},
+    state,
+    readPrompt: async (name) => prompts[name] || '',
+    writePrompt: async (name, text) => { writes.push([name, text]); prompts[name] = text; return '' },
+    saveSettings: async () => {},
+    audit: () => {},
+    translator: { kick() {} },
+    root: '/tmp/ouk-test',
+  }
+  const harness = makeHarness(core)
+  harness.text()
+  await flush()
+  harness.text()
+  for (let i = 0; i < 2; i++) harness.press('', { tab: true })
+  let rendered = harness.text()
+  assert.match(rendered, /\[提示词\]/)
+  assert.match(rendered, /人格与说话方式/)
+  harness.press('', { return: true })
+  harness.press('x')
+  harness.press('', { return: true })
+  harness.press('s', { ctrl: true })
+  await flush()
+  harness.text()
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0][0], 'persona')
+  assert.ok(writes[0][1].endsWith('x\n'))
+
+  for (let i = 0; i < 4; i++) harness.press('', { tab: true })
+  rendered = harness.text()
+  assert.match(rendered, /\[回收站\]/)
+  assert.match(rendered, /旧日程/)
 })
