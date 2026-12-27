@@ -25,3 +25,41 @@
     - id: dsh-ouk-settings
       name: dsh-ouk-core/packages/tui-settings
       inject: [oukCore, tuiSettingsSections]
+      config:
+        page: basic
+        namespace: dsh-ouk-settings
+
+    - id: dsh-ouk-memory
+      name: dsh-ouk-core/packages/tui-settings
+      inject: [oukCore, tuiSettingsSections]
+      config:
+        page: memory
+        namespace: dsh-ouk-memory
+
+    - id: dsh-ouk-evolve
+      name: dsh-ouk-core/packages/tui-settings
+      inject: [oukCore, tuiSettingsSections]
+      config:
+        page: evolve
+        namespace: dsh-ouk-evolve
+
+    - id: dsh-ouk-agent
+      name: dsh-ouk-core/packages/tui-settings
+      inject: [oukCore, tuiSettingsSections]
+      config:
+        page: agent
+        namespace: dsh-ouk-agent
+
+    - id: dsh-ouk-retry
+      name: dsh-ouk-core/packages/tui-settings
+      inject: [oukCore, tuiSettingsSections]
+      config:
+        page: retry
+        namespace: dsh-ouk-retry
+
+    - id: dsh-ouk-model
+      name: dsh-ouk-core/packages/tui-settings
+      inject: [oukCore, tuiSettingsSections]
+      config:
+        page: model
+        namespace: dsh-ouk-model

@@ -10,14 +10,37 @@ test('tui categories expose adapters, core groups and advanced model settings', 
 })
 
 test('tui setting items mirror core settings without internal keys', () => {
-  const values = { displayName: '测试', replyDebounceMs: 1200, chatProvider: 'deepseek', chatModel: 'chat' }
+  const values = {
+    displayName: '测试',
+    replyDebounceMs: 1200,
+    chatProvider: 'deepseek',
+    chatModel: 'chat',
+    friendPermissions: 'read-only',
+  }
   const core = { setting: (key) => values[key] }
   const basic = tuiItems(core, 'basic')
   assert.ok(basic.some((item) => item.key === 'displayName' && item.value === '测试'))
   assert.ok(basic.some((item) => item.key === 'replyDebounceMs' && item.value === 1200))
   assert.equal(basic.some((item) => item.key === 'enabled'), false)
-  const model = tuiItems(core, 'model')
-  assert.ok(model.some((item) => item.key === 'chatProvider' && item.value === 'deepseek'))
+  const permissions = tuiItems(core, 'agent').find((item) => item.key === 'friendPermissions')
+  assert.equal(permissions.kind, 'select')
+  assert.ok(permissions.options.some((option) => option.value === 'workspace-write'))
+  const choices = {
+    catalog: {
+      groups: [{
+        id: 'deepseek',
+        name: 'DeepSeek',
+        models: [{ id: 'chat', name: 'Chat', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }],
+      }],
+    },
+    presets: [{ id: 'chat', name: 'Chat' }],
+  }
+  const model = tuiItems(core, 'model', choices)
+  const chatModel = model.find((item) => item.key === 'chatModel')
+  assert.equal(chatModel.kind, 'select')
+  assert.equal(chatModel.value, 'deepseek::chat')
+  assert.ok(chatModel.options.some((option) => option.value === 'deepseek::chat'))
+  assert.equal(model.some((item) => item.key === 'chatProvider'), false)
   assert.equal(model.some((item) => item.key === 'avatarHash'), false)
   assert.equal(tuiItems(core, 'adapters').length, 0)
 })
@@ -132,4 +155,96 @@ test('tui scene renders without host React and exposes adapter rows', () => {
   assert.match(rendered, /delta-chat/)
   assert.match(rendered, /dsh-im/)
   assert.equal(typeof input, 'function')
+})
+
+test('tui scene cycles select options without entering text edit', async () => {
+  const values = {
+    displayName: '测试',
+    friendPermissions: 'workspace-write',
+    chatProvider: 'deepseek',
+    chatModel: 'chat',
+    chatEffort: 'low',
+  }
+  const saves = []
+  const core = {
+    enabled: true,
+    adapters: new Map(),
+    adapterFactories: new Map(),
+    isAdapterEnabled: () => false,
+    setting: (key) => values[key],
+    saveSettings: async (patch) => {
+      saves.push(patch)
+      Object.assign(values, patch)
+    },
+    status: () => ({ people: 1, groups: 0, conversations: 1 }),
+    onChange: () => () => {},
+    modelCatalog: async () => ({
+      groups: [{
+        id: 'deepseek',
+        name: 'DeepSeek',
+        models: [{ id: 'chat', name: 'Chat', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }],
+      }, {
+        id: 'openai',
+        name: 'OpenAI',
+        models: [{ id: 'gpt', name: 'GPT', reasoning: { efforts: [{ id: 'high', name: 'High' }] } }],
+      }],
+    }),
+    agentPresetChoices: async () => ({ available: true, options: [] }),
+  }
+  let scene
+  const tuiCtx = {
+    tuiScenes: { register(descriptor) { scene = descriptor; return () => {} }, open() { return true } },
+    commands: { register() { return () => {} } },
+    effect() {},
+  }
+  registerTui(tuiCtx, core)
+  let hook = 0
+  let input
+  const states = []
+  const effects = []
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState(initial) {
+      const index = hook++
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial
+      return [states[index], (value) => { states[index] = typeof value === 'function' ? value(states[index]) : value }]
+    },
+    useEffect(fn) { effects.push(fn) },
+  }
+  const ui = {
+    Box: 'Box',
+    Text: 'Text',
+    useTerminalSize: () => ({ columns: 100, rows: 30 }),
+    useInput(handler) { input = handler },
+  }
+  const render = () => {
+    hook = 0
+    input = undefined
+    effects.length = 0
+    scene.component({ React, ui, close() {} })
+    for (const fn of effects) fn()
+  }
+  const flush = () => new Promise((resolve) => setImmediate(resolve))
+  render()
+  await flush()
+  render()
+  for (let i = 0; i < 4; i++) {
+    render()
+    input('', { tab: true })
+  }
+  render()
+  input('', { return: true })
+  await flush()
+  await flush()
+  assert.ok(saves.some((patch) => patch.friendPermissions === 'danger-full-access'))
+  assert.equal(states[3], null, 'a select must not enter text editing')
+  render()
+  input('', { tab: true })
+  render()
+  input('', { tab: true })
+  render()
+  input('', { return: true })
+  await flush()
+  await flush()
+  assert.ok(saves.some((patch) => patch.chatProvider === 'openai' && patch.chatModel === 'gpt'))
 })

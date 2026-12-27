@@ -52,7 +52,7 @@ AI 可以用核心工具 `ouk_unsend` 撤回消息：默认撤回当前会话最
 | `prompts/` | 默认的 `persona.md` 与 `limits.md`（首次启动复制到用户数据目录） |
 | `docs/` | 架构、适配器契约、开发、发布 |
 | `packages/tui/` | dsh-tui 插件行（等待 `tuiScenes`/`commands`，注册 `/ouk` 设置场景） |
-| `packages/tui-settings/` | dsh-tui 内置 `/settings` 的 Ouk 设置页映射（DSH settings namespace ↔ Ouk `settings.json`） |
+| `packages/tui-settings/` | dsh-tui 内置 `/settings` 的 Ouk 设置映射：基础/记忆/进化/Agent/重试/模型六个 Tab 页（DSH settings namespace ↔ Ouk `settings.json`） |
 | `packages/delta/` | 自带的 Delta Chat 适配器（账号、收发、附件、中转站、RPC） |
 | `packages/dsh-im/` | 自带的 DSH IM 桥接适配器（`im/message` 进水、`ctx.im.send` 出水；QQ 等平台由 DSH IM 提供） |
 
