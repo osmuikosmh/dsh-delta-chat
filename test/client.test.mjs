@@ -282,6 +282,14 @@ test('groups are shown in memory and people tabs with their own labels', () => {
   assert.doesNotMatch(source, /风格覆盖/)
 })
 
+test('permission selectors use the DSH catalog and include owner permissions', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /state\?\.permissionOptions/, 'the client must render the catalog returned by the API')
+  assert.match(source, /field\.key === "friendPermissions" \|\| field\.key === "ownerPermissions"/)
+  assert.match(source, /item\.badge/, 'Auto review needs its EXP badge')
+  assert.match(source, /"auto":/, 'Auto review needs an icon entry')
+})
+
 test('core settings are grouped into collapsible cards collapsed by default', () => {
   const source = fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
   assert.match(source, /function FoldCard\(\{ title, hint, children, testId \}\)/)

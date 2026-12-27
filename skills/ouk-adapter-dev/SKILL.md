@@ -145,10 +145,16 @@ data directory).
   The engine consumes a pending reply in `#consumeInteraction` before commands
   or a new brain turn, appends it to history and settles the interaction.
   Pending prompts are serialized per conversation and cleaned up on abort.
-- Owner session permissions: `lib/agent-bridge.js` pins the
-  `danger-full-access` sandbox preset and then sets approval policy to `ask`
+- Session permissions: `ownerPermissions` (default `danger-full-access`) and
+  `friendPermissions` are select fields in Core → Agents. Their options come
+  from DSH's live `permissionPresets.catalog()` through
+  `core.permissionCatalog()` / `core.permissionOptions()` and
+  `lib/permissions.js`; `auto` appears only while DSH's Auto review
+  integration is registered, labeled 自动审查 with an EXP badge. AgentBridge
+  pins the chosen preset and sets approval policy to `ask`
   (`#applyApprovalPolicy`) so permission requests reach the interaction bridge.
-  Non-owner sessions retain the existing sandbox restrictions.
+  Ouk's owner judge stays active for Auto because DSH Auto does not review the
+  root `run_code` call. Non-owner sessions retain the existing restrictions.
 - Settings UI: `lib/client.js` (bundled React, registered through
   `dsh.client` in `package.json`; bundle id must equal package name).
   Persisted-class toggles, `useNarrow()` for phones, `themeHost()` portals for

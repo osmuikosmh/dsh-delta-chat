@@ -48,15 +48,29 @@ test('tui setting items mirror core settings without internal keys', () => {
     chatProvider: 'deepseek',
     chatModel: 'chat',
     friendPermissions: 'read-only',
+    ownerPermissions: 'auto',
   }
-  const core = { setting: (key) => values[key] }
+  const core = {
+    setting: (key) => values[key],
+    permissionOptions: () => [
+      { value: 'read-only', label: '仅可查看', descriptions: { zh: '仅可查看' } },
+      { value: 'workspace-write', label: '工作区内修改', descriptions: { zh: '工作区内修改' } },
+      { value: 'danger-full-access', label: '完全权限', descriptions: { zh: '完全权限' } },
+      { value: 'auto', label: '自动审查', badge: 'EXP', descriptions: { zh: '自动审查 EXP' } },
+    ],
+  }
   const basic = tuiItems(core, 'basic')
   assert.ok(basic.some((item) => item.key === 'displayName' && item.value === '测试'))
   assert.ok(basic.some((item) => item.key === 'replyDebounceMs' && item.value === 1200))
   assert.equal(basic.some((item) => item.key === 'enabled'), false)
-  const permissions = tuiItems(core, 'agent').find((item) => item.key === 'friendPermissions')
+  const agentItems = tuiItems(core, 'agent')
+  const permissions = agentItems.find((item) => item.key === 'friendPermissions')
   assert.equal(permissions.kind, 'select')
   assert.ok(permissions.options.some((option) => option.value === 'workspace-write'))
+  const owner = agentItems.find((item) => item.key === 'ownerPermissions')
+  assert.equal(owner.kind, 'select')
+  assert.equal(owner.value, 'auto')
+  assert.ok(owner.options.some((option) => option.value === 'auto' && option.descriptions.zh === '自动审查 EXP'))
   const choices = {
     catalog: {
       groups: [{
@@ -333,6 +347,7 @@ test('tui scene opens core categories and edits select fields without text input
   harness.text()
   for (let i = 0; i < 4; i++) harness.press('', { downArrow: true })
   harness.press('', { return: true })
+  harness.press('', { downArrow: true })
   harness.text()
   harness.press('', { return: true })
   await flush()
@@ -425,6 +440,7 @@ test('tui scene uses Tab/Shift+Tab for tabs and arrows for setting values', asyn
   harness.text()
   for (let i = 0; i < 4; i++) harness.press('', { downArrow: true })
   harness.press('', { return: true })
+  harness.press('', { downArrow: true })
   let rendered = harness.text()
   assert.match(rendered, /好友会话权限/)
   harness.press('', { rightArrow: true })
@@ -467,6 +483,7 @@ test('tui scene uses m for the dialog menu and an input dialog for text settings
   harness.text()
   for (let i = 0; i < 4; i++) harness.press('', { downArrow: true })
   harness.press('', { return: true })
+  harness.press('', { downArrow: true })
   harness.text()
   harness.press('m')
   await flush()

@@ -71,6 +71,8 @@ test('the settings API reports state and saves prompts', async () => {
   assert.equal(first.body.agentPreset, '')
   assert.equal(first.body.agentPresets.available, false)
   assert.equal(first.body.settings.find((item) => item.key === 'groupWaitSeconds').category, 'basic')
+  assert.equal(first.body.settings.find((item) => item.key === 'ownerPermissions').category, 'agent')
+  assert.deepEqual(first.body.permissionOptions.map((option) => option.value), ['read-only', 'workspace-write', 'danger-full-access'])
 
   const saved = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'savePersona', text: '# 新的人格\n' } })
   assert.equal(saved.code, 200)
@@ -78,11 +80,12 @@ test('the settings API reports state and saves prompts', async () => {
   assert.equal(fs.readFileSync(path.join(home, 'ouk', 'prompts', 'persona.md'), 'utf8'), '# 新的人格\n')
   assert.equal(saved.body.state.prompts.persona, '# 新的人格\n')
 
-  const conf = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'saveConfig', values: { wakeEveryMinutes: 5, agentPreset: 'standard', groupWaitSeconds: 7, bogus: 1 } } })
+  const conf = await request(web.handler('/dsh-ouk/api'), { method: 'POST', body: { action: 'saveConfig', values: { wakeEveryMinutes: 5, agentPreset: 'standard', groupWaitSeconds: 7, ownerPermissions: 'read-only', bogus: 1 } } })
   assert.equal(conf.code, 200)
   assert.equal(conf.body.values.wakeEveryMinutes, 5)
   assert.equal(conf.body.values.agentPreset, 'standard')
   assert.equal(conf.body.values.groupWaitSeconds, 7)
+  assert.equal(conf.body.values.ownerPermissions, 'read-only')
   assert.equal(conf.body.state.agentPreset, 'standard')
   assert.equal(conf.body.values.bogus, undefined, 'unknown keys are dropped')
   assert.equal(first.body.settings.find((f) => f.key === 'wakeEveryMinutes').kind, 'number')
