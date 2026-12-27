@@ -43,6 +43,69 @@ test('a bridge starts a session and passes the chosen model + effort', async () 
   assert.equal(sessionId, 'sess-42')
 })
 
+test('a bridge can pin approval to ask while keeping the chosen sandbox preset', async () => {
+  const policies = []
+  const presets = {
+    set: (session, name) => { if (!session?.id) throw new Error('session missing'); if (name !== 'danger-full-access') throw new Error('wrong preset') },
+    current: () => 'danger-full-access',
+  }
+  const approval = { setPolicy: (agent, policy) => policies.push([agent.id, policy]) }
+  const agents = {
+    create: async (options) => {
+      const agent = {
+        id: 'sess-approval',
+        session: { id: 'sess-approval' },
+        followup: async () => {},
+        whenIdle: async () => {},
+        cancel() {},
+        on() { return () => {} },
+        dispose: async () => {},
+      }
+      await options.setup({}, agent)
+      return { agent, dispose: async () => {} }
+    },
+  }
+  const ctx = {
+    agents,
+    get: (name) => (name === 'agents' ? agents : name === 'permissionPresets' ? presets : name === 'approval' ? approval : undefined),
+    on: () => () => {},
+  }
+  const bridge = new AgentBridge(ctx, { systemPrompt: '你是谁', approvalPolicy: 'ask' })
+  await bridge.ensure()
+  assert.deepEqual(policies, [['sess-approval', 'ask']])
+})
+
+test('a fresh bridge records approval policy in the session without injecting a policy notice', async () => {
+  const appended = []
+  let injected = 0
+  const presets = { set() {}, current: () => 'danger-full-access' }
+  const agents = {
+    create: async (options) => {
+      const agent = {
+        id: 'sess-append',
+        session: { id: 'sess-append', append: (type, data) => appended.push([type, data]) },
+        inject() { injected += 1 },
+        followup: async () => {},
+        whenIdle: async () => {},
+        cancel() {},
+        on() { return () => {} },
+        dispose: async () => {},
+      }
+      await options.setup({}, agent)
+      return { agent, dispose: async () => {} }
+    },
+  }
+  const ctx = {
+    agents,
+    get: (name) => (name === 'agents' ? agents : name === 'permissionPresets' ? presets : undefined),
+    on: () => () => {},
+  }
+  const bridge = new AgentBridge(ctx, { systemPrompt: '你是谁', approvalPolicy: 'ask' })
+  await bridge.ensure()
+  assert.deepEqual(appended, [['approval/policy', { policy: 'ask' }]])
+  assert.equal(injected, 0)
+})
+
 test('a dynamic agent preset is resolved and switching it starts a new session', async () => {
   const created = []
   let disposed = 0

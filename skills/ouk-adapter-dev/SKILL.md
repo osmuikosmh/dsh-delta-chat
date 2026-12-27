@@ -126,7 +126,29 @@ data directory).
   relevant member memories) comes from `lib/group.js`.
 - Judge model: every non-read-only tool call from a non-owner goes through
   `lib/judge.js`; paths outside the person's workspace are denied
-  without asking the model.
+  without asking the model. The owner's tools also get a safety review via
+  `createOwnerJudge`: read-only, search and low-risk `ouk_*` tools pass, while
+  other calls let the utility judge return `safe` or `confirm`. `confirm`
+  sends a chat confirmation with the tool, arguments and reason; only explicit
+  owner confirmation lets the tool proceed. Missing or unreadable judge output
+  denies. `ask_user_question` bypasses the gate.
+- Chat interactions: `lib/interactions.js` (`createInteractions`,
+  `installInteractionBridges`) owns per-conversation pending prompts for tool
+  confirmations, DSH permissions and user questions. Prompts are sent through
+  `core.outbound.say`; replies are matched against confirmation words/options
+  first and ambiguous replies are mapped by the utility model. DSH
+  `approval/request` and `user-questions/request` are intercepted with
+  `{prepend:true}`: ordinary users' permission requests and approval-intent
+  questions are rejected immediately; the owner's permission request becomes a
+  chat question and consent returns only `allowed-once`; generic questions
+  become chat messages whose answers are mapped to `{id,selected,custom?}`.
+  The engine consumes a pending reply in `#consumeInteraction` before commands
+  or a new brain turn, appends it to history and settles the interaction.
+  Pending prompts are serialized per conversation and cleaned up on abort.
+- Owner session permissions: `lib/agent-bridge.js` pins the
+  `danger-full-access` sandbox preset and then sets approval policy to `ask`
+  (`#applyApprovalPolicy`) so permission requests reach the interaction bridge.
+  Non-owner sessions retain the existing sandbox restrictions.
 - Settings UI: `lib/client.js` (bundled React, registered through
   `dsh.client` in `package.json`; bundle id must equal package name).
   Persisted-class toggles, `useNarrow()` for phones, `themeHost()` portals for

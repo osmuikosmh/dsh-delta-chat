@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-const { createJudge, READ_ONLY_TOOLS } = await import('../lib/judge.js')
+const { createJudge, createOwnerJudge, READ_ONLY_TOOLS } = await import('../lib/judge.js')
 
 function fakeCore() {
   const audit = []
@@ -84,15 +84,19 @@ test('an identical call is not judged twice', async () => {
   assert.equal(ctx.calls.length, 1)
 })
 
-test('the plugin gate judges friends only and passes every other tool call', async () => {
+test('the plugin gate judges friends and sends risky owner calls to the owner', async () => {
   const { installJudgeGate } = await import('../lib/judge.js')
   const judged = []
+  const ownerJudged = []
+  const confirmations = []
   const core = {
     ...fakeCore(),
-    conversationForSession: (id) => (id === 's-friend' ? { personId: 'p1' } : id === 's-owner' ? { personId: 'p2' } : null),
+    conversationForSession: (id) => (id === 's-friend' ? { personId: 'p1', key: 'loopback:c1' } : id === 's-owner' ? { personId: 'p2', key: 'loopback:c2' } : null),
     person: (id) => (id === 'p2' ? { id: 'p2', isOwner: true } : { id, isOwner: false }),
     personDir: (id) => `/root/people/${id}`,
     judgeTool: async (info) => { judged.push(info); return { allow: false, reason: '路径在工作区外' } },
+    judgeOwnerTool: async (info) => { ownerJudged.push(info); return { allow: info.args?.command === 'ls', confirm: info.args?.command !== 'ls', reason: '删除范围较大' } },
+    interactions: { askToolConfirmation: async (info) => { confirmations.push(info); return true } },
   }
   let handler = null
   const ctx = { on: (name, fn) => { assert.equal(name, 'tools/pre-execute'); handler = fn; return () => {} } }
@@ -102,8 +106,26 @@ test('the plugin gate judges friends only and passes every other tool call', asy
   const next = () => ({ kind: 'allow' })
   const owner = await handler({ name: 'bash', arguments: { command: 'ls' }, agent: { session: { id: 's-owner' } } }, next)
   assert.deepEqual(owner, { kind: 'allow' })
+  assert.equal(ownerJudged.length, 1)
+
+  const risky = await handler({ name: 'bash', arguments: { command: 'rm -rf /tmp/x' }, agent: { session: { id: 's-owner' } } }, next)
+  assert.deepEqual(risky, { kind: 'allow' })
+  assert.equal(confirmations.length, 1)
+  assert.equal(confirmations[0].conversation.key, 'loopback:c2')
+  assert.match(confirmations[0].reason, /范围较大/)
+
+  core.interactions.askToolConfirmation = async () => false
+  const refused = await handler({ name: 'bash', arguments: { command: 'rm -rf /tmp/x' }, agent: { session: { id: 's-owner' } } }, next)
+  assert.equal(refused.kind, 'deny')
+  assert.match(refused.reason, /主人没有确认/)
+
   const foreign = await handler({ name: 'bash', arguments: { command: 'ls' }, agent: { session: { id: 'other' } } }, next)
   assert.deepEqual(foreign, { kind: 'allow' })
+  assert.equal(ownerJudged.length, 3)
+
+  const question = await handler({ name: 'ask_user_question', arguments: { questions: [] }, agent: { session: { id: 's-owner' } } }, next)
+  assert.deepEqual(question, { kind: 'allow' })
+  assert.equal(ownerJudged.length, 3)
 
   const friend = await handler({ name: 'write', arguments: { file_path: '/etc/x' }, agent: { session: { id: 's-friend' } } }, next)
   assert.equal(friend.kind, 'deny')
@@ -194,6 +216,45 @@ test('a shell command naming /etc or /sdcard is refused without asking the model
 
   const relative = await judge({ tool: 'bash', args: { command: 'cat notes/todo.md' }, workspace: '/w/p1' })
   assert.notEqual(relative.reason, undefined)
+})
+
+test('owner safety review bypasses read-only tools and asks the model about shell commands', async () => {
+  const ctx = fakeCtx('{"verdict":"confirm","reason":"需要确认删除范围"}')
+  const judge = createOwnerJudge({ ctx, core: fakeCore() })
+  const safe = await judge({ tool: 'read', args: { path: '/anywhere/file.md' }, workspace: '/w' })
+  assert.equal(safe.allow, true)
+  assert.equal(ctx.calls.length, 0)
+
+  const risky = await judge({
+    tool: 'bash',
+    args: { command: 'rm -rf /tmp/old' },
+    workspace: '/w',
+    conversation: { history: [{ role: 'friend', text: '清理 /tmp 下的临时文件' }] },
+  })
+  assert.equal(risky.allow, false)
+  assert.equal(risky.confirm, true)
+  assert.match(risky.reason, /删除范围/)
+  const prompt = ctx.calls[0].messages[0].content[0].text
+  assert.match(prompt, /rm -rf \/tmp\/old/)
+})
+
+test('owner safety review fails closed when the judge is unreadable or unavailable', async () => {
+  const unreadable = createOwnerJudge({ ctx: fakeCtx('我觉得应该没事'), core: fakeCore() })
+  const verdict = await unreadable({ tool: 'bash', args: { command: 'rm -rf /' }, workspace: '/w' })
+  assert.equal(verdict.allow, false)
+
+  const none = createOwnerJudge({ ctx: { get: () => null }, core: fakeCore() })
+  const missing = await none({ tool: 'bash', args: { command: 'rm -rf /' }, workspace: '/w' })
+  assert.equal(missing.allow, false)
+  assert.match(missing.reason, /没有回应/)
+})
+
+test('owner safety review allows a call judged safe', async () => {
+  const ctx = fakeCtx('{"verdict":"safe","reason":"只写入工作区里的新文件"}')
+  const judge = createOwnerJudge({ ctx, core: fakeCore() })
+  const verdict = await judge({ tool: 'write', args: { file_path: '/w/a.txt' }, workspace: '/w' })
+  assert.equal(verdict.allow, true)
+  assert.match(verdict.reason, /工作区/)
 })
 
 test('the judge uses a fallback model and never forces an unsupported reasoning effort', async () => {

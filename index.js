@@ -3,7 +3,8 @@ import { Engine } from './lib/engine.js'
 import { Outbound } from './lib/outbound.js'
 import { registerCoreApi } from './lib/api.js'
 import { createBrain } from './lib/brain.js'
-import { createJudge, installJudgeGate } from './lib/judge.js'
+import { createJudge, createOwnerJudge, installJudgeGate } from './lib/judge.js'
+import { createInteractions, installInteractionBridges } from './lib/interactions.js'
 import { tidyWorkspaces, liveSessions, renameSessionTitle, archiveUngrouped, ensureWorkspace, refreshWorkspaceTitle } from './lib/sessions.js'
 import { AgentBridge, serviceOf } from './lib/agent-bridge.js'
 import { MemoryKeeper } from './lib/memory.js'
@@ -80,13 +81,16 @@ export function apply(ctx, rawConfig = {}) {
     gapMs: core.setting('replyDebounceMs'),
   })
   core.engine = engine
-  // Friends keep full workspace access; the judge model approves each write
-  // and each command, and refuses anything it cannot read with certainty.
+  core.interactions = createInteractions({ ctx, core, logger: ctx.logger })
+  // Friends keep workspace access; the owner's calls get a safety review and a
+  // chat confirmation when the judge is unsure. Both fail closed.
   core.judgeTool = createJudge({ ctx, core, logger: ctx.logger })
+  core.judgeOwnerTool = createOwnerJudge({ ctx, core, logger: ctx.logger })
   core.sessionTitleHook = (sessionId, options) => renameSessionTitle(ctx, core, sessionId, options)
   core.workspaceHook = (sessionId, personId) => ensureWorkspace(ctx, core, { sessionId, personId })
   core.workspaceTitleHook = (personId) => refreshWorkspaceTitle(ctx, core, personId)
   installJudgeGate(ctx, core)
+  installInteractionBridges(ctx, core, { logger: ctx.logger })
   const book = new ScheduleBook(core)
   core.schedules = book
   const freeTime = new FreeTimeClock(core, { logger: ctx.logger })
@@ -141,6 +145,7 @@ export function apply(ctx, rawConfig = {}) {
       .catch((error) => ctx.logger?.warn?.(`[ouk] start: ${error?.message || error}`))
     return () => {
       clearInterval(evolveTimer)
+      core.interactions?.dispose?.('Ouk 已停止')
       evolver.close?.()
       stopLoops()
       tidy({ stopActivity: true })
