@@ -290,6 +290,8 @@ test('permission selectors use the DSH catalog and include owner permissions', (
   assert.match(source, /"auto":/, 'Auto review needs an icon entry')
   assert.match(source, /return h\(Dropdown, \{\s*testId: "permission"/, 'the picker must use the host Dropdown/Menu instead of a hand-built absolute menu')
   assert.doesNotMatch(source, /ouk-perm-menu/, 'the settings page transform clips hand-built menus')
+  assert.match(source, /require\("@deepseek-ai\/dsh-client-ui-primitives\/client"\)/, 'the browser client entry supplies Menu; the package root is the host entry')
+  assert.match(source, /if \(groups\.length === 0\) groups\.push\(\{ label: null, options: \[\] \}\)/, 'the native select fallback must handle an option list without a leading label')
 })
 
 test('core settings are grouped into collapsible cards collapsed by default', () => {
