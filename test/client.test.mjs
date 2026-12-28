@@ -293,7 +293,10 @@ test('permission selectors use the DSH catalog and include owner permissions', (
   assert.match(source, /require\("@deepseek-ai\/dsh-client-ui-primitives\/client"\)/, 'the browser client entry supplies Menu; the package root is the host entry')
   assert.match(source, /if \(groups\.length === 0\) groups\.push\(\{ label: null, options: \[\] \}\)/, 'the native select fallback must handle an option list without a leading label')
   assert.match(source, /CSS\.supports\("position-anchor: --ouk-anchor"\)/, 'browsers without CSS anchor positioning must use the native select fallback')
-  assert.match(source, /matchMedia\("\(max-width: 760px\)"\)/, 'phone widths use the native select picker instead of the portaled host menu')
+  assert.match(source, /fixedAnchor: true/, 'the permission picker anchors its portaled menu at the trigger viewport rect')
+  assert.match(source, /anchorRef: fixedAnchorRef/, 'the host Menu must use the fixed viewport anchor')
+  assert.match(source, /getBoundingClientRect\(\)/, 'the anchor follows the trigger while the settings scroll')
+  assert.doesNotMatch(source, /matchMedia\("\(max-width: 760px\)"\)/, 'phone widths keep the DSH Menu instead of the native select fallback')
 })
 
 test('core settings are grouped into collapsible cards collapsed by default', () => {
