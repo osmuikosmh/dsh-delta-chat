@@ -1121,7 +1121,7 @@ test('QQ mention placeholders with kernel person ids resolve to platform users',
   const im = {
     async send(chat, content, options) {
       if (fail && Array.isArray(content)) throw new Error('markdown unavailable')
-      sent.push({ chat, content, options, mentions: Boolean(bot.mentionMarkdown) })
+      sent.push({ chat, content, options, markdown: bot.config.markdown })
       return { status: 'confirmed', message: { key: `sent:${sent.length}` } }
     },
     bot() { return bot },
@@ -1132,21 +1132,22 @@ test('QQ mention placeholders with kernel person ids resolve to platform users',
   await core.attachAdapter(adapter)
   await adapter.send({ chatId: 'qq:100|g-map' }, { text: `[@${personId}] 你好 [@p-unknown]` })
   assert.deepEqual(sent[0].content, [
-    { type: 'at', attrs: { type: 'user', id: 'u2' }, children: [] },
+    { type: 'at', attrs: { type: 'user', id: 'u2', name: '赖' }, children: [] },
     { type: 'text', attrs: { content: ' 你好 [@p-unknown]' }, children: [] },
   ])
   bot.config.markdown = false
   await adapter.send({ chatId: 'qq:100|g-map' }, { text: `[@${personId}] 再来` })
   assert.deepEqual(sent[1].content, [
-    { type: 'at', attrs: { type: 'user', id: 'u2' }, children: [] },
+    { type: 'at', attrs: { type: 'user', id: 'u2', name: '赖' }, children: [] },
     { type: 'text', attrs: { content: ' 再来' }, children: [] },
   ])
-  assert.equal(sent[1].mentions, true)
-  assert.equal(bot.mentionMarkdown, undefined)
+  assert.equal(sent[1].markdown, true, 'QQ mentions temporarily enable markdown so at nodes reach the platform')
+  assert.equal(bot.config.markdown, false, 'the temporary markdown switch is restored')
   fail = true
   await adapter.send({ chatId: 'qq:100|g-map' }, { text: `[@${personId}] 你好` })
   assert.equal(sent[2].content, '@赖 你好')
-  assert.equal(bot.mentionMarkdown, undefined)
+  assert.equal(sent[2].markdown, false, 'the text fallback runs with markdown restored')
+  assert.equal(bot.config.markdown, false)
   await core.stop()
 })
 

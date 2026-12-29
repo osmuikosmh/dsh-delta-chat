@@ -290,7 +290,7 @@ function mentionFragment(text, directory = new Map()) {
     textNode(raw.slice(last, index))
     const target = targets.get(match[1])
     if (target?.id) {
-      nodes.push({ type: 'at', attrs: { type: 'user', id: target.id }, children: [] })
+      nodes.push({ type: 'at', attrs: { type: 'user', id: target.id, name: target.name || match[1] }, children: [] })
       converted = true
     } else {
       textNode(match[0])
@@ -1066,12 +1066,12 @@ export class DshImAdapter {
       ? im.send(chatId, payload, options)
       : im.send(chatId, payload))
     if (!mentions) return send(content)
-    const temporary = bot?.platform === 'qq' && bot?.config?.markdown !== true
-    const previous = bot?.mentionMarkdown
-    if (temporary) bot.mentionMarkdown = true
+    const config = bot?.platform === 'qq' && bot?.config?.markdown !== true ? bot.config : null
+    if (config) config.markdown = true
+    const restore = () => { if (config) config.markdown = false }
     const plain = async (error) => {
       this.core.audit?.('adapter.dsh_im.mention_failed', { chatId, error: cleanError(error) })
-      if (temporary) bot.mentionMarkdown = false
+      restore()
       return await send(fallback)
     }
     try {
@@ -1081,10 +1081,7 @@ export class DshImAdapter {
     } catch (error) {
       return await plain(error)
     } finally {
-      if (temporary) {
-        if (previous === undefined) delete bot.mentionMarkdown
-        else bot.mentionMarkdown = previous
-      }
+      restore()
     }
   }
 
