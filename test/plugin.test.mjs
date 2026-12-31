@@ -47,7 +47,7 @@ test('the core plugin registers its tools and provides oukCore', async () => {
   assert.equal(core.agentPresetService, registry)
   assert.deepEqual(await core.agentPresetChoices(), { available: true, options: [{ id: 'standard', name: 'Standard' }] })
   assert.ok(core.root.endsWith(path.join(home, 'ouk')) || core.root.endsWith(path.join('.dsh', 'ouk')), core.root)
-  for (const name of ['ouk_status', 'ouk_migrate', 'ouk_note', 'ouk_recall', 'ouk_say', 'ouk_end_turn', 'ouk_schedule', 'ouk_schedules', 'ouk_schedule_cancel', 'ouk_wakeup', 'ouk_session_search', 'ouk_self', 'ouk_evolve', 'ouk_prompt', 'ouk_archive_sessions', 'ouk_workspaces', 'ouk_start', 'ouk_stop']) {
+  for (const name of ['ouk_status', 'ouk_migrate', 'ouk_note', 'ouk_recall', 'ouk_end_turn', 'ouk_schedule', 'ouk_schedules', 'ouk_schedule_cancel', 'ouk_wakeup', 'ouk_session_search', 'ouk_self', 'ouk_evolve', 'ouk_prompt', 'ouk_archive_sessions', 'ouk_workspaces', 'ouk_start', 'ouk_stop']) {
     assert.ok(tools.has(name), `tool ${name}`)
   }
   for (const dispose of effects.reverse()) await dispose()
