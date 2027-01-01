@@ -81,7 +81,18 @@ test('the prompt carries the workspace, the tool, its description and its argume
   assert.match(prompt, /工具说明/)
   assert.match(prompt, /Execute a bash command and return its stdout\/stderr\./)
   assert.match(ctx.calls[0].system, /必须明确二选一/)
+  assert.match(ctx.calls[0].system, /允许执行时只输出 \{"allow": true\}/)
   assert.match(ctx.calls[0].system, /工具说明/)
+})
+
+test('allow verdicts require no explanation', async () => {
+  const friend = createJudge({ ctx: fakeCtx('{"allow":true}'), core: fakeCore() })
+  const allowed = await friend({ tool: 'bash', args: { command: 'ls' }, workspace: '/w' })
+  assert.equal(allowed.allow, true)
+
+  const owner = createOwnerJudge({ ctx: fakeCtx('{"verdict":"safe"}'), core: fakeCore() })
+  const safe = await owner({ tool: 'bash', args: { command: 'ls' }, workspace: '/w' })
+  assert.equal(safe.allow, true)
 })
 
 test('the friend judge accepts string verdicts and keeps uncertain reasons', async () => {
