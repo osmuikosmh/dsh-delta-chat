@@ -96,6 +96,7 @@ test('clearcache preview reports totals, deletes nothing, and confirm performs t
   assert.match(judgePrompts[0], /old\.txt/)
   assert.match(judgePrompts[0], /已经不再需要的临时文件/)
   assert.match(judgePrompts[0], /inbox\/keep\.txt/, 'every in-workspace candidate reaches the judge')
+  assert.match(judgePrompts[0], /最近对话/, 'the judge sees the recent conversation too')
   assert.equal(judgePrompts[0].includes('../secret.txt'), false, 'paths outside the workspace never reach the judge')
   assert.deepEqual(events.map(([name]) => name), ['clear_cache.start', 'clear_cache.proposed', 'clear_cache.preview'])
 
@@ -352,4 +353,28 @@ test('clearcache preview wakes the default chat model and the utility judge, the
   assert.equal(confirmed.ok, true)
   assert.equal(fs.existsSync(path.join(root, 'a.txt')), false)
   assert.equal(calls.length, 2, 'confirm uses the stored plan without another model call')
+})
+
+test('clearcache manifest includes directory totals and newer large files, not just the oldest files', async () => {
+  const { root, core, person, conversation } = setup()
+  for (let index = 0; index < 320; index += 1) {
+    const file = path.join(root, `old-${String(index).padStart(3, '0')}.txt`)
+    fs.writeFileSync(file, 'x')
+    fs.utimesSync(file, new Date(1000), new Date(1000))
+  }
+  fs.mkdirSync(path.join(root, 'project'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'project', 'big-new.bin'), 'x'.repeat(5000))
+  let chatPrompt = ''
+  const clear = clearer(core, {
+    askChat: async ({ prompt }) => { chatPrompt = prompt; return '{"delete":[]}' },
+    askJudge: async () => { throw new Error('judge must not be called for an empty proposal') },
+  })
+  const preview = await clear({ personId: person.id, conversation })
+  assert.equal(preview.ok, true)
+  assert.equal(preview.totalCount, 321)
+  assert.match(chatPrompt, /\[目录概览\]/)
+  assert.match(chatPrompt, /\[最大的文件\]/)
+  assert.match(chatPrompt, /project\/big-new\.bin/)
+  assert.match(chatPrompt, /未全部列出/)
+  assert.match(chatPrompt, /old-000\.txt/)
 })

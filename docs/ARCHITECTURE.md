@@ -55,7 +55,7 @@ Delta Chat / DSH IM ──► │ adapter.receiveMessage() → 人(身份/指纹
     lib/stickers.js 全局表情包收藏库：图片校验、收藏、查找、发送和删除
     lib/face-text.js QQ face 标记解码：把 <faceType=...> 转成 [收到] 等可读标签，有图片时去掉重复占位
     lib/self-evolve.js 回合后微反思、nudge、每日整理与技能草稿（utility 模型，默认轻量开）
-    lib/clear-cache.js 工作区清理：/clearcache 与设置页用户卡按钮，对话模型列候选，判断模型逐个校验，先预览总占用/可释放空间，二次确认后才删除普通文件
+    lib/clear-cache.js 工作区清理：/clearcache 与设置页用户卡按钮，清单展示目录概览、最大/最近/最旧文件，对话模型找旧中间产物与临时状态候选，判断模型逐个校验，先预览总占用/可释放空间，二次确认后才删除普通文件
     lib/pairing.js pair 按需生成 60 秒配对码、错误次数锁定
     lib/merge.js   merge 跨适配器用户合并：60 秒匹配码、单用户单码
     lib/trash.js   回收站：删除项快照/移动目录、恢复、永久删除与到期自动清理
