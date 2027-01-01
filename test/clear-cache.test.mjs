@@ -378,3 +378,57 @@ test('clearcache manifest includes directory totals and newer large files, not j
   assert.match(chatPrompt, /未全部列出/)
   assert.match(chatPrompt, /old-000\.txt/)
 })
+
+test('clearcache retry keeps the full file manifest so the chat model can pick paths', async () => {
+  const { root, core, person, conversation } = setup({
+    'inbox/old-photo.jpg': 'jpeg',
+    'notes/keep.md': 'keep',
+  })
+  const prompts = []
+  const clear = clearer(core, {
+    askChat: async ({ prompt, maxTokens }) => {
+      prompts.push({ prompt, maxTokens })
+      if (prompts.length === 1) return '{"delete":[{"path":"inbox/old-photo.jpg","reason":"旧的聊天附件'
+      return JSON.stringify({ delete: [{ path: 'inbox/old-photo.jpg', reason: '旧的聊天附件副本' }] })
+    },
+    askJudge: async () => JSON.stringify({ approved: ['inbox/old-photo.jpg'], rejected: [] }),
+  })
+  const preview = await clear({ personId: person.id, conversation })
+  assert.equal(preview.ok, true)
+  assert.equal(preview.needsConfirm, true)
+  assert.deepEqual(preview.files.map((item) => item.path), ['inbox/old-photo.jpg'])
+  assert.equal(prompts.length, 2)
+  assert.match(prompts[0].prompt, /inbox\/old-photo\.jpg/)
+  assert.match(prompts[1].prompt, /inbox\/old-photo\.jpg/, 'the retry prompt still carries the file manifest')
+  assert.match(prompts[1].prompt, /\[inbox 聊天附件缓存\]/)
+  assert.ok(prompts[0].maxTokens >= 2000, 'enough output budget to list many candidates')
+  assert.equal(fs.existsSync(path.join(root, 'inbox/old-photo.jpg')), true)
+})
+
+test('clearcache manifest lists old inbox attachments even when they are not among the largest files', async () => {
+  const { root, core, person, conversation } = setup()
+  fs.mkdirSync(path.join(root, 'inbox'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'project'), { recursive: true })
+  for (let index = 0; index < 30; index += 1) {
+    const big = path.join(root, 'project', `big-${String(index).padStart(3, '0')}.bin`)
+    fs.writeFileSync(big, 'x'.repeat(2000))
+  }
+  const inboxFile = path.join(root, 'inbox', 'old-photo.jpg')
+  fs.writeFileSync(inboxFile, 'x')
+  fs.utimesSync(inboxFile, new Date(1000), new Date(1000))
+  let chatPrompt = ''
+  let system = ''
+  const clear = clearer(core, {
+    askChat: async (input) => {
+      chatPrompt = input.prompt
+      system = input.system
+      return '{"delete":[]}'
+    },
+    askJudge: async () => { throw new Error('judge must not be called for an empty proposal') },
+  })
+  const preview = await clear({ personId: person.id, conversation })
+  assert.equal(preview.ok, true)
+  assert.match(chatPrompt, /\[inbox 聊天附件缓存\]/)
+  assert.match(chatPrompt, /inbox\/old-photo\.jpg/)
+  assert.match(system, /inbox\/ 是平台自动下载的聊天附件副本/)
+})
