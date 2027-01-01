@@ -133,6 +133,85 @@ test('unreadable judge replies surface the model text instead of a generic uncle
   assert.equal(ctx.calls.length, 2)
 })
 
+test('a truncated allow JSON is still accepted with its reason', async () => {
+  const truncated = '{"allow": true, "reason": "命令只读取工作区内的 steam/tufq.json，向公开 API 发起只读 GET 查询并把响应保存到工作区内的 steam/tufq2.json，再用 grep 过滤输出；未访问工作区外路径、未上传本地文件、无危险操作，意图明确。"'
+  const ctx = fakeCtx(truncated)
+  const judge = createJudge({ ctx, core: fakeCore() })
+  const verdict = await judge({ tool: 'bash', args: { command: 'curl 查询接口' }, workspace: '/w' })
+  assert.equal(verdict.allow, true)
+  assert.match(verdict.reason, /tufq2\.json/)
+  assert.equal(ctx.calls.length, 1)
+})
+
+test('invisible unicode spaces and zero-width marks do not break a valid verdict', async () => {
+  const text = '{\u00a0"allow":\u00a0true,\u00a0"reason":\u00a0"只读查看\u200b工作区"}'
+  const judge = createJudge({ ctx: fakeCtx(text), core: fakeCore() })
+  const verdict = await judge({ tool: 'bash', args: { command: 'ls' }, workspace: '/w' })
+  assert.equal(verdict.allow, true)
+  assert.match(verdict.reason, /只读查看工作区/)
+})
+
+test('an empty judge response is retried and the retry decision is used', async () => {
+  let calls = 0
+  const ctx = {
+    get: () => ({
+      stream() {
+        calls += 1
+        return (async function* gen() {
+          if (calls === 1) {
+            yield { type: 'finish', reason: { kind: 'max-tokens' } }
+            return
+          }
+          yield { type: 'text-delta', index: 0, text: '{"allow":true,"reason":"只读查看工作区"}' }
+        })()
+      },
+    }),
+  }
+  const verdict = await createJudge({ ctx, core: fakeCore() })({ tool: 'bash', args: { command: 'ls' }, workspace: '/w' })
+  assert.equal(verdict.allow, true)
+  assert.match(verdict.reason, /只读查看工作区/)
+  assert.equal(calls, 2)
+})
+
+test('a judge that stays silent reports why the model produced no text', async () => {
+  const ctx = {
+    get: () => ({
+      stream() {
+        return (async function* gen() {
+          yield { type: 'reasoning-delta', index: 0, text: 'thinking...' }
+          yield { type: 'finish', reason: { kind: 'max-tokens', maxTokens: 512 } }
+        })()
+      },
+    }),
+  }
+  const verdict = await createJudge({ ctx, core: fakeCore() })({ tool: 'bash', args: { command: 'ls' }, workspace: '/w' })
+  assert.equal(verdict.allow, false)
+  assert.match(verdict.reason, /max-tokens/)
+  assert.doesNotMatch(verdict.reason, /没给出明确/)
+})
+
+test('owner judge retries an empty response and uses the retried verdict', async () => {
+  let calls = 0
+  const ctx = {
+    get: () => ({
+      stream() {
+        calls += 1
+        return (async function* gen() {
+          if (calls === 1) {
+            yield { type: 'finish', reason: { kind: 'max-tokens' } }
+            return
+          }
+          yield { type: 'text-delta', index: 0, text: '{"verdict":"safe","reason":"只读取工作区"}' }
+        })()
+      },
+    }),
+  }
+  const verdict = await createOwnerJudge({ ctx, core: fakeCore() })({ tool: 'bash', args: { command: 'ls' }, workspace: '/w' })
+  assert.equal(verdict.allow, true)
+  assert.match(verdict.reason, /只读取工作区/)
+  assert.equal(calls, 2)
+})
+
 test('an identical call is not judged twice', async () => {
   const ctx = fakeCtx('{"allow":true,"reason":"ok"}')
   const judge = createJudge({ ctx, core: fakeCore() })
