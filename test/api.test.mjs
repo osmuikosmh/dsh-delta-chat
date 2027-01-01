@@ -953,3 +953,32 @@ test('person tags API stores short labels and rejects punctuation', async () => 
   assert.deepEqual(core.person(person.personId).tags, ['学生', '喜欢猫'])
   await core.stop()
 })
+
+test('the settings API exposes clearCache per selected workspace', async () => {
+  const home = tempDir('ouk-api-clear-cache-')
+  process.env.DSH_HOME = home
+  const core = new OukCore({ logger: { warn() {} } })
+  await core.start()
+  const calls = []
+  core.clearCache = async (options) => {
+    calls.push(options)
+    return { ok: true, summary: '清理完成' }
+  }
+  const web = fakeWebServer()
+  await registerCoreApi({ ctx: { get: () => null }, core, webServer: web, logger: {} })
+  const result = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST',
+    body: { action: 'clearCache', personId: 'p-test' },
+  })
+  assert.equal(result.code, 200)
+  assert.equal(result.body.ok, true)
+  assert.equal(result.body.result.summary, '清理完成')
+  assert.deepEqual(calls, [{ personId: 'p-test' }])
+  const missing = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST',
+    body: { action: 'clearCache' },
+  })
+  assert.equal(missing.code, 400)
+  assert.equal(calls.length, 1)
+  await core.stop()
+})

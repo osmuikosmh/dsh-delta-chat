@@ -130,3 +130,24 @@ test('an adapter without commandPrefixes gets no command namespace', async () =>
   assert.equal(await runCommand(core, { conversation, person, text: '/help' }), null)
   assert.equal(sent.length, 0)
 })
+
+test('/clearcache is an owner kernel command that delegates to the core cleaner', async () => {
+  const { core, adapter, sent } = coreWith({ name: 'noop', description: 'noop', async run() { return 'no' } })
+  let seen = null
+  core.clearCache = async (options) => {
+    seen = options
+    return { ok: true, summary: '清理完成：测试结果' }
+  }
+  await core.start()
+  await core.attachAdapter(adapter)
+  const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'c1', name: '我' })
+  const person = core.resolvePerson({ adapterId: 'loopback', address: 'me@x', name: '我' })
+  person.isOwner = true
+  conversation.personId = person.personId
+  assert.equal(await runCommand(core, { conversation, person, text: '/clearcache' }), true)
+  assert.deepEqual(sent, ['清理完成：测试结果'])
+  assert.equal(seen.personId, person.personId)
+  assert.equal(seen.conversation, conversation)
+  assert.match(helpText(core, 'loopback'), /\/clearcache/)
+  await core.stop()
+})

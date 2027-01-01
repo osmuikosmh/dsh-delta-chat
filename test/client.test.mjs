@@ -312,3 +312,11 @@ test('core settings are grouped into collapsible cards collapsed by default', ()
   assert.match(source, /data-ouk-fold/)
   assert.match(source, /TEXTS\.coreStatusTitle/)
 })
+
+test('the user tab exposes a per-workspace cache cleaner', () => {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /clearCache: "清理缓存"/)
+  assert.match(source, /call\("clearCache", \{ personId: person\.id \}\)/)
+  assert.match(source, /clearCacheNotice\[person\.id\]/)
+  assert.match(source, /clearCacheBusy === person\.id \? TEXTS\.clearCacheRunning : TEXTS\.clearCache/)
+})

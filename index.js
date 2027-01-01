@@ -15,6 +15,7 @@ import { registerTool as registerAliased } from './lib/aliases.js'
 import { ScheduleBook } from './lib/schedule.js'
 import { FreeTimeClock } from './lib/free-time.js'
 import { createSelfEvolver } from './lib/self-evolve.js'
+import { createClearCache } from './lib/clear-cache.js'
 import { judgeGroupCommand, judgeGroupWake } from './lib/group-judge.js'
 import { judgeGroupScreen } from './lib/group-screen.js'
 
@@ -114,6 +115,7 @@ export function apply(ctx, rawConfig = {}) {
   // The settings page button and the automatic pass share one implementation.
   core.tidySessions = (options = {}) => tidyWorkspaces(ctx, core, { keepByPerson: liveSessions(core), ...options })
   core.archiveUngrouped = (options = {}) => archiveUngrouped(ctx, core, { keep: Object.values(liveSessions(core)), ...options })
+  core.clearCache = createClearCache({ ctx, core, logger: ctx.logger })
   // The settings page can switch the core off and on at runtime.
   core.onChange((change) => {
     if (change.reason !== 'enabled') return
