@@ -313,10 +313,15 @@ test('core settings are grouped into collapsible cards collapsed by default', ()
   assert.match(source, /TEXTS\.coreStatusTitle/)
 })
 
-test('the user tab exposes a per-workspace cache cleaner', () => {
+test('the user tab previews cache cleanup and asks for confirmation before deleting', () => {
   const source = fs.readFileSync(file, 'utf8')
   assert.match(source, /clearCache: "清理缓存"/)
-  assert.match(source, /call\("clearCache", \{ personId: person\.id \}\)/)
+  assert.match(source, /const clearCacheAction = async \(person, action\) =>/)
+  assert.match(source, /const data = await call\(action, \{ personId: person\.id \}\)/)
+  assert.match(source, /clearCachePending\[person\.id\]/)
+  assert.match(source, /confirmClearCacheFor\(person\)/)
+  assert.match(source, /cancelClearCacheFor\(person\)/)
+  assert.match(source, /TEXTS\.clearCacheConfirm/)
+  assert.match(source, /result\.needsConfirm/)
   assert.match(source, /clearCacheNotice\[person\.id\]/)
-  assert.match(source, /clearCacheBusy === person\.id \? TEXTS\.clearCacheRunning : TEXTS\.clearCache/)
 })

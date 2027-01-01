@@ -974,11 +974,27 @@ test('the settings API exposes clearCache per selected workspace', async () => {
   assert.equal(result.body.ok, true)
   assert.equal(result.body.result.summary, '清理完成')
   assert.deepEqual(calls, [{ personId: 'p-test' }])
+  const confirm = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST',
+    body: { action: 'confirmClearCache', personId: 'p-test' },
+  })
+  assert.equal(confirm.code, 200)
+  assert.equal(confirm.body.result.summary, '清理完成')
+  const cancel = await request(web.handler('/dsh-ouk/api'), {
+    method: 'POST',
+    body: { action: 'cancelClearCache', personId: 'p-test' },
+  })
+  assert.equal(cancel.code, 200)
+  assert.deepEqual(calls, [
+    { personId: 'p-test' },
+    { personId: 'p-test', confirm: true },
+    { personId: 'p-test', cancel: true },
+  ])
   const missing = await request(web.handler('/dsh-ouk/api'), {
     method: 'POST',
     body: { action: 'clearCache' },
   })
   assert.equal(missing.code, 400)
-  assert.equal(calls.length, 1)
+  assert.equal(calls.length, 3)
   await core.stop()
 })

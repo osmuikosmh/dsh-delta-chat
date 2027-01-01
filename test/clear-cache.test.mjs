@@ -5,7 +5,7 @@ import test from 'node:test'
 
 import { tempDir } from './tmp.mjs'
 
-const { runClearCache, createClearCache, listWorkspaceFiles } = await import('../lib/clear-cache.js')
+const { createClearCache, listWorkspaceFiles } = await import('../lib/clear-cache.js')
 
 function setup(files = {}) {
   const personDir = tempDir('ouk-clearcache-')
@@ -17,11 +17,12 @@ function setup(files = {}) {
     fs.writeFileSync(full, content)
   }
   const events = []
+  const person = { id: 'p-test', name: '测试' }
   const core = {
     personDir: () => personDir,
+    person: (id) => (id === person.id ? person : null),
     audit: (event, data) => events.push([event, data]),
   }
-  const person = { id: 'p-test', name: '测试' }
   const conversation = {
     personId: person.id,
     history: [
@@ -32,9 +33,13 @@ function setup(files = {}) {
   return { root, core, person, conversation, events }
 }
 
-test('clear cache deletes only approved regular workspace files and ignores unsafe paths', async () => {
+function clearer(core, models = {}) {
+  return createClearCache({ core, askChat: models.askChat, askJudge: models.askJudge })
+}
+
+test('clearcache preview reports totals, deletes nothing, and confirm performs the approved deletion', async () => {
   const { root, core, person, conversation, events } = setup({
-    'old.txt': 'old',
+    'old.txt': 'old!!',
     'inbox/keep.txt': 'keep',
     '.git/config': 'git',
   })
@@ -45,11 +50,7 @@ test('clear cache deletes only approved regular workspace files and ignores unsa
 
   const chatPrompts = []
   const judgePrompts = []
-  const result = await runClearCache({
-    core,
-    person,
-    conversation,
-    workspace: root,
+  const clear = clearer(core, {
     askChat: async ({ prompt }) => {
       chatPrompts.push(prompt)
       return JSON.stringify({
@@ -72,13 +73,21 @@ test('clear cache deletes only approved regular workspace files and ignores unsa
     },
   })
 
-  assert.equal(result.ok, true)
-  assert.deepEqual(result.deleted.map((item) => item.path), ['old.txt'])
-  assert.equal(fs.existsSync(path.join(root, 'old.txt')), false)
-  assert.equal(fs.existsSync(path.join(root, 'inbox/keep.txt')), true)
-  assert.equal(fs.existsSync(path.join(outside, 'secret.txt')), true)
-  assert.equal(fs.existsSync(path.join(root, '.git/config')), true)
-  assert.deepEqual(result.ignored.sort(), ['../secret.txt', 'link.txt', 'missing.txt', outsideFile].sort())
+  const preview = await clear({ personId: person.id, conversation })
+  assert.equal(preview.ok, true)
+  assert.equal(preview.phase, 'preview')
+  assert.equal(preview.needsConfirm, true)
+  assert.equal(preview.totalBytes, 9, 'total counts old.txt (5) + inbox/keep.txt (4), excluding .git and the symlink')
+  assert.equal(preview.totalCount, 2)
+  assert.equal(preview.reclaimableBytes, 5)
+  assert.equal(preview.reclaimableCount, 1)
+  assert.deepEqual(preview.files.map((item) => item.path), ['old.txt'])
+  assert.equal(preview.rejected.some((item) => item.path === 'inbox/keep.txt'), true)
+  assert.match(preview.summary, /工作区当前占用 9 B（共 2 个文件）/)
+  assert.match(preview.summary, /预计清理 1 个文件，可释放 5 B/)
+  assert.match(preview.summary, /\/clearcache confirm/)
+  assert.equal(fs.existsSync(path.join(root, 'old.txt')), true, 'preview never deletes')
+  assert.deepEqual(preview.ignored.sort(), ['../secret.txt', 'link.txt', 'missing.txt', outsideFile].sort())
   assert.equal(chatPrompts.length, 1)
   assert.match(chatPrompts[0], /old\.txt/)
   assert.match(chatPrompts[0], /inbox\/keep\.txt/)
@@ -88,127 +97,193 @@ test('clear cache deletes only approved regular workspace files and ignores unsa
   assert.match(judgePrompts[0], /已经不再需要的临时文件/)
   assert.match(judgePrompts[0], /inbox\/keep\.txt/, 'every in-workspace candidate reaches the judge')
   assert.equal(judgePrompts[0].includes('../secret.txt'), false, 'paths outside the workspace never reach the judge')
-  assert.deepEqual(events.map(([name]) => name), ['clear_cache.start', 'clear_cache.proposed', 'clear_cache.done'])
+  assert.deepEqual(events.map(([name]) => name), ['clear_cache.start', 'clear_cache.proposed', 'clear_cache.preview'])
+
+  const confirmed = await clear({ personId: person.id, confirm: true })
+  assert.equal(confirmed.ok, true)
+  assert.equal(confirmed.phase, 'deleted')
+  assert.equal(confirmed.needsConfirm, false)
+  assert.deepEqual(confirmed.deleted.map((item) => item.path), ['old.txt'])
+  assert.equal(confirmed.freedBytes, 5)
+  assert.equal(confirmed.totalBytesBefore, 9)
+  assert.equal(confirmed.totalBytesAfter, 4)
+  assert.equal(confirmed.totalCountAfter, 1)
+  assert.match(confirmed.summary, /删除 1 个文件，释放 5 B/)
+  assert.match(confirmed.summary, /工作区当前占用 4 B（共 1 个文件）/)
+  assert.equal(fs.existsSync(path.join(root, 'old.txt')), false)
+  assert.equal(fs.existsSync(path.join(root, 'inbox/keep.txt')), true)
+  assert.equal(fs.existsSync(path.join(outside, 'secret.txt')), true)
+  assert.equal(fs.existsSync(path.join(root, '.git/config')), true)
+  assert.deepEqual(events.map(([name]) => name), ['clear_cache.start', 'clear_cache.proposed', 'clear_cache.preview', 'clear_cache.done'])
   assert.deepEqual(listWorkspaceFiles(root).files.map((file) => file.path), ['inbox/keep.txt'])
 })
 
-test('clear cache rejects candidates the judge omits or rejects', async () => {
+test('confirmed deletion rejects candidates the judge omitted or rejected', async () => {
   const { root, core, person, conversation } = setup({ 'a.txt': 'a', 'b.txt': 'b' })
-  const result = await runClearCache({
-    core,
-    person,
-    conversation,
-    workspace: root,
+  const clear = clearer(core, {
     askChat: async () => JSON.stringify({ delete: [{ path: 'a.txt' }, { path: 'b.txt' }] }),
     askJudge: async () => JSON.stringify({ approved: ['a.txt'], rejected: [{ path: 'b.txt', reason: '仍在使用' }] }),
   })
-  assert.equal(result.ok, true)
+  const preview = await clear({ personId: person.id, conversation })
+  assert.equal(preview.needsConfirm, true)
+  assert.deepEqual(preview.files.map((item) => item.path), ['a.txt'])
+  assert.equal(preview.rejected.some((item) => item.path === 'b.txt'), true)
+  assert.equal(fs.existsSync(path.join(root, 'a.txt')), true)
+  assert.equal(fs.existsSync(path.join(root, 'b.txt')), true)
+
+  const confirmed = await clear({ personId: person.id, confirm: true })
   assert.equal(fs.existsSync(path.join(root, 'a.txt')), false)
   assert.equal(fs.existsSync(path.join(root, 'b.txt')), true)
-  assert.equal(result.rejected.some((item) => item.path === 'b.txt'), true)
-  assert.match(result.summary, /未删除 1 个/)
+  assert.equal(confirmed.rejected.length, 0, 'b.txt was already rejected in the preview and was never scheduled for deletion')
+  assert.match(confirmed.summary, /删除 1 个文件/)
 })
 
-test('clear cache fails closed when the chat model never returns a usable list', async () => {
+test('clearcache fails closed when the chat model never returns a usable list', async () => {
   const { root, core, person, conversation, events } = setup({ 'a.txt': 'a' })
   let chatCalls = 0
   let judgeCalls = 0
-  const result = await runClearCache({
-    core,
-    person,
-    conversation,
-    workspace: root,
+  const clear = clearer(core, {
     askChat: async () => { chatCalls += 1; return '这不是 JSON' },
     askJudge: async () => { judgeCalls += 1; return '{"approved":["a.txt"]}' },
   })
-  assert.equal(result.ok, false)
+  const preview = await clear({ personId: person.id, conversation })
+  assert.equal(preview.ok, false)
+  assert.equal(preview.needsConfirm, false)
   assert.equal(chatCalls, 2)
   assert.equal(judgeCalls, 0)
   assert.equal(fs.existsSync(path.join(root, 'a.txt')), true)
-  assert.match(result.summary, /没有给出可用的文件清单/)
+  assert.match(preview.summary, /没有给出可用的文件清单/)
+  assert.match(preview.summary, /工作区当前占用 1 B（共 1 个文件）/)
   assert.equal(events.some(([name]) => name === 'clear_cache.chat_failed'), true)
+
+  const confirmed = await clear({ personId: person.id, confirm: true })
+  assert.equal(confirmed.ok, false)
+  assert.match(confirmed.summary, /没有待确认的清理/)
+  assert.equal(fs.existsSync(path.join(root, 'a.txt')), true)
 })
 
-test('clear cache deletes nothing when the judge model never returns a valid decision', async () => {
+test('clearcache deletes nothing and stores no confirmation when the judge model fails', async () => {
   const { root, core, person, conversation, events } = setup({ 'a.txt': 'a' })
   let judgeCalls = 0
-  const result = await runClearCache({
-    core,
-    person,
-    conversation,
-    workspace: root,
+  const clear = clearer(core, {
     askChat: async () => JSON.stringify({ delete: [{ path: 'a.txt' }] }),
     askJudge: async () => { judgeCalls += 1; return 'not json' },
   })
-  assert.equal(result.ok, true)
+  const preview = await clear({ personId: person.id, conversation })
+  assert.equal(preview.ok, false)
+  assert.equal(preview.needsConfirm, false)
   assert.equal(judgeCalls, 2)
   assert.equal(fs.existsSync(path.join(root, 'a.txt')), true)
-  assert.equal(result.deleted.length, 0)
-  assert.equal(result.rejected.length, 1)
-  assert.match(result.summary, /判断模型没有给出有效的校验结果/)
+  assert.match(preview.summary, /判断模型没有给出有效的校验结果/)
+  assert.match(preview.summary, /工作区当前占用 1 B（共 1 个文件）/)
   assert.equal(events.some(([name]) => name === 'clear_cache.judge_failed'), true)
+
+  const confirmed = await clear({ personId: person.id, confirm: true })
+  assert.equal(confirmed.ok, false)
+  assert.match(confirmed.summary, /没有待确认的清理/)
+  assert.equal(fs.existsSync(path.join(root, 'a.txt')), true)
 })
 
-test('clear cache stops before calling any model when the workspace has no files', async () => {
+test('clearcache stops before calling any model when the workspace has no files', async () => {
   const { root, core, person, conversation } = setup()
   let called = false
-  const result = await runClearCache({
-    core,
-    person,
-    conversation,
-    workspace: root,
+  const clear = clearer(core, {
     askChat: async () => { called = true; return '{"delete":[]}' },
     askJudge: async () => { called = true; return '{}' },
   })
-  assert.equal(result.ok, true)
+  const preview = await clear({ personId: person.id, conversation })
+  assert.equal(preview.ok, true)
+  assert.equal(preview.needsConfirm, false)
   assert.equal(called, false)
-  assert.match(result.summary, /没有可清理的普通文件/)
-  assert.match(result.summary, /没有可清理的普通文件/)
+  assert.match(preview.summary, /工作区当前占用 0 B（共 0 个文件）/)
+  assert.match(preview.summary, /没有可清理的普通文件/)
+  assert.equal(preview.totalBytes, 0)
+  assert.equal(preview.totalCount, 0)
 })
 
-test('clear cache treats a valid empty delete list as nothing to clean', async () => {
+test('clearcache treats a valid empty delete list as nothing to clean', async () => {
   const { root, core, person, conversation } = setup({ 'keep.txt': 'keep' })
   let judgeCalls = 0
-  const result = await runClearCache({
-    core,
-    person,
-    conversation,
-    workspace: root,
+  const clear = clearer(core, {
     askChat: async () => '{"delete":[]}',
     askJudge: async () => { judgeCalls += 1; return '{}' },
   })
-  assert.equal(result.ok, true)
+  const preview = await clear({ personId: person.id, conversation })
+  assert.equal(preview.ok, true)
+  assert.equal(preview.needsConfirm, false)
   assert.equal(judgeCalls, 0)
   assert.equal(fs.existsSync(path.join(root, 'keep.txt')), true)
-  assert.match(result.summary, /没有需要删除的文件/)
+  assert.match(preview.summary, /工作区当前占用 4 B（共 1 个文件）/)
+  assert.match(preview.summary, /本次没有审核通过、可清理的文件/)
+  assert.equal(preview.totalBytes, 4)
 })
 
-test('clear cache ignores rejection of paths that were never candidates', async () => {
+test('clearcache ignores rejection of paths that were never candidates', async () => {
   const { root, core, person, conversation } = setup({ 'a.txt': 'a', 'b.txt': 'b' })
-  const result = await runClearCache({
-    core,
-    person,
-    conversation,
-    workspace: root,
+  const clear = clearer(core, {
     askChat: async () => JSON.stringify({ delete: [{ path: 'a.txt' }] }),
     askJudge: async () => JSON.stringify({ approved: [], rejected: [{ path: 'b.txt', reason: '不在候选里' }] }),
   })
+  const preview = await clear({ personId: person.id, conversation })
+  assert.equal(preview.needsConfirm, false)
   assert.equal(fs.existsSync(path.join(root, 'a.txt')), true)
   assert.equal(fs.existsSync(path.join(root, 'b.txt')), true)
-  assert.equal(result.rejected.length, 1)
-  assert.equal(result.rejected[0].path, 'a.txt')
-  assert.match(result.rejected[0].reason, /未明确允许/)
+  assert.equal(preview.files.length, 0)
+  assert.equal(preview.rejected.length, 1)
+  assert.equal(preview.rejected[0].path, 'a.txt')
+  assert.match(preview.rejected[0].reason, /未明确允许/)
 })
 
-test('the workspace lister skips symlinks and keeps deterministic order', () => {
+test('cancel discards the pending plan and confirm then has nothing to delete', async () => {
+  const { root, core, person, conversation, events } = setup({ 'a.txt': 'a' })
+  const clear = clearer(core, {
+    askChat: async () => JSON.stringify({ delete: [{ path: 'a.txt' }] }),
+    askJudge: async () => JSON.stringify({ approved: ['a.txt'], rejected: [] }),
+  })
+  const preview = await clear({ personId: person.id, conversation })
+  assert.equal(preview.needsConfirm, true)
+  const cancelled = await clear({ personId: person.id, cancel: true })
+  assert.equal(cancelled.ok, true)
+  assert.equal(cancelled.phase, 'cancelled')
+  assert.match(cancelled.summary, /已取消清理/)
+  assert.equal(fs.existsSync(path.join(root, 'a.txt')), true)
+  const confirmed = await clear({ personId: person.id, confirm: true })
+  assert.equal(confirmed.ok, false)
+  assert.match(confirmed.summary, /没有待确认的清理/)
+  assert.equal(fs.existsSync(path.join(root, 'a.txt')), true)
+  assert.equal(events.some(([name]) => name === 'clear_cache.cancelled'), true)
+})
+
+test('confirm rejects a file that changed after the preview', async () => {
+  const { root, core, person, conversation } = setup({ 'a.txt': 'a' })
+  const clear = clearer(core, {
+    askChat: async () => JSON.stringify({ delete: [{ path: 'a.txt' }] }),
+    askJudge: async () => JSON.stringify({ approved: ['a.txt'], rejected: [] }),
+  })
+  const preview = await clear({ personId: person.id, conversation })
+  assert.equal(preview.needsConfirm, true)
+  const file = path.join(root, 'a.txt')
+  fs.utimesSync(file, new Date(2000), new Date(2000))
+  const confirmed = await clear({ personId: person.id, confirm: true })
+  assert.equal(confirmed.ok, true)
+  assert.equal(confirmed.deleted.length, 0)
+  assert.equal(confirmed.rejected.length, 1)
+  assert.match(confirmed.rejected[0].reason, /发生了变化/)
+  assert.equal(fs.existsSync(file), true)
+  assert.match(confirmed.summary, /没有删除文件/)
+})
+
+test('the workspace lister skips symlinks, keeps deterministic order, and totals every regular file', () => {
   const root = tempDir('ouk-clearcache-list-')
   fs.mkdirSync(path.join(root, 'nested'), { recursive: true })
   fs.writeFileSync(path.join(root, 'new.txt'), 'x')
-  fs.writeFileSync(path.join(root, 'nested', 'old.txt'), 'x')
+  fs.writeFileSync(path.join(root, 'nested', 'old.txt'), 'yy')
   fs.utimesSync(path.join(root, 'nested', 'old.txt'), new Date(1000), new Date(1000))
   fs.symlinkSync(path.join(root, 'new.txt'), path.join(root, 'link.txt'))
-  const files = listWorkspaceFiles(root).files
-  assert.deepEqual(files.map((file) => file.path), ['nested/old.txt', 'new.txt'])
+  const listed = listWorkspaceFiles(root)
+  assert.deepEqual(listed.files.map((file) => file.path), ['nested/old.txt', 'new.txt'])
+  assert.equal(listed.totalCount, 2)
+  assert.equal(listed.totalBytes, 3)
 })
 
 test('createClearCache deduplicates concurrent calls per person', async () => {
@@ -218,7 +293,7 @@ test('createClearCache deduplicates concurrent calls per person', async () => {
   let release
   const hold = new Promise((resolve) => { release = resolve })
   const clear = createClearCache({
-    core: { ...core, person: () => person },
+    core,
     askChat: async () => {
       entered()
       await hold
@@ -236,7 +311,7 @@ test('createClearCache deduplicates concurrent calls per person', async () => {
   assert.equal(fs.existsSync(path.join(root, 'skip.txt')), true)
 })
 
-test('clear cache wakes the default chat model for candidates and the utility model for judging', async () => {
+test('clearcache preview wakes the default chat model and the utility judge, then confirm deletes', async () => {
   const { root, core, person, conversation } = setup({ 'a.txt': 'a' })
   const calls = []
   const ctx = {
@@ -256,12 +331,15 @@ test('clear cache wakes the default chat model for candidates and the utility mo
   }
   const modelCore = {
     ...core,
+    person: () => person,
     defaultSelection: () => ({ provider: 'chat-p', model: 'chat-m', reasoningEffort: 'high' }),
     resolveUtilitySelection: async () => ({ provider: 'judge-p', model: 'judge-m' }),
   }
-  const result = await runClearCache({ ctx, core: modelCore, person, conversation, workspace: root })
-  assert.equal(result.ok, true)
-  assert.equal(fs.existsSync(path.join(root, 'a.txt')), false)
+  const clear = createClearCache({ ctx, core: modelCore })
+  const preview = await clear({ personId: person.id, conversation })
+  assert.equal(preview.ok, true)
+  assert.equal(preview.needsConfirm, true)
+  assert.equal(fs.existsSync(path.join(root, 'a.txt')), true)
   assert.equal(calls.length, 2)
   assert.equal(calls[0].purpose, 'ouk-clear-cache-chat')
   assert.equal(calls[0].provider, 'chat-p')
@@ -270,4 +348,8 @@ test('clear cache wakes the default chat model for candidates and the utility mo
   assert.equal(calls[1].purpose, 'ouk-clear-cache-judge')
   assert.equal(calls[1].provider, 'judge-p')
   assert.equal(calls[1].model, 'judge-m')
+  const confirmed = await clear({ personId: person.id, confirm: true })
+  assert.equal(confirmed.ok, true)
+  assert.equal(fs.existsSync(path.join(root, 'a.txt')), false)
+  assert.equal(calls.length, 2, 'confirm uses the stored plan without another model call')
 })

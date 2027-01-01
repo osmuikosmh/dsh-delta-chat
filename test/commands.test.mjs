@@ -131,12 +131,12 @@ test('an adapter without commandPrefixes gets no command namespace', async () =>
   assert.equal(sent.length, 0)
 })
 
-test('/clearcache is an owner kernel command that delegates to the core cleaner', async () => {
+test('/clearcache previews, confirms and cancels through the core cleaner', async () => {
   const { core, adapter, sent } = coreWith({ name: 'noop', description: 'noop', async run() { return 'no' } })
-  let seen = null
+  const calls = []
   core.clearCache = async (options) => {
-    seen = options
-    return { ok: true, summary: '清理完成：测试结果' }
+    calls.push(options)
+    return { ok: true, summary: `结果:${options.confirm ? 'confirm' : options.cancel ? 'cancel' : 'preview'}` }
   }
   await core.start()
   await core.attachAdapter(adapter)
@@ -145,9 +145,18 @@ test('/clearcache is an owner kernel command that delegates to the core cleaner'
   person.isOwner = true
   conversation.personId = person.personId
   assert.equal(await runCommand(core, { conversation, person, text: '/clearcache' }), true)
-  assert.deepEqual(sent, ['清理完成：测试结果'])
-  assert.equal(seen.personId, person.personId)
-  assert.equal(seen.conversation, conversation)
+  assert.equal(await runCommand(core, { conversation, person, text: '/clearcache confirm' }), true)
+  assert.equal(await runCommand(core, { conversation, person, text: '/clearcache cancel' }), true)
+  assert.deepEqual(sent, ['结果:preview', '结果:confirm', '结果:cancel'])
+  assert.equal(calls[0].personId, person.personId)
+  assert.equal(calls[0].conversation, conversation)
+  assert.equal(calls[0].confirm, undefined)
+  assert.equal(calls[1].confirm, true)
+  assert.equal(calls[2].cancel, true)
+  sent.length = 0
+  assert.equal(await runCommand(core, { conversation, person, text: '/clearcache maybe' }), true)
+  assert.match(sent[0], /用法/)
+  assert.equal(calls.length, 3)
   assert.match(helpText(core, 'loopback'), /\/clearcache/)
   await core.stop()
 })
