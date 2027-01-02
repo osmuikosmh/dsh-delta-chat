@@ -182,11 +182,11 @@ test('steer injects only while the agent is running', async () => {
 })
 
 
-test('a successful tool result resets the consecutive failure breaker', async () => {
+test('repeated failed tool calls do not cancel the turn', async () => {
   const cancelled = []
   let sessionEvent = null
   const agent = {
-    id: 'sess-tool-loop',
+    id: 'sess-tool-fail',
     followup: async () => {},
     whenIdle: async () => {},
     cancel: (options) => { cancelled.push(options) },
@@ -204,58 +204,19 @@ test('a successful tool result resets the consecutive failure breaker', async ()
   }
   const bridge = new AgentBridge(ctx, { systemPrompt: '你是谁' })
   await bridge.ensure()
-  const call = (id) => sessionEvent({ id: 'sess-tool-loop' }, {
-    type: 'tool/call',
-    data: { name: 'web_fetch', callId: id, arguments: '{}' },
-  })
-  const result = (id, isError) => sessionEvent({ id: 'sess-tool-loop' }, {
-    type: 'tool/result',
-    data: { message: { toolCallId: id, isError } },
-  })
-  call('c1'); result('c1', true)
-  call('c2'); result('c2', true)
-  assert.equal(bridge.toolFailStreak, 2)
-  assert.ok(!bridge.breakerReason)
-  call('c3'); result('c3', false)
-  assert.equal(bridge.toolFailStreak, 0)
-  assert.ok(!bridge.breakerReason)
-  assert.deepEqual(cancelled, [])
-})
-
-test('three consecutive failed calls of one tool still trip the breaker', async () => {
-  const cancelled = []
-  let sessionEvent = null
-  const agent = {
-    id: 'sess-tool-loop-hard',
-    followup: async () => {},
-    whenIdle: async () => {},
-    cancel: (options) => { cancelled.push(options) },
-    on() { return () => {} },
-    dispose: async () => {},
-  }
-  const agents = { create: async () => ({ agent, dispose: async () => {} }) }
-  const ctx = {
-    agents,
-    get: (name) => (name === 'agents' ? agents : undefined),
-    on: (name, handler) => {
-      if (name === 'session/event') sessionEvent = handler
-      return () => {}
-    },
-  }
-  const bridge = new AgentBridge(ctx, { systemPrompt: '你是谁' })
-  await bridge.ensure()
-  for (const id of ['c1', 'c2', 'c3']) {
-    sessionEvent({ id: 'sess-tool-loop-hard' }, {
+  for (const id of ['c1', 'c2', 'c3', 'c4']) {
+    sessionEvent({ id: 'sess-tool-fail' }, {
       type: 'tool/call',
       data: { name: 'web_fetch', callId: id, arguments: '{}' },
     })
-    sessionEvent({ id: 'sess-tool-loop-hard' }, {
+    sessionEvent({ id: 'sess-tool-fail' }, {
       type: 'tool/result',
-      data: { message: { toolCallId: id, isError: true } },
+      data: { message: { toolCallId: id, isError: true, content: [{ type: 'text', text: 'Error' }] } },
     })
   }
-  assert.equal(bridge.breakerReason, 'tool-loop:web_fetchx3')
-  assert.deepEqual(cancelled, [{ kind: 'user' }])
+  assert.ok(!bridge.breakerReason)
+  assert.deepEqual(cancelled, [])
+  assert.equal(bridge.toolCalls.length, 4)
 })
 
 test('a live session follows a changed global model and effort', async () => {
