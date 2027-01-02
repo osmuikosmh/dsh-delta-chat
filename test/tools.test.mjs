@@ -108,6 +108,53 @@ test('ouk_unsend recalls own messages and other messages when permitted', async 
   await core.stop()
 })
 
+test('ouk_unsend leaves group admin and owner messages alone', async () => {
+  const { core, adapter, ctx } = await setup()
+  const group = core.ensureGroup({ adapterId: 'loopback', chatId: 'g-roles', name: '管理群' })
+  const conversation = core.ensureConversation({ adapterId: 'loopback', chatId: 'g-roles', personId: group.id, name: '管理群' })
+  core.setConversationSession(conversation.key, 'sess-roles')
+  core.syncGroupMembers(group, {
+    adapterId: 'loopback',
+    members: [
+      { id: 'u-admin', address: 'admin@x', name: '管理员', role: 'admin' },
+      { id: 'u-owner', address: 'owner@x', name: '群主', role: 'owner' },
+      { id: 'u-member', address: 'member@x', name: '群员', role: 'member' },
+    ],
+  })
+  const memberBy = (ext) => core.person(group.members.find((item) => item.externalId === ext).personId)
+  const admin = memberBy('u-admin')
+  const owner = memberBy('u-owner')
+  const member = memberBy('u-member')
+  conversation.history.push(
+    { role: 'friend', name: '管理员', personId: admin.id, text: '管理员说的', messageId: 'admin-1', seq: 100 },
+    { role: 'friend', name: '群主', personId: owner.id, text: '群主说的', messageId: 'owner-1', seq: 101 },
+    { role: 'friend', name: '群员', personId: member.id, text: '群员说的', messageId: 'member-1', seq: 102 },
+  )
+  const exec = { agent: { session: { id: 'sess-roles' } } }
+  const unsend = ctx.toolsMap.get('ouk_unsend')
+  const blocked = await unsend.execute({ messageId: 'admin-1' }, exec)
+  assert.equal(blocked.ok, false)
+  assert.match(blocked.text, /group admins/)
+  const blockedOwner = await unsend.execute({ messageId: 'owner-1' }, exec)
+  assert.equal(blockedOwner.ok, false)
+  assert.equal(adapter.recalled.length, 0)
+  const allowed = await unsend.execute({ messageId: 'member-1' }, exec)
+  assert.equal(allowed.ok, true)
+  assert.deepEqual(adapter.recalled[0], { chatId: 'g-roles', ids: ['member-1'] })
+  assert.equal(conversation.history.some((item) => item.messageId === 'member-1'), false)
+  await core.stop()
+})
+
+test('prompts allow grudges, proactive recall and moderation', async () => {
+  const { SYSTEM_RULES, OWNER_RULES } = await import('../lib/persona.js')
+  for (const prompt of [SYSTEM_RULES, OWNER_RULES]) {
+    assert.match(prompt, /hold a grudge/)
+    assert.match(prompt, /ouk_unsend yourself right away/)
+    assert.match(prompt, /never try to recall a message from a group admin or the group owner/)
+    assert.match(prompt, /ouk_react/)
+  }
+})
+
 test('ouk_end_turn concludes the running chat turn cleanly', async () => {
   const { core, ctx, exec } = await setup()
   const { AgentBridge } = await import('../lib/agent-bridge.js')

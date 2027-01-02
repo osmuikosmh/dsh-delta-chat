@@ -210,6 +210,7 @@ function memberOf(user) {
   const id = user?.id === undefined || user?.id === null ? '' : String(user.id)
   const member = { id, address: id, name: String(user?.name || id) }
   if (user?.isBot === true) member.isBot = true
+  if (['owner', 'admin', 'member'].includes(user?.role)) member.role = user.role
   return member
 }
 
@@ -382,6 +383,7 @@ export function toOukEvent(event, members = [], options = {}) {
       address: String(sender.id ?? ''),
       name: String(sender.name || sender.id || ''),
       ...(sender.isBot === true ? { isBot: true } : {}),
+      ...(['owner', 'admin', 'member'].includes(sender.role) ? { role: sender.role } : {}),
     },
     message: {
       id: message.key ?? null,
@@ -395,6 +397,7 @@ export function toOukEvent(event, members = [], options = {}) {
         address: String(user.id ?? ''),
         name: String(user.name || user.id || ''),
         ...(user.isBot === true ? { isBot: true } : {}),
+        ...(['owner', 'admin', 'member'].includes(user.role) ? { role: user.role } : {}),
       })),
       addressed: Boolean(message.addressed ?? ref.type === 'direct')
         || (isGroup && (Boolean(selfMention) || message.mentions?.self === true || quotedSelf)),
@@ -422,8 +425,8 @@ export class DshImAdapter {
       '- Text and media attachments (pictures, files, voice and video when the platform supports sending them) are carried by this bridge; typing indicators, read receipts and contacts are unavailable.',
       '- QQ structured cards appear as [QQ 卡片] followed by <qq-card> XML with the fields the platform provided; if only a placeholder arrived, the card body is unavailable and must not be guessed.',
       '- In group chats, write a real mention as [@<personId>] using the id shown in [Members]; the bridge resolves it to a platform mention. Do not write raw @names or invent ids.',
-      '- ouk_rpc reaches this transport directly: status, chat, members, native history and message reads are open to everyone; raw sends are owner-only. Send rich DSH IM elements (including buttons when the platform enables them) as JSON fragments.',
-      '- In groups you can try ouk_message_recall for your own messages and, with permission, ouk_unsend from="others"/"any" or ouk_message_recall messageId to moderate someone else\'s message; use ouk_group_admin for join requests, member mutes and removing members. The bot must have the platform role and capability; QQ only lets a bot recall its own messages, while group admin actions such as mutes and removals are supported by QQ when the bot is an admin.',
+      '- ouk_rpc reaches this transport directly: status, chat, members, native history and message reads are open to everyone; raw sends are owner-only. Send rich DSH IM elements (including buttons when the platform enables them) as JSON fragments. Message reactions are not available through this transport; use a fitting emoji in your own text or a sticker instead, and never claim you reacted to a message.',
+      '- In groups you can recall your own bad messages proactively with ouk_unsend or ouk_message_recall. With permission, ouk_unsend from="others"/"any" or ouk_message_recall messageId can moderate someone else\'s message; if you are a group admin and someone posts clearly inappropriate content, you may recall it without waiting to be asked, but never recall a message from a group admin or the group owner. Use ouk_group_admin for join requests, member mutes and removing members. The bot must have the platform role and capability; the platform enforces the bot\'s role and recall window.',
       '- Your replies are sent back through the same DSH IM chat.',
     ].join('\n')
     this.rpcHelp = [
@@ -598,6 +601,7 @@ export class DshImAdapter {
           name: member?.name || member?.id || '',
           address: member?.id,
           isBot: member?.isBot === true,
+          ...(['owner', 'admin', 'member'].includes(member?.role) ? { role: member.role } : {}),
         })),
       })
     } catch (error) {

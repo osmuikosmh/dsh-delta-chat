@@ -344,6 +344,7 @@ test('a QQ full-mode mention of the bot is addressed and does not create a self 
   assert.equal(group.members.some((member) => member.name === 'raycube'), false)
   assert.equal(Object.values(core.state.people).some((person) => person.name === 'raycube'), false)
   assert.equal(Object.values(core.state.people).some((person) => person.name === '小明'), true)
+  assert.equal(group.members.find((member) => member.externalId === 'u1')?.role, 'admin')
   await drain(engine, conversation.key)
   assert.match(sent[0]?.content, /内核命令/)
   assert.equal(conversation.history.length, 0)
@@ -1148,6 +1149,46 @@ test('QQ mention placeholders with kernel person ids resolve to platform users',
   assert.equal(sent[2].content, '@赖 你好')
   assert.equal(sent[2].markdown, false, 'the text fallback runs with markdown restored')
   assert.equal(bot.config.markdown, false)
+  await core.stop()
+})
+
+test('DSH IM recall skips messages from group admins and the owner', async () => {
+  process.env.DSH_HOME = tempDir('ouk-dsh-im-recall-roles-')
+  const core = new OukCore(quiet)
+  await core.start()
+  const groupChat = 'qq:100|group:g-recall-roles'
+  const group = core.ensureGroup({ adapterId: 'dsh-im', chatId: groupChat, name: '角色群' })
+  const conversation = core.ensureConversation({ adapterId: 'dsh-im', chatId: groupChat, personId: group.id, name: '角色群' })
+  core.syncGroupMembers(group, {
+    adapterId: 'dsh-im',
+    members: [
+      { id: 'openid-Admin', name: '管理员', address: 'openid-admin', role: 'admin' },
+      { id: 'openid-Owner', name: '群主', address: 'openid-owner', role: 'owner' },
+      { id: 'openid-Member', name: '群员', address: 'openid-member', role: 'member' },
+    ],
+  })
+  const personBy = (ext) => core.person(group.members.find((item) => item.externalId === ext).personId)
+  const admin = personBy('openid-Admin')
+  const member = personBy('openid-Member')
+  conversation.history.push(
+    { role: 'friend', name: '管理员', personId: admin.id, text: '管理员说的', messageId: 'qq:100|admin-1', seq: 1 },
+    { role: 'friend', name: '群员', personId: member.id, text: '群员说的', messageId: 'qq:100|member-1', seq: 2 },
+  )
+  const calls = []
+  const transport = {
+    async recallMessages(chat, ids) {
+      calls.push({ chat, ids })
+      return { deleted: ids.length, errors: [] }
+    },
+  }
+  const tools = Object.fromEntries(createDshImTools({ adapter: transport, core }).map((tool) => [tool.name, tool]))
+  const blocked = await tools.ouk_message_recall.execute({ chatId: groupChat, messageId: 'qq:100|admin-1' }, {})
+  assert.equal(blocked.ok, false)
+  assert.match(blocked.text, /管理员和群主/)
+  assert.equal(calls.length, 0)
+  const allowed = await tools.ouk_message_recall.execute({ chatId: groupChat, messageId: 'qq:100|member-1' }, {})
+  assert.equal(allowed.ok, true)
+  assert.deepEqual(calls[0].ids, ['qq:100|member-1'])
   await core.stop()
 })
 

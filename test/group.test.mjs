@@ -54,6 +54,23 @@ function append(conversation, entries) {
   return seq
 }
 
+test('group context shows member roles for moderation', async () => {
+  const { core, group } = await groupSetup('group-roles-')
+  core.syncGroupMembers(group, {
+    adapterId: 'loopback',
+    members: [
+      { id: 'u-a', address: 'a@x', name: '小明', role: 'admin' },
+      { id: 'u-b', address: 'b@x', name: '小红', role: 'owner' },
+    ],
+  })
+  const admin = core.person(group.members.find((member) => member.externalId === 'u-a').personId)
+  const context = buildGroupContext({ core, group, sender: admin, query: 'test' })
+  assert.match(context, /小明 \(admin\)/)
+  assert.match(context, /小红 \(owner\)/)
+  assert.match(context, /\[Current speaker\] 小明 \(admin\)/)
+  await core.stop()
+})
+
 test('a group is its own entity while every message keeps its real sender', async () => {
   const { core, conversation, group, sender, other } = await groupSetup('group-core-')
   assert.equal(conversation.isGroup, true)

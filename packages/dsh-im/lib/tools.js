@@ -60,6 +60,19 @@ function resolveMemberOpenIds(core, chatId, values) {
   }).filter(Boolean)
 }
 
+function recallProtected(core, conversation, entry) {
+  if (!entry || entry.role === 'me') return false
+  const group = conversation?.personId ? core.person?.(conversation.personId) : null
+  if (!group || group.kind !== 'group') return false
+  const members = Array.isArray(group.members) ? group.members : []
+  const byPerson = entry.personId ? members.find((member) => member.personId === entry.personId) : null
+  const byName = !byPerson && entry.name
+    ? members.find((member) => String(member?.name || '').trim().toLowerCase() === String(entry.name).trim().toLowerCase())
+    : null
+  const role = (byPerson || byName)?.role || entry.senderRole || ''
+  return role === 'admin' || role === 'owner'
+}
+
 export function createDshImTools({ adapter, core }) {
   const act = () => (typeof adapter === 'function' ? adapter() : adapter)
 
@@ -105,6 +118,15 @@ export function createDshImTools({ adapter, core }) {
       }
       if (!chatId) return { ok: false, text: '不知道撤回哪个 DSH IM 会话里的消息' }
       if (!ids.length) return { ok: false, text: '这个会话里没有找到可撤回的消息 ID' }
+      const conversation = core.conversation('dsh-im', chatId)
+      const protectedIds = new Set(ids.filter((id) => {
+        const entry = (conversation?.history || []).find((item) => String(item.messageId ?? '') === String(id))
+        return entry && recallProtected(core, conversation, entry)
+      }).map(String))
+      ids = ids.filter((id) => !protectedIds.has(String(id)))
+      if (!ids.length) {
+        return { ok: false, text: '群管理员和群主的消息不能撤回。' }
+      }
       try {
         const transport = act()
         const recallFn = typeof transport.recallMessages === 'function' ? transport.recallMessages.bind(transport) : transport.deleteMessages.bind(transport)
