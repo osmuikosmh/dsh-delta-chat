@@ -3,12 +3,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { tempDir } from './tmp.mjs'
 
 const { OukCore } = await import('../lib/core.js')
 const { Engine } = await import('../lib/engine.js')
 const { MemoryKeeper } = await import('../lib/memory.js')
-const { fadeMood } = await import('../lib/mood.js')
+const { fadeMood, EMOTIONS } = await import('../lib/mood.js')
 const { loopbackAdapter, drain } = await import('./adapters/loopback.mjs')
 
 const quiet = { logger: { warn() {} } }
@@ -33,6 +34,11 @@ test('a stale mood fades away', () => {
   assert.equal(fresh.faded, false)
   assert.equal(fresh.mood, 'mood-happy')
   assert.deepEqual(fadeMood('', 0, now), { mood: '', moodAt: 0, faded: false })
+})
+
+test('anger may swear and default persona allows natural profanity', () => {
+  assert.match(EMOTIONS.anger.cue, /swearing is fine/)
+  assert.match(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'prompts', 'persona.md'), 'utf8'), /允许自然带脏话/)
 })
 
 test('engine keeps the last window verbatim and folds the rest into longMemory', async () => {

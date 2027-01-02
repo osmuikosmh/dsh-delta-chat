@@ -152,6 +152,8 @@ test('prompts allow grudges, proactive recall and moderation', async () => {
     assert.match(prompt, /ouk_unsend yourself right away/)
     assert.match(prompt, /never try to recall a message from a group admin or the group owner/)
     assert.match(prompt, /ouk_react/)
+    assert.match(prompt, /Swearing is normal speech/)
+    assert.match(prompt, /傻逼/)
   }
 })
 
